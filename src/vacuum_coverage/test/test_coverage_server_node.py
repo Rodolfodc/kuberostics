@@ -83,7 +83,21 @@ class System:
 
     def wait_ready(self):
         """Map, TF and the fake Nav2 server discovered: the node accepts goals from here on."""
-        assert wait_for(lambda: self.node.has_map and self.node._nav.server_is_ready() and self.node._pose() is not None, 30.0)
+        def ready():
+            return self.node.has_map and self.node._nav.server_is_ready() and self.node._pose() is not None
+        # the action server flaps to "not ready" while discovery settles under load (a goal sent right after the
+        # first "ready" was rejected as "not available"): require it to hold for 1 s
+        end = time.monotonic() + 60.0
+        stable_since = None
+        while time.monotonic() < end:
+            if ready():
+                stable_since = stable_since or time.monotonic()
+                if time.monotonic() - stable_since >= 1.0:
+                    return
+            else:
+                stable_since = None
+            time.sleep(0.02)
+        raise AssertionError('map, TF and the Nav2 action server never became ready and stayed ready')
 
     def close(self):
         try:
@@ -283,12 +297,16 @@ def test_R27_telemetry_path_and_covered_grid_are_published(system):
     s = system()
     s.up()
     s.wait_ready()
-    assert wait_for(lambda: s.telemetry, 5.0)
+    assert wait_for(lambda: s.telemetry, 30.0)
     assert s.status_values()['state'] == 'idle'
+    # /myRobot/coverage/path is volatile and published once at the goal start: the probe's subscription must
+    # be matched before the goal is sent, or under load the only message is lost (failed 3 times on Jazzy)
+    assert wait_for(lambda: s.node._pub_path.get_subscription_count() >= 1, 30.0), 'path subscriber not matched'
+    assert wait_for(lambda: s.node._pub_covered.get_subscription_count() >= 1, 30.0)
     s.result(s.send())
-    assert wait_for(lambda: s.paths, 5.0)
+    assert wait_for(lambda: s.paths, 30.0)
     assert s.paths[0].header.frame_id == 'map' and s.paths[0].poses
-    assert wait_for(lambda: s.covered and max(s.covered[-1].data) == 100, 5.0)
+    assert wait_for(lambda: s.covered and max(s.covered[-1].data) == 100, 30.0)
     assert min(s.covered[-1].data) == -1
     values = s.status_values()
     assert {'goals', 'succeeded', 'failed', 'cancelled', 'skipped_waypoints', 'covered_ratio'} <= set(values)
@@ -308,24 +326,30 @@ def test_R16_two_simultaneous_goals_accept_exactly_one(system):
 def _transition(s, transition_id):
     """Sends a ChangeState request through the real lifecycle service; returns Response.success."""
     client = s.probe.create_client(ChangeState, '/coverage_server/change_state')
-    assert client.wait_for_service(timeout_sec=30.0)
-    request = ChangeState.Request()
-    request.transition.id = transition_id
-    for _ in range(5):                  # a client that is new to the graph can miss its first response
-        future = client.call_async(request)
-        if wait_for(future.done, 3.0):
-            return future.result().success
-    raise AssertionError('no response from the lifecycle service')
+    try:
+        assert client.wait_for_service(timeout_sec=60.0)
+        request = ChangeState.Request()
+        request.transition.id = transition_id
+        for _ in range(5):                  # a client that is new to the graph can miss its first response
+            future = client.call_async(request)
+            if wait_for(future.done, 3.0):
+                return future.result().success
+        raise AssertionError('no response from the lifecycle service')
+    finally:
+        s.probe.destroy_client(client)      # short-lived clients pile up in the graph otherwise (discovery cost)
 
 
 def _state(s):
     client = s.probe.create_client(GetState, '/coverage_server/get_state')
-    assert client.wait_for_service(timeout_sec=30.0)
-    for _ in range(5):
-        future = client.call_async(GetState.Request())
-        if wait_for(future.done, 3.0):
-            return future.result().current_state.id
-    raise AssertionError('no response from get_state')
+    try:
+        assert client.wait_for_service(timeout_sec=60.0)
+        for _ in range(5):
+            future = client.call_async(GetState.Request())
+            if wait_for(future.done, 3.0):
+                return future.result().current_state.id
+        raise AssertionError('no response from get_state')
+    finally:
+        s.probe.destroy_client(client)
 
 
 def test_R27_redundant_lifecycle_transitions_are_refused_and_the_node_survives(system):
