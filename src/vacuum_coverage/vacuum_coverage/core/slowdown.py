@@ -17,11 +17,9 @@ from .stuck_core import StuckCore
 WALL_CLOCK_PARAMS = ('coverage_timeout_s', 'waypoint_timeout_s', 'resume_window_s')
 
 # escape_server: every budget and freshness limit is measured on the wall clock (005-R12). The sum
-# primary + fallback stays below default_timeout_s and the fallback worst case still fits, because all scale together.
-ESCAPE_WALL_CLOCK_PARAMS = ('primary_budget_s', 'fallback_budget_s', 'default_timeout_s',
-                            'odom_max_age_s', 'scan_max_age_s', 'odom_grace_s')
-# defaults of the escape node parameters that are not EscapeConfig fields (single source: the node reads these too)
-ESCAPE_NODE_DEFAULTS = {'odom_max_age_s': 1.0, 'scan_max_age_s': 1.0, 'odom_grace_s': 1.0}
+# primary + fallback stays below default_timeout_s because all scale together; the fallback worst case (a motion at
+# fixed speeds) fits better, not worse, for a factor >= 1. The freshness limits of the node are constants, not scaled.
+ESCAPE_WALL_CLOCK_PARAMS = ('primary_budget_s', 'fallback_budget_s', 'default_timeout_s')
 
 # stuck_detector: the sampling window and the gaps between samples are measured on the wall clock while the robot
 # moves at the simulator's speed. Not scaled on purpose: cmd_timeout_s (the command comes from wall-clock
@@ -51,9 +49,9 @@ def scaled_timeout_params(factor: Any) -> Dict[str, float]:
 
 
 def escape_defaults() -> Dict[str, float]:
-    """Defaults of the wall-clock parameters of escape_server (EscapeConfig plus the node's freshness limits)."""
+    """Defaults of the wall-clock parameters of escape_server (EscapeConfig)."""
     config = {f.name: f.default for f in dataclasses.fields(EscapeConfig)}
-    return {name: float({**config, **ESCAPE_NODE_DEFAULTS}[name]) for name in ESCAPE_WALL_CLOCK_PARAMS}
+    return {name: float(config[name]) for name in ESCAPE_WALL_CLOCK_PARAMS}
 
 
 def stuck_defaults() -> Dict[str, float]:

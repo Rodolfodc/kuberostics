@@ -87,30 +87,36 @@ def load_launch():
 
 def node_parameters(factor):
     from launch import LaunchContext
+    from launch.utilities import perform_substitutions
     from launch_ros.actions import LifecycleNode
     context = LaunchContext()
     context.launch_configurations.update({'autostart': 'true', 'sim_slowdown': factor})
-    nodes = [a for a in load_launch()._actions(context) if isinstance(a, LifecycleNode)]
-    from launch.utilities import perform_substitutions
+    nodes = [a for a in load_launch().generate_launch_description().entities if isinstance(a, LifecycleNode)]
+
+    def text(v):
+        if isinstance(v, tuple):
+            return yaml.safe_load(perform_substitutions(context, list(v)))
+        if hasattr(v, 'value'):                     # ParameterValue
+            return yaml.safe_load(perform_substitutions(context, list(v.value))) if isinstance(v.value, (tuple, list)) \
+                else v.value
+        return v
 
     def read(node):
         raw = getattr(node, '_Node__parameters', None) or []
-        def text(v):
-            return yaml.safe_load(perform_substitutions(context, list(v))) if isinstance(v, tuple) else v
-        return [{text(k): text(v) for k, v in d.items()} if isinstance(d, dict) else d for d in raw]
+        return {text(k): text(v) for d in raw for k, v in d.items()}
     return {str(n._Node__node_name): read(n) for n in nodes}
 
 
 def test_005_R12_launch_keeps_the_defaults_at_factor_one():
     got = node_parameters('1.0')
-    assert got['stuck_detector'] == []
-    assert got['escape_server'] == [{'outcome': 'auto'}]
+    assert got['stuck_detector'] == stuck_defaults()
+    assert got['escape_server'] == {'outcome': 'auto', **escape_defaults()}
 
 
 def test_005_R12_launch_passes_scaled_budgets_for_a_slow_simulator():
     got = node_parameters('6')
-    assert got['stuck_detector'][0]['max_sample_gap_s'] == 3.0
-    escape = got['escape_server'][0]
+    assert got['stuck_detector']['max_sample_gap_s'] == 3.0
+    escape = got['escape_server']
     assert escape['outcome'] == 'auto'
     assert escape['default_timeout_s'] == 17.0 * 6
 
