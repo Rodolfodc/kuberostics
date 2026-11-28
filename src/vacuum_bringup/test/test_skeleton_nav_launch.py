@@ -71,7 +71,7 @@ def test_005_R35_with_the_sequencer_nav_launch_does_not_start_its_own_manager(en
 
 def test_005_R34_sim_slowdown_is_forwarded_to_nav_and_coverage(entities):
     assert declared(entities)['sim_slowdown'] == '1.0'
-    for fragment in ('nav.launch.py', 'coverage.launch.py'):
+    for fragment in ('nav.launch.py', 'coverage.launch.py', 'stuck_escape.launch.py'):
         args, _ = args_of(include_of(entities, fragment), sim_slowdown='7')
         assert args['sim_slowdown'] == '7', fragment
 
@@ -119,3 +119,25 @@ def _ctx(with_sequencer, nav):
     context = LaunchContext()
     context.launch_configurations.update({'with_sequencer': with_sequencer, 'nav': nav})
     return context
+
+
+def supervisor_escape_timeout(entities, factor):
+    from launch_ros.actions import Node
+    node = next(e for e in entities if isinstance(e, Node) and e.node_executable == 'supervisor')
+    context = LaunchContext()
+    context.launch_configurations['sim_slowdown'] = factor
+    params = node._Node__parameters
+    assert len(params) == 1
+    (key, value), = params[0].items()
+    assert perform_substitutions(context, list(key)) == 'escape_timeout_s'
+    return float(text(value.value if hasattr(value, 'value') else value, context))
+
+
+def test_001_R09_supervisor_escape_timeout_scales_with_sim_slowdown(entities):
+    assert supervisor_escape_timeout(entities, '1.0') == 20.0
+    assert supervisor_escape_timeout(entities, '6') == 120.0
+
+
+def test_001_R09_supervisor_escape_timeout_rejects_an_invalid_factor(entities):
+    with pytest.raises(ValueError):
+        supervisor_escape_timeout(entities, '0')

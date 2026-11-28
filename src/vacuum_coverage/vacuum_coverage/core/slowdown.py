@@ -6,12 +6,28 @@ argument `sim_slowdown:=<factor>` (default 1.0: no parameter is overridden, the 
 CoverageConfig, the single source of truth, so nothing is duplicated.
 """
 import dataclasses
+import inspect
 import math
 from typing import Any, Dict
 
 from .coverage_run import CoverageConfig
+from .escape_script import EscapeConfig
+from .stuck_core import StuckCore
 
 WALL_CLOCK_PARAMS = ('coverage_timeout_s', 'waypoint_timeout_s', 'resume_window_s')
+
+# escape_server: every budget and freshness limit is measured on the wall clock (005-R12). The sum
+# primary + fallback stays below default_timeout_s and the fallback worst case still fits, because all scale together.
+ESCAPE_WALL_CLOCK_PARAMS = ('primary_budget_s', 'fallback_budget_s', 'default_timeout_s',
+                            'odom_max_age_s', 'scan_max_age_s', 'odom_grace_s')
+# defaults of the escape node parameters that are not EscapeConfig fields (single source: the node reads these too)
+ESCAPE_NODE_DEFAULTS = {'odom_max_age_s': 1.0, 'scan_max_age_s': 1.0, 'odom_grace_s': 1.0}
+
+# stuck_detector: the sampling window and the gaps between samples are measured on the wall clock while the robot
+# moves at the simulator's speed. Not scaled on purpose: cmd_timeout_s (the command comes from wall-clock
+# publishers, not from the simulator) and the thresholds in metres and radians.
+STUCK_WALL_CLOCK_PARAMS = ('window_s', 'cooldown_s', 'max_sample_gap_s', 'scan_max_age_s')
+STUCK_SCAN_MAX_AGE_S = 0.5      # default of the node parameter scan_max_age_s (not an argument of StuckCore)
 
 
 def parse_factor(value: Any) -> float:
@@ -32,3 +48,33 @@ def scaled_timeout_params(factor: Any) -> Dict[str, float]:
         return {}
     defaults = {f.name: f.default for f in dataclasses.fields(CoverageConfig)}
     return {name: float(defaults[name]) * factor for name in WALL_CLOCK_PARAMS}
+
+
+def escape_defaults() -> Dict[str, float]:
+    """Defaults of the wall-clock parameters of escape_server (EscapeConfig plus the node's freshness limits)."""
+    config = {f.name: f.default for f in dataclasses.fields(EscapeConfig)}
+    return {name: float({**config, **ESCAPE_NODE_DEFAULTS}[name]) for name in ESCAPE_WALL_CLOCK_PARAMS}
+
+
+def stuck_defaults() -> Dict[str, float]:
+    """Defaults of the wall-clock parameters of stuck_detector (StuckCore plus the node's scan age)."""
+    signature = inspect.signature(StuckCore.__init__).parameters
+    values = {name: signature[name].default for name in STUCK_WALL_CLOCK_PARAMS if name in signature}
+    values['scan_max_age_s'] = STUCK_SCAN_MAX_AGE_S
+    return {name: float(values[name]) for name in STUCK_WALL_CLOCK_PARAMS}
+
+
+def scaled_escape_params(factor: Any) -> Dict[str, float]:
+    """Parameter overrides for escape_server: {} for factor 1.0, else every wall-clock budget times `factor`."""
+    factor = parse_factor(factor)
+    if factor == 1.0:
+        return {}
+    return {name: value * factor for name, value in escape_defaults().items()}
+
+
+def scaled_stuck_params(factor: Any) -> Dict[str, float]:
+    """Parameter overrides for stuck_detector: {} for factor 1.0, else the window and sample limits times `factor`."""
+    factor = parse_factor(factor)
+    if factor == 1.0:
+        return {}
+    return {name: value * factor for name, value in stuck_defaults().items()}

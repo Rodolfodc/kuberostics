@@ -22,6 +22,7 @@ import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import SetParametersResult
 # RCLError is not re-exported by a public rclpy module on Jazzy; this path works on Jazzy and Lyrical.
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
@@ -35,14 +36,15 @@ from vacuum_interfaces.action import Escape
 from vacuum_coverage.core.escape_script import Command, EscapeConfig
 from vacuum_coverage.core.escape_session import OUTCOMES, EscapeSession, Final, OutcomeStub
 from vacuum_coverage.core.scan_utils import sector_min
+from vacuum_coverage.core.slowdown import ESCAPE_NODE_DEFAULTS
 from vacuum_coverage.core.sensor_cache import ScanCache, quaternion_to_yaw, scan_geometry_or_default
 from vacuum_coverage.node_support import (
     QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, guarded_change_state)
 
-ODOM_MAX_AGE_S = 1.0       # odometry older than this is "lost": the escape fails instead of driving blind
-DEACTIVATE_WAIT_S = 1.0     # deactivation waits this long for a running goal to brake and end
-ODOM_GRACE_S = 1.0         # a goal waits this long for the first odometry before failing without moving
-SCAN_MAX_AGE_S = 1.0       # a laser older than this gives no clearance (None = not clear)
+DEACTIVATE_WAIT_S = 1.0     # deactivation waits this long for a running goal to brake and end (shutdown, wall clock)
+# Parameters (scaled by sim_slowdown, core/slowdown.py): odom_max_age_s (odometry older than this is "lost": the
+# escape fails instead of driving blind), odom_grace_s (a goal waits this long for the first odometry) and
+# scan_max_age_s (a laser older than this gives no clearance, None = not clear).
 
 CONFIG_PARAMS = ('reverse_m', 'rear_clearance_m', 'turn_deg_base', 'turn_deg_step', 'front_clearance_m',
                  'max_attempts', 'fallback_forward_m', 'reverse_speed_m_s', 'turn_speed_rad_s',
@@ -62,8 +64,11 @@ class EscapeServerNode(LifecycleNode):
             self.declare_parameter(name, default)
         for name in CONFIG_PARAMS:
             self.declare_parameter(name, DEFAULTS[name])
+        for name, default in ESCAPE_NODE_DEFAULTS.items():
+            self.declare_parameter(name, default)
         self.declare_parameter('odom_topic', '/myrobot/odom')
         self.declare_parameter('scan_topic', '/scan')
+        self.add_on_set_parameters_callback(self._on_set_parameters)
         self._lock = threading.Lock()
         self._active = False
         self._generation = 0      # bumped on every activate/deactivate: goals of an old generation abort
@@ -107,6 +112,25 @@ class EscapeServerNode(LifecycleNode):
         values = {name: self.get_parameter(name).value for name in CONFIG_PARAMS}
         values['max_attempts'] = int(values['max_attempts'])
         return EscapeConfig(**values)
+
+    def _on_set_parameters(self, params) -> SetParametersResult:
+        """Refuses a runtime change that would make the configuration invalid (005-R11 c): without this the error
+        would surface inside the goal callback and the goal would end "Goal state not set, assuming aborted".
+        Change several budgets together with set_parameters_atomically."""
+        values = {name: self.get_parameter(name).value for name in CONFIG_PARAMS}
+        for param in params:
+            if param.name in values:
+                values[param.name] = param.value
+        try:
+            values['max_attempts'] = int(values['max_attempts'])
+            problems = EscapeConfig(**values).validate()
+        except (TypeError, ValueError) as exc:
+            problems = [str(exc)]
+        if problems:
+            reason = '; '.join(problems)
+            self.get_logger().error(f'parameter change refused: {reason}')
+            return SetParametersResult(successful=False, reason=reason)
+        return SetParametersResult(successful=True)
 
     def _stub(self) -> OutcomeStub:
         p = self.get_parameter
@@ -198,9 +222,9 @@ class EscapeServerNode(LifecycleNode):
             odom = self._odom
             scan_age = self._scan.age(t)
             ranges, geometry = self._scan.ranges(), self._scan.geometry()
-        pose = odom[1] if odom is not None and t - odom[0] <= ODOM_MAX_AGE_S else None
+        pose = odom[1] if odom is not None and t - odom[0] <= p('odom_max_age_s').value else None
         front = rear = None
-        if geometry is not None and scan_age <= SCAN_MAX_AGE_S:
+        if geometry is not None and scan_age <= p('scan_max_age_s').value:
             front = sector_min(ranges, geometry[0], geometry[1], 0.0, p('front_sector_half_width_rad').value)
             rear = sector_min(ranges, geometry[0], geometry[1], math.pi, p('rear_sector_half_width_rad').value)
         return pose, front, rear
@@ -258,7 +282,7 @@ class EscapeServerNode(LifecycleNode):
         try:
             session = self._new_session()
             pose, _, _ = self._sense(start)
-            grace_end = start + ODOM_GRACE_S
+            grace_end = start + self.get_parameter('odom_grace_s').value
             while pose is None and self._now_s() < grace_end and self.context.ok() and self._active \
                     and not goal_handle.is_cancel_requested:
                 time.sleep(0.02)           # the first odometry may still be on its way (discovery)

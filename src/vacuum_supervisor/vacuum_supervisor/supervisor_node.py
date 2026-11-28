@@ -24,6 +24,7 @@ from vacuum_interfaces.action import CoverRoom, Escape, Explore
 from vacuum_interfaces.msg import Notification, StuckEvent, Submode
 
 from vacuum_supervisor.feedback_watchdog import CancelWindow, FeedbackWatchdog
+from vacuum_supervisor.slowdown import ESCAPE_TIMEOUT_S
 from vacuum_supervisor.submode_machine import Effect, SubmodeMachine
 
 # QoS of the IA368II contract (specs/000-system/contracts/topics.yaml, profile ia368ii).
@@ -45,7 +46,7 @@ class SupervisorNode(LifecycleNode):
         Default: `/myRobot/start_stop` with the command `dock_command` (see `_request_dock_default`).
         """
         super().__init__(node_name, **kwargs)
-        self.declare_parameter('escape_timeout_s', 20.0)      # 001-R09
+        self.declare_parameter('escape_timeout_s', ESCAPE_TIMEOUT_S)      # 001-R09
         # How long a stuck event waits for a not yet discovered escape server before it counts as a failed
         # escape. The escape_timeout_s clock (001-R09) starts at the stuck event, not after this wait.
         self.declare_parameter('escape_server_wait_s', 2.0)
