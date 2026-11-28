@@ -64,7 +64,7 @@ class SequencerNode(Node):
         self._watch = GuardWatch(min_spacing_s=0.9 * self._poll_period_s)
         self.sequencer = ManagerSequencer(
             default_specs(names), self._call, self._wait_active, time.monotonic, self._log, self._notify,
-            has_nodes=self._has_nodes,
+            has_nodes=self._has_nodes, transition_in_progress=self._transition_in_progress,
             startup_timeout_s=float(self.get_parameter('manager_startup_timeout_s').value),
             shutdown_timeout_s=float(self.get_parameter('manager_shutdown_timeout_s').value))
         period = 1.0 / max(0.1, float(self.get_parameter('telemetry_rate_hz').value))
@@ -159,6 +159,20 @@ class SequencerNode(Node):
             if verdict is not Outcome.OK:
                 result = Outcome.FAILED
         return result
+
+    def _transition_in_progress(self, manager: str) -> bool:
+        """True when any node of `manager` is past `unconfigured` (inactive, active or mid-transition): the first
+        startup command is still being served or already got through. Unreachable nodes count as not."""
+        request = GetParameters.Request(names=['node_names'])
+        outcome, response = self._call_once(GetParameters, f'/{manager}/get_parameters', request, 2.0)
+        if outcome is not Outcome.OK or response is None or not response.values:
+            return False
+        for name in response.values[0].string_array_value:
+            outcome, state = self._call_once(GetState, f'/{name}/get_state', GetState.Request(), 2.0)
+            if outcome is Outcome.OK and state.current_state.id not in (
+                    LifecycleState.PRIMARY_STATE_UNCONFIGURED, LifecycleState.PRIMARY_STATE_FINALIZED):
+                return True
+        return False
 
     def _wait_active(self, manager: str, timeout_s: float) -> Outcome:
         deadline = time.monotonic() + timeout_s
