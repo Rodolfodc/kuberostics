@@ -23,8 +23,17 @@ _count = [0]
 
 
 @pytest.fixture(autouse=True)
-def _fresh_domain_per_test():
-    """Runs before the test's own fixtures call rclpy.init() (and before any subprocess is spawned)."""
+def _fresh_domain_per_test(request):
+    """Runs before the test's own fixtures call rclpy.init() (and before any subprocess is spawned).
+
+    Only the tests of modules that import rclpy consume a domain: the pure-Python tests (state machine, watchdog,
+    slowdown) run in the same pytest process and, counted too, wrapped the 30-domain range around so that a ROS
+    test reused the domain of one 30 tests earlier (the GUID reuse above): the first `cover_room` goal of
+    test_supervisor_watchdog was then never accepted (deterministic on Lyrical in the full run).
+    """
+    if not hasattr(request.module, 'rclpy'):
+        yield
+        return
     span = _RANGE[1] - _RANGE[0]
     os.environ['ROS_DOMAIN_ID'] = str(_RANGE[0] + (_base - _RANGE[0] + _count[0]) % span)
     _count[0] += 1
