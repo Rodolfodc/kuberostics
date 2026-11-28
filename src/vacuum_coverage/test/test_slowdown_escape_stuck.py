@@ -21,7 +21,7 @@ LAUNCH = pathlib.Path(__file__).resolve().parent.parent / 'launch' / 'stuck_esca
 
 
 @pytest.mark.parametrize('helper', [scaled_escape_params, scaled_stuck_params])
-@pytest.mark.parametrize('value', ['0', '-1', 'nan', 'inf', 'x', None])
+@pytest.mark.parametrize('value', ['0', '-1', 'nan', 'inf', 'x', None, '0.5', 0.99])
 def test_005_R12_invalid_factors_are_rejected(helper, value):
     with pytest.raises(ValueError):
         helper(value)
@@ -75,7 +75,8 @@ def test_005_R02_scaled_stuck_limits_build_a_core_and_accept_the_slow_sample_per
 def test_005_R02_stuck_defaults_agree_with_the_node():
     pytest.importorskip('rclpy')
     from vacuum_coverage.core.slowdown import STUCK_SCAN_MAX_AGE_S
-    assert stuck_defaults()['scan_max_age_s'] == STUCK_SCAN_MAX_AGE_S
+    assert stuck_defaults()['scan_max_age_s'] == 0.5
+    assert STUCK_SCAN_MAX_AGE_S == 0.5
 
 
 def load_launch():

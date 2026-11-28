@@ -1,6 +1,6 @@
 """Slow-simulator scaling of the wall-clock timeouts of the supervisor (pure Python, no ROS imports).
 
-See vacuum_bringup/slowdown.py for the reason (simulator far below real time, use_sim_time false). The launch
+See vacuum_coverage/core/slowdown.py for the reason (simulator far below real time, use_sim_time false). The launch
 argument `sim_slowdown:=<factor>` (default 1.0: no parameter is overridden) multiplies `escape_timeout_s` (001-R09):
 it bounds the whole Escape goal and is passed to escape_server as the goal timeout, so it must grow with the
 escape budgets of vacuum_coverage (primary 5 s + fallback 11.5 s, below 20 s) or a valid escape is cut short.
@@ -21,13 +21,16 @@ WALL_CLOCK_PARAMS = {'escape_timeout_s': ESCAPE_TIMEOUT_S}
 
 
 def parse_factor(value: Any) -> float:
-    """`sim_slowdown` as a float; must be finite and > 0 (1.0 = real time)."""
+    """`sim_slowdown` as a float; must be finite and >= 1.0 (1.0 = real time; the escape budgets it must stay
+    above cannot shrink, see vacuum_coverage.core.slowdown.parse_budget_factor)."""
     try:
         factor = float(value)
     except (TypeError, ValueError):
         raise ValueError(f'sim_slowdown must be a number, got {value!r}') from None
     if not math.isfinite(factor) or factor <= 0.0:
         raise ValueError(f'sim_slowdown must be finite and > 0, got {value!r}')
+    if factor < 1.0:
+        raise ValueError(f'sim_slowdown must be >= 1.0 for the escape timeout, got {value!r}')
     return factor
 
 

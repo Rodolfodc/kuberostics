@@ -39,6 +39,16 @@ def parse_factor(value: Any) -> float:
     return factor
 
 
+def parse_budget_factor(value: Any) -> float:
+    """`sim_slowdown` for the escape and stuck budgets: like parse_factor but >= 1.0. A smaller factor would shrink
+    the budgets below the time the scripted motions need at their fixed speeds (the fallback worst case no longer
+    fits), so it is refused at launch instead of failing the node at configure."""
+    factor = parse_factor(value)
+    if factor < 1.0:
+        raise ValueError(f'sim_slowdown must be >= 1.0 for the escape and stuck budgets, got {value!r}')
+    return factor
+
+
 def scaled_timeout_params(factor: Any) -> Dict[str, float]:
     """Parameter overrides for coverage_server: {} for factor 1.0, else every wall-clock timeout times `factor`."""
     factor = parse_factor(factor)
@@ -64,7 +74,7 @@ def stuck_defaults() -> Dict[str, float]:
 
 def scaled_escape_params(factor: Any) -> Dict[str, float]:
     """Parameter overrides for escape_server: {} for factor 1.0, else every wall-clock budget times `factor`."""
-    factor = parse_factor(factor)
+    factor = parse_budget_factor(factor)
     if factor == 1.0:
         return {}
     return {name: value * factor for name, value in escape_defaults().items()}
@@ -72,7 +82,7 @@ def scaled_escape_params(factor: Any) -> Dict[str, float]:
 
 def scaled_stuck_params(factor: Any) -> Dict[str, float]:
     """Parameter overrides for stuck_detector: {} for factor 1.0, else the window and sample limits times `factor`."""
-    factor = parse_factor(factor)
+    factor = parse_budget_factor(factor)
     if factor == 1.0:
         return {}
     return {name: value * factor for name, value in stuck_defaults().items()}
