@@ -14,7 +14,8 @@ Blocks, each built by its own function:
                                                 is the same-name replacement of vacuum_sim_bridge for the combined model
                                                 (D-27; with_wheel_bridge only, it does not need the IA368II checkout)
   - nav.launch.py                            (nav, default false): Nav2 under lifecycle_manager_nav; sim_slowdown is
-                                                forwarded to it and to the real coverage launch (real_coverage)
+                                                forwarded to it, to the real coverage launch (real_coverage), to the
+                                                real stuck/escape launch (real_nodes) and to the supervisor's escape_timeout_s
   - map_tf.launch.py                         (map_tf, default false): static map -> my_robot_odom (dead reckoning only);
                                                 map_source:=slam is a placeholder that fails (slam_toolbox not integrated)
   - teleop_twist_keyboard                     (with_teleop; needs a terminal on stdin)
@@ -32,6 +33,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition, UnlessCondition
+from launch.substitution import Substitution
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.descriptions import ParameterValue
@@ -92,7 +94,8 @@ def launch_arguments():
                                           'of the stubs (same node names); implies real_coverage'),
         DeclareLaunchArgument('sim_slowdown', default_value='1.0',
                               description='Factor > 0 forwarded to nav and coverage launches: scales their '
-                                          'wall-clock timeouts for a slow simulator (1.0 = real time)'),
+                                          'wall-clock timeouts for a slow simulator (1.0 = real time); also the '
+                                          'real escape/stuck nodes and the supervisor escape_timeout_s'),
         DeclareLaunchArgument('with_sequencer', default_value='false',
                               description='Start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true) '
                                           'and let the sequencer (not autostart) start the managers'),
@@ -115,12 +118,34 @@ def ia368ii_nodes(condition):
 STUB_CONDITION = {'coverage_server': 'coverage', 'escape_server': 'nodes', 'stuck_detector': 'nodes'}
 
 
+class SupervisorTimeouts(Substitution):
+    """The supervisor's wall-clock timeouts scaled by `sim_slowdown` (vacuum_supervisor.slowdown): evaluates to the
+    number of one parameter, or fails the launch with a clear message for an invalid factor."""
+
+    def __init__(self, name):
+        self._name = name
+
+    def describe(self):
+        return f'SupervisorTimeouts({self._name})'
+
+    def perform(self, context):
+        from vacuum_supervisor.slowdown import WALL_CLOCK_PARAMS, scaled_timeout_params
+        factor = LaunchConfiguration('sim_slowdown').perform(context)
+        return repr(scaled_timeout_params(factor).get(self._name, WALL_CLOCK_PARAMS[self._name]))
+
+
+def supervisor_parameters():
+    """escape_timeout_s grows with sim_slowdown, like the escape budgets it must stay above (001-R09)."""
+    return [{'escape_timeout_s': ParameterValue(SupervisorTimeouts('escape_timeout_s'), value_type=float)}]
+
+
 def core_nodes(stub_coverage, stub_nodes):
     """Our core nodes. Stubs of coverage_server (real_coverage or real_nodes) and of escape_server and
     stuck_detector (real_nodes) run only when their real replacement does not; the node names, and so
     config/lifecycle_core.yaml, are the same for both variants."""
     conditions = {'coverage': stub_coverage, 'nodes': stub_nodes}
     nodes = [Node(package=package, executable=executable, name=executable, output='screen',
+                  parameters=supervisor_parameters() if executable == 'supervisor' else [],
                   condition=conditions.get(STUB_CONDITION.get(executable)))
              for package, executable in CORE_NODES]
     nodes.append(Node(
@@ -183,7 +208,8 @@ def stuck_escape_include(condition):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_coverage'), 'launch',
                                                             'stuck_escape.launch.py'])),
-        launch_arguments={'autostart': 'false'}.items(), condition=condition)
+        launch_arguments={'autostart': 'false', 'sim_slowdown': LaunchConfiguration('sim_slowdown')}.items(),
+        condition=condition)
 
 
 def map_tf_include(condition):
