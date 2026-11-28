@@ -167,10 +167,14 @@ class ManagerSequencer:
                  startup_timeout_s: float = 30.0,
                  shutdown_timeout_s: float = 15.0,
                  has_nodes: Optional[Callable[[str], bool]] = None,
-                 reply_grace_s: float = 5.0):
+                 reply_grace_s: float = 5.0,
+                 transition_in_progress: Optional[Callable[[str], bool]] = None):
         """`has_nodes(manager)` says whether a non-core manager manages any node; one without nodes is skipped
         (not started, not a failure: the Nav2 manager does not answer its startup command with an empty list)."""
         self._has_nodes = has_nodes
+        # True when a node of the manager is past `unconfigured`, i.e. the first startup command is probably
+        # still being served; the startup is then NOT resent (a second one would hit active nodes).
+        self._in_progress = transition_in_progress
         self._reply_grace_s = reply_grace_s     # extra is_active poll after a startup reply timed out
         self._specs = list(specs)
         self._call = call
@@ -256,7 +260,8 @@ class ManagerSequencer:
         is_active is polled for `reply_grace_s` more (the manager may have started). If it is still not active the
         request itself may have been lost (the first request after a service appears sometimes is), so the command
         is sent ONCE more with the same budget and the same grace poll. Worst case:
-        2 * (startup_timeout_s + reply_grace_s). After a normal reply the is_active wait gets only what is left of
+        2 * (startup_timeout_s + reply_grace_s); while `transition_in_progress` says the first command is still being served
+        the resend is skipped and at most startup_timeout_s more is waited instead. After a normal reply the is_active wait gets only what is left of
         startup_timeout_s. The grace polls and the resend are skipped once an abort was requested, and
         `wait_active` itself must return early on abort (the node's does).
         """
@@ -264,9 +269,23 @@ class ManagerSequencer:
         note = ''
         outcome, detail = self._command_and_wait(spec)
         if outcome is Outcome.TIMEOUT and detail == 'startup command' and not self._abort:   # no reply
-            self._log('warn', f'{spec.name}: reply lost and manager not active, resending startup')
-            note = 'startup resent once'
-            outcome, detail = self._command_and_wait(spec)
+            if self._in_progress is not None and self._in_progress(spec.name):
+                # The first command is probably still being served (slow configure/activate): a second one
+                # would hit nodes that are already active and be answered success=false. Keep waiting, bounded.
+                self._log('warn', f'{spec.name}: nodes are transitioning, not resending startup; waiting up to '
+                                  f'{self._startup_timeout_s:.1f} s more')
+                outcome = self._wait_active(spec.name, self._startup_timeout_s)
+                detail = 'is_active (slow startup)'
+                note = 'resend skipped, transition in progress'
+            else:
+                self._log('warn', f'{spec.name}: reply lost and manager not active, resending startup')
+                note = 'startup resent once'
+                outcome, detail = self._command_and_wait(spec)
+                if outcome is Outcome.FAILED and detail == 'startup command' and not self._abort:
+                    # success=false from the resend may only mean the first one got through (already active)
+                    if self._wait_active(spec.name, self._reply_grace_s) is Outcome.OK:
+                        self._log('info', f'{spec.name}: active although the resent startup was refused')
+                        outcome = Outcome.OK
         if outcome is not Outcome.OK and note:
             detail = f'{detail}; {note}'
         return StepResult(spec.name, Action.STARTUP, outcome, self._clock() - t0,

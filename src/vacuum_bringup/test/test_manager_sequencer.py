@@ -564,3 +564,76 @@ def test_005_R36_no_resend_after_an_abort():
     holder.append(ManagerSequencer(default_specs([CORE, NAV]), call, managers.wait_active, clock))
     holder[0].run_startup()
     assert startups(managers).count(NAV) == 1
+
+
+def build_slow_first_request(serve_s, resend_reply=Outcome.FAILED, in_progress=True):
+    """The first startup command is served slowly: no reply within the timeout, the nodes are transitioning, and the
+    manager becomes active `serve_s` seconds after the command was sent. A second command is answered `resend_reply`
+    (success=false: the nodes are already active), as the real manager does."""
+    clock = FakeClock()
+    state = {'sent': 0, 'active_at': None}
+    calls = []
+
+    def is_active():
+        return state['active_at'] is not None and clock.now >= state['active_at']
+
+    def call(manager, action, timeout_s):
+        calls.append((manager, action))
+        if action is Action.STARTUP and manager == NAV:
+            state['sent'] += 1
+            if state['sent'] == 1:
+                state['active_at'] = clock.now + serve_s
+                clock.now += timeout_s
+                return Outcome.TIMEOUT
+            return resend_reply
+        return Outcome.OK
+
+    def wait_active(manager, timeout_s):
+        if manager != NAV:
+            return Outcome.OK
+        end = clock.now + timeout_s
+        if is_active() or (state['active_at'] is not None and state['active_at'] <= end):
+            clock.now = max(clock.now, state['active_at'])
+            return Outcome.OK
+        clock.now = end
+        return Outcome.TIMEOUT
+
+    seq = ManagerSequencer(default_specs([CORE, NAV]), call, wait_active, clock,
+                           transition_in_progress=lambda m: in_progress and m == NAV)
+    return seq, calls, clock
+
+
+def test_005_R36_a_slow_but_served_first_startup_is_not_resent_and_succeeds():
+    seq, calls, clock = build_slow_first_request(serve_s=50.0)          # active 50 s after sending
+    assert seq.run_startup() is State.ALL_ACTIVE
+    assert calls.count((NAV, Action.STARTUP)) == 1
+    result = next(r for r in seq.results if r.manager == NAV)
+    assert result.outcome is Outcome.OK and 'transition in progress' in result.detail
+
+
+def test_005_R36_a_startup_that_stays_in_progress_forever_ends_in_timeout_within_the_bound():
+    seq, calls, clock = build_slow_first_request(serve_s=1e9)
+    assert seq.run_startup() is State.DEGRADED_NAV
+    assert calls.count((NAV, Action.STARTUP)) == 1
+    assert clock.now <= 2 * (30.0 + 5.0) + 1e-9
+
+
+def test_005_R36_no_transition_in_progress_still_resends_a_lost_request():
+    seq, calls, _ = build_slow_first_request(serve_s=1e9, resend_reply=Outcome.OK, in_progress=False)
+    seq.run_startup()
+    assert calls.count((NAV, Action.STARTUP)) == 2
+
+
+def test_005_R36_a_refused_resend_is_not_a_failure_when_the_manager_is_active():
+    # nodes looked idle at the check, then the first command got through: the resend gets success=false
+    seq, calls, clock = build_slow_first_request(serve_s=36.0, in_progress=False)
+    assert seq.run_startup() is State.ALL_ACTIVE
+    assert calls.count((NAV, Action.STARTUP)) == 2
+    assert next(r for r in seq.results if r.manager == NAV).outcome is Outcome.OK
+
+
+def test_005_R36_a_refused_resend_with_a_manager_that_is_not_active_is_a_failure():
+    seq, calls, clock = build_slow_first_request(serve_s=1e9, in_progress=False)
+    assert seq.run_startup() is State.DEGRADED_NAV
+    assert next(r for r in seq.results if r.manager == NAV).outcome is Outcome.FAILED
+    assert clock.now <= 2 * (30.0 + 5.0) + 1e-9
