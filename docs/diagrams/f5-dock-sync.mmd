@@ -4,7 +4,7 @@ sequenceDiagram
   participant MQB as MQTT bridge
   participant MQ as Mosquitto (K3s)
   participant W as MinIO (weights)
-  participant ESC as escape_rl
+  participant ESC as escape_server (strategy policy, proposed D-31)
 
   BEH->>MQB: /myRobot/behaviour/mode = CHARGED
   Note over MQB: syncs only at the dock

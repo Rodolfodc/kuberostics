@@ -1,32 +1,37 @@
-%% Sequence 2: mission cycle (CLEANING). Built: supervisor, stubs, twist_mux. Planned: Nav2 on mux/nav and the real coverage_server (D-24, spec in PR #12, code not started), room labels (spec 003).
+%% Sequence 2: mission cycle (CLEANING) as built on the integration branch (main_local 14e05f7, 2026-11-29). The real coverage_server and Nav2 need real_coverage:=true (or real_nodes:=true) and nav:=true; the default skeleton still runs the coverage stub on mux/coverage. EXPLORING needs explore_on_start (default false, not set by any launch). Not run end to end in the simulator.
 sequenceDiagram
   autonumber
   participant U as User or schedule
   participant B as behaviour_server (IA368II)
-  participant S as supervisor (built)
-  participant C as coverage_server (stub built, real planned)
-  participant N as Nav2 planner and controller (PLANNED)
-  participant M as twist_mux (third-party)
-  participant W as wheel bridge (2025S2, not yet run)
+  participant S as supervisor
+  participant E as exploration_server (optional)
+  participant C as coverage_server (real, Nav2 waypoints)
+  participant N as Nav2 bt_navigator and controller_server
+  participant M as twist_mux
+  participant W as wheel bridge (vacuum_sim_bridge)
   participant X as CoppeliaSim (host)
 
-  U->>B: /myRobot/start_stop (StartStop)
+  U->>B: /myRobot/start_stop "start"
   B-->>S: /myRobot/behaviour/mode = CLEANING (every 0.2 s)
-  S-->>S: submode COVERING within 0.5 s (001-R06)
-  S-->>B: /myRobot/behaviour/submode = COVERING (every 0.2 s)
-  S->>C: action /myRobot/cover_room goal (room_id, passes)
-  loop per room, lane by lane
-    alt today (stub)
-      C->>M: /myRobot/mux/coverage Twist 0.15 m/s at 10 Hz (priority 50)
-    else planned (D-24)
-      C->>N: NavigateToPose waypoint
-      N->>M: /myRobot/mux/nav Twist (priority 60)
-    end
-    M->>W: /myRobot/cmd_vel Twist (only twist_mux publishes)
-    W->>X: wheel joint targets via ZeroMQ :23000
-    X-->>W: /scan, /camera, /myrobot/odom via ZeroMQ
-    C-->>S: feedback covered_ratio (1 Hz or faster)
+  opt explore_on_start true and map not explored (003-R14)
+    S-->>B: submode EXPLORING
+    S->>E: action /myRobot/explore
+    E->>N: NavigateToPose to each frontier
+    E-->>S: result (success or failure ends EXPLORING, exploration_done)
   end
-  C-->>S: result success, covered_ratio at least 0.9
-  S-->>S: Notification COVERAGE_DONE (info), submode NONE (005-R30)
-  Note over M: higher priority inputs always win, lock_stop and mux/stop (250) beat every driving input
+  S-->>B: submode COVERING within 0.5 s (001-R06)
+  S->>C: action /myRobot/cover_room goal
+  loop lane by lane
+    C->>N: NavigateToPose waypoint (map frame, TF map -> my_robot_odom from map_tf or SLAM)
+    N->>M: /myRobot/mux/nav Twist (priority 60)
+    M->>W: /myRobot/cmd_vel Twist (only twist_mux publishes)
+    W->>X: wheel signals leftVel/rightVel via ZeroMQ :23000
+    X-->>W: pose, laser, images (scan, odometry, vision nodes)
+    C-->>S: feedback at 1 Hz (watchdog: stale after feedback_stale_s 2.5 s, then cancel /navigate_to_pose)
+  end
+  C-->>S: result success and covered_ratio
+  S-->>S: Notification COVERAGE_DONE, submode NONE
+  opt dock_after_coverage true (default false, T520 decision pending)
+    S->>B: /myRobot/start_stop "stop" (CLEANING -> AUTODOCKING, sets the stop latch)
+  end
+  Note over B: IA368II battery drains 0.01 per s of wall time: AUTODOCKING after about 75 s of CLEANING

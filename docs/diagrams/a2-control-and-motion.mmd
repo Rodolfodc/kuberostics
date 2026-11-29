@@ -19,7 +19,9 @@ flowchart TB
     MQB["MQTT bridge"]
   end
 
-  NAV["Nav2: bt_navigator → controller_server<br/>enable_stamped_cmd_vel: false"]
+  subgraph LMNAV["lifecycle_manager_nav (Q-09, started after core by lifecycle_sequencer)"]
+    NAV["Nav2: bt_navigator → controller_server<br/>enable_stamped_cmd_vel: false"]
+  end
   TEL["teleop_twist_keyboard"]
   SCHED["schedule (module 4)"]
   HMI["interface (module 6)"]
