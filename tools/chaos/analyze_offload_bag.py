@@ -64,11 +64,11 @@ def main():
     (out / "report.md").write_text(md + "\n")
     (out / "report.json").write_text(json.dumps(
         {"bound_s": rep.bound_s, "detections": rep.detections, "monotonic_violations": rep.monotonic_violations,
-         "kills": [k.__dict__ for k in rep.kills]}, indent=2))
-    ok = rep.monotonic_violations == 0 and all(k.open_within_bound and not k.mode_changed and k.time_to_closed_s is not None
-                                               for k in rep.kills)
-    sys.exit(0 if ok else 1)
-
+         "verdict": oa.verdict(rep), "unverified": oa.unverified(rep), "kills": [k.__dict__ for k in rep.kills]}, indent=2))
+    v = oa.verdict(rep)
+    print(f"verdict: {v}", file=sys.stderr)
+    # exit 0 only when everything was verified and passed; 1 = a requirement is violated; 3 = nothing violated but not all verified
+    sys.exit({"PASS": 0, "FAIL": 1, "UNVERIFIED": 3}[v])
 
 if __name__ == "__main__":
     main()
