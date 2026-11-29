@@ -1,0 +1,113 @@
+# Project status: what runs today
+
+Baseline: the integration branch `main_local` at `14e05f7` (2026-11-29). Several PRs are merged there but are still
+open on GitHub, so `main` lags behind this page. Per-task status: `specs/*/tasks.md`. Diagrams of what is built:
+`docs/architecture.md`, sections 10 and 11. "Not verified" means nothing in this repository measured it.
+
+## Per package
+
+| Package | What is real | What is a stub, opt-in or missing | Tests (both distros in Docker) |
+|---|---|---|---|
+| `vacuum_interfaces` | `Submode`, `StuckEvent`, `Notification`, `OffloadStatus`, `Room`, `RoomArray`, `Escape`, `CoverRoom`, `Explore`, `SetRoomLabel` (equal to `contracts/interfaces.md`) | - | build only |
+| `vacuum_supervisor` | `supervisor` LifecycleNode over the pure `SubmodeMachine`: COVERING, ESCAPING, ESCAPE_FAILED with the stop lock, EXPLORING (003-R14), cover_room/explore feedback watchdog with Nav2 cancel (005-R34), dock-request rows (005-R30) | EXPLORING needs `explore_on_start` (default false, no launch sets it); on this branch the dock rows still need `dock_after_coverage:=true` (default false). The owner decided on 2026-11-29 to dock whenever idle (T520 option B): default true, implemented in open PR #74 (`feat/dock-when-idle`), not yet merged here; no watch of the sequencer telemetry (005-R37) | pytest + rclpy node tests |
+| `vacuum_safety` | `stop_guard` (zero `Twist` at 10 Hz on `mux/stop` while locked, D-22) | - | pytest + node + SIGINT tests |
+| `vacuum_stubs` | stubs of `coverage_server`, `escape_server`, `stuck_detector` (spec 001) | they are the default of `skeleton.launch.py` | pytest + node tests |
+| `vacuum_coverage` | real `coverage_server` (lanes, `NavigateToPose` goals, tracker), real `escape_server` (`EscapeScript`, fallback sweep), real `stuck_detector` (`StuckCore`); `stuck_escape.launch.py`, `coverage.launch.py`; `escape_policy.py` toolbox (D-31, proposed) | opt-in through the skeleton (`real_coverage`, `real_nodes`); escape `strategy` is always `scripted` (the policy toolbox is not wired); speed limits are placeholders until T503; not tuned in the simulator (T514 to T517) | pytest + node + launch tests |
+| `vacuum_bringup` | `skeleton.launch.py`, `twist_mux.yaml`, `nav.launch.py` + `nav2_params.yaml` + `nav_bt.xml` (Nav2 on `mux/nav`), `map_tf.launch.py`, `lifecycle_sequencer` (`ManagerSequencer`), `sim_slowdown` scaling | sequencer opt-in (`with_sequencer`); `map_source:=slam` is a placeholder that fails; the IA368II half of the graph tests skips without the checkout (T014, T023) | pytest, launch-description tests, live-graph tests with real Nav2 and fakes |
+| `vacuum_sim_bridge` | same-name CoppeliaSim bridges for `myRobotLaser.ttm` (scan, vision, wheels, odometry + TF), D-27 | plain nodes (D-27 exception awaits the owner); not started by the skeleton except the wheel bridge (`wheel_bridge:=vacuum`) | pytest with a fake `SimClient`; `test_sim_live.py` needs CoppeliaSim (skipped) |
+| `vacuum_mapping` | pure cores (`RoomSegmenter`, `RoomTracker`, `RoomLabeler`, `FrontierFinder`, `MapDiff`), `room_segmenter` node (segment, save, set_label, rooms file), `exploration_server` node and `exploration.launch.py` | no `slam_toolbox`, no `mapping.launch.py`, no `odom_tf_bridge`; nodes not under a manager nor in the skeleton (T316); not run in the simulator; `README.md` of the package is outdated | pytest + node + launch + kill tests |
+| `vacuum_grid` | `GridView` | - | pytest |
+| `vacuum_detection` | `detector` (ultralytics or `null` backend), `detection_selector` (circuit breaker, age and watermark), `image_throttle`, `projector`; `detection.launch.py` (`offload`, `with_projector`, `autostart`, own `lifecycle_manager_optional`) | not part of the skeleton; the YOLO weights are not in the repo; the cloud side needs the local k3d cluster | pytest + node + launch tests (backend `null`) |
+| `vacuum_contract_tests` | `contract.py` generated from `topics.yaml`; live checks against the skeleton (`test_live_launch.py`, T022) | IA368II-owned interfaces need the checkout (T023) | pytest + live launch test |
+
+Outside `src/`: `docker/detector` (cloud detector image, built locally only), `infra/` (Terraform module, validated
+offline, never applied to a remote cluster), `deploy/k8s` templates, `tools/chaos` (Pod kill and rosbag analysis),
+`tools/sim_bench` (live-run helpers, local only).
+
+## How to launch
+
+Inside a ROS container built from this workspace (Docker first; see `CLAUDE.md`). The skeleton does **not** start the
+scan, vision or odometry bridges, and does not start a `map_server`.
+
+```bash
+# skeleton with stubs, no simulator, no IA368II checkout
+ros2 launch vacuum_bringup skeleton.launch.py with_ia368ii:=false with_wheel_bridge:=false with_teleop:=false
+
+# real nodes, Nav2 under the sequencer, static map TF, our wheel bridge, slow simulator
+# (as in tools/sim_bench/full_live_launch_all.sh; needs CoppeliaSim, the scan and odometry bridges and a map_server)
+ros2 launch vacuum_bringup skeleton.launch.py nav:=true map_tf:=true real_nodes:=true with_sequencer:=true \
+    with_teleop:=false with_ia368ii:=false wheel_bridge:=vacuum sim_slowdown:=6.0
+
+# detection chain alone, no cloud (offload:=true adds image_throttle; with_projector:=true adds the projector)
+ros2 launch vacuum_detection detection.launch.py offload:=false backend:=null
+```
+
+`sim_slowdown` (default 1.0) multiplies the wall-clock limits of Nav2, `coverage_server`, `escape_server`,
+`stuck_detector` and the supervisor `escape_timeout_s`; through the skeleton it must be **>= 1.0** (the launch fails
+otherwise). It does not scale the sequencer timeouts, the `twist_mux` input timeouts, the wheel bridge `cmd_timeout`,
+the supervisor discovery, watchdog and dock timeouts, or the selector thresholds. Use about 1 / real-time factor.
+
+Full-robot live run (local only, Jazzy): `tools/sim_bench/full_live_up.sh <worktree> <IA368II checkout>` builds the
+container `fullrobot-jazzy`; `tools/sim_bench/full_live_launch_all.sh` runs inside it (bridges, `map_server`, skeleton
+as above). The simulator itself: `SIM_HEADLESS=0 tools/sim.sh start`.
+
+Cloud, local k3d only (Jazzy, never a remote cluster): `tools/k3s.sh up`; build `vacuum-detector:jazzy` from
+`docker/detector/Dockerfile` and `k3d image import`; `scripts/render-detector-local.sh` renders the manifest and
+`tools/k3s.sh apply -f <file>` applies it (asks for confirmation); `tools/chaos/local_robot.sh start` starts the robot side
+(synthetic camera, throttle, local detector, selector, bridge sidecar); `tools/chaos/kill_detector.sh --kills 5
+--robot-container chaos-robot` runs the kill test. The header of `local_robot.sh` refers to
+`scripts/offload-local-run.sh` for the weights and still says the projector hangs; that script does not exist in the
+repository and the hang is fixed (`f74e7ef`), but the chaos run was not repeated with the projector.
+
+## Known limits
+
+- **Slow simulator.** CoppeliaSim runs far below real time with the full robot: about 0.09x with the laser model
+  (1.5 to 1.9 steps/s, `src/vacuum_bringup/README.md`) and about 0.19x in the full-robot live run (comment in
+  `tools/sim_bench/full_live_launch_all.sh`); neither is a committed measurement. Hence `sim_slowdown`.
+- **D-11 not met for RL.** The plan 001 rule (>= 200 steps/s to train in the simulator) holds only for a robot without
+  laser and Kinect, headless. The escape policy is therefore to be trained in a 2D environment (D-29, proposed, spec 008
+  not on this branch). The RL work is done by the project owner personally; agents do not start it.
+- **IA368II battery drains too fast for the slow simulator.** The pinned `myrobot_server.py` drains 0.002 per 0.2 s
+  tick in CLEANING (0.01 per wall second), and `behaviour_server.py` switches to AUTODOCKING at 0.25: about 75 s of
+  wall time, about 14 s of simulated time at 0.19x. The live runs therefore start the skeleton with `with_ia368ii:=false`
+  and publish the mode themselves (`tools/sim_bench/full_live_mode_pub.py`).
+- **Docking not validated in the simulator.** Docking is driven by the IA368II `autodocking_server`, and `myrobot_server`
+  fakes the base signal at random in AUTODOCKING (D-08); a simulator test is planned (T535). The dock request is
+  decided (owner, 2026-11-29: dock when idle, `stop` on `/myRobot/start_stop`, PR #74, not merged here). After charging
+  the IA368II latch keeps the robot in CHARGED until an external `start` (a dock job, a cloud request or a person); no
+  scheduler package exists in this repository.
+- **No full cleaning cycle recorded** in the simulator (T514 to T517 have no recorded result).
+- **SLAM not integrated.** The map frame comes from an identity static transform (dead reckoning).
+- **Cloud.** Q-06 awaits the owner (the bridge is an assumption). The detector image was built and run only for Jazzy;
+  the Lyrical image was not built. No remote cloud apply. The local chaos run did not meet 009a-R15 (one kill took 2.52 s
+  to OPEN against 2.0 s) and did not check the mode; Lyrical not run. yolo11x on CPU is too slow for 2 Hz (about 1.0 to
+  1.4 s per frame).
+- **IA368II on Lyrical.** `my_robot_pkg` nodes do not run on Lyrical (Q-04); the IA368II graph tests skip in Docker and CI.
+- **Sequencer opt-in.** Without `with_sequencer:=true` the managers start unordered.
+- **Future work:** plan cleaning from the dock with the saved map needs a frame anchored at the dock and a fix for
+  odometry drift between cycles (spec 000, section 8).
+
+## How to reproduce the tests
+
+```bash
+scripts/test-docker.sh                 # Jazzy (osrf/ros:jazzy-desktop-full) and Lyrical (ros:lyrical-ros-base)
+scripts/test-docker.sh lyrical         # one distro
+scripts/test-docker.sh jazzy --cpus=1  # CPU-starved run, shows timing-sensitive graph tests
+scripts/repeat-test-docker.sh jazzy <package> '<pytest -k expr>' 20
+scripts/check-cloud.sh                 # Terraform fmt/validate, manifest render and policy checks, no cluster
+scripts/render-diagrams.sh             # diagrams, mermaid-cli in Docker
+```
+
+Simulator tests are marked and skipped unless enabled (`VACUUM_SIM_LIVE=1`, run by the sim-operator); the IA368II
+graph test skips without the checkout.
+
+Result of `scripts/test-docker.sh` (no `--cpus` limit, 32-CPU host) on the tree of `14e05f7`, 2026-11-29:
+
+| Distro | Summary |
+|---|---|
+| Jazzy | 1041 tests, 0 errors, **1 failure**, 12 skipped. The failure: `vacuum_coverage` `test_coverage_server_node.py::test_R34_feedback_at_one_hertz_or_faster_while_a_goal_is_active` ("map, TF and the Nav2 action server never became ready and stayed ready", a readiness wait of the test); not re-run, so whether it is a flake is not verified |
+| Lyrical | 1041 tests, 0 errors, 0 failures, 12 skipped |
+
+A re-run of the Jazzy failure with `scripts/repeat-test-docker.sh` selected 0 tests (bad `-k` expression on my side), so
+it was not repeated. The changes of this documentation sync do not touch `src/`; `topics.yaml` was re-checked with the
+pure contract tests (`test_contract_core.py`, 28 passed) and `test_yaml_duplicate_keys.py` (9 passed) after the edit.

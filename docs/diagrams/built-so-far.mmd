@@ -1,0 +1,128 @@
+%% Deployment view: what runs where, by component. Reflects the integration branch main_local at 14e05f7 (2026-11-29; several PRs are merged there but still open on GitHub). Details per package: docs/STATUS.md.
+%% Colour: green = built (code + tests on Jazzy and Lyrical); light green dashed = partial (opt-in, or core only, or not run in the simulator); grey = planned only.
+%% Shape: rectangle = lifecycle node; hexagon = plain node (D-26); dashed border = third-party (Art. II).
+flowchart TB
+  classDef built fill:#d4edda,stroke:#2e7d32,color:#000
+  classDef planned fill:#eeeeee,stroke:#777,color:#555
+  classDef partial fill:#e8f5c8,stroke:#2e7d32,color:#000,stroke-dasharray: 3 3
+  classDef third stroke:#222,stroke-width:2px,stroke-dasharray: 5 3
+
+  subgraph LEG["Legend"]
+    direction LR
+    L1["built"]:::built
+    L7["partial or opt-in"]:::partial
+    L3["planned only"]:::planned
+    L4{{"plain node"}}:::built
+    L6["third-party: dashed border"]:::third
+  end
+
+  subgraph HOST["HOST machine (outside Docker)"]
+    SIM["CoppeliaSim 4.10 (third-party)<br/>House scene + myRobotLaser.ttm<br/>ZeroMQ remote API :23000<br/>about 0.09x to 0.19x real time with laser and Kinect"]:::partial
+  end
+
+  subgraph ROBOT["ROBOT: ROS 2 container, Jazzy or Lyrical, network_mode host, /myRobot"]
+    direction LR
+
+    subgraph C_LIFE["Component: lifecycle managers"]
+      direction LR
+      LMC["lifecycle_manager_core"]:::built
+      SEQ{{"lifecycle_sequencer (D-26)<br/>opt-in: with_sequencer, default false"}}:::partial
+      LMN["lifecycle_manager_nav<br/>planner, controller, bt_navigator<br/>nav:=true"]:::partial
+      LMO["lifecycle_manager_optional<br/>not launched while empty"]:::planned
+    end
+
+    subgraph C_BEH["Component: behaviour and supervision"]
+      direction LR
+      BEH["behaviour_server<br/>mode every 0.2 s"]:::third
+      IAO["IA368II servers<br/>myrobot (battery, base signal), cleaning,<br/>autodocking, charging, charged"]:::third
+      SUP["supervisor<br/>COVERING, ESCAPING, ESCAPE_FAILED, EXPLORING (opt-in)<br/>cover_room watchdog, dock when idle (PR #74)"]:::built
+    end
+
+    subgraph C_SAFE["Component: safety and motion chain"]
+      direction LR
+      SG["stop_guard<br/>zero Twist 10 Hz (D-22)"]:::built
+      MUX{{"twist_mux<br/>stop 250, lock 200, teleop 100,<br/>escape 80, nav 60, coverage 50, docking 40"}}:::third
+      TEL{{"teleop_twist_keyboard"}}:::third
+    end
+
+    subgraph C_COV["Component: coverage and escape (vacuum_coverage)"]
+      direction LR
+      COV["coverage_server<br/>stub by default; real: Nav2 waypoints<br/>(real_coverage or real_nodes)"]:::partial
+      ESC["escape_server<br/>stub by default; real EscapeScript<br/>(real_nodes)"]:::partial
+      STK["stuck_detector<br/>stub by default; real StuckCore<br/>(real_nodes)"]:::partial
+      POL["escape_policy toolbox (D-31 proposed)<br/>not wired into escape_server"]:::partial
+    end
+
+    subgraph C_NAV["Component: mapping and navigation (spec 003, 005)"]
+      direction LR
+      MAPTF{{"map_tf_static<br/>identity map -> my_robot_odom (map_tf:=true)"}}:::partial
+      MAPN["room_segmenter, exploration_server<br/>own launches, not in the skeleton"]:::partial
+      SLAM["slam_toolbox, mapping.launch.py<br/>not integrated"]:::planned
+      NAV["planner_server, controller_server,<br/>bt_navigator (nav:=true)<br/>controller on mux/nav"]:::partial
+    end
+
+    subgraph C_PERC["Component: perception offload (spec 009a, detection.launch.py)"]
+      direction LR
+      THR["image_throttle<br/>RGB 2 Hz, compressed (offload:=true)"]:::built
+      DLOC["detector_local<br/>yolo11n, hot standby"]:::built
+      DSEL["detection_selector<br/>circuit breaker, local fallback"]:::built
+      PROJ["projector (with_projector:=true)<br/>2D + depth + TF at the photo stamp"]:::built
+      SEM["semantic node<br/>2025S2, D-16"]:::third
+    end
+
+    subgraph C_BRG["Component: simulator bridges (vacuum_sim_bridge, D-27)"]
+      direction LR
+      WHL{{"my_robot_cmd_vel_node<br/>wheel_bridge:=vacuum (stock is the 2025S2 one)<br/>cmd_timeout 0.5 s"}}:::built
+      SNS{{"scan, vision, odometry nodes<br/>sim_bridges.launch.py (not started by the skeleton)<br/>/scan /camera /camera_depth /myrobot/odom, TF"}}:::built
+    end
+  end
+
+  subgraph CLOUD["CLOUD side: local k3d only, optional (Art. VII)"]
+    direction LR
+    TRN["transport robot to K3s<br/>bridge assumed, Q-06 awaits the owner"]:::partial
+    DCL["detector_cloud Pod<br/>Jazzy image, yolo11n on CPU in the local run<br/>Terraform module never applied remotely"]:::partial
+    MQ["Mosquitto, MinIO,<br/>retraining jobs, weights<br/>(spec 009b)"]:::planned
+  end
+
+  subgraph DEV["OPERATOR and DEV tooling (host, Docker first)"]
+    direction LR
+    DEVT["scripts/test-docker.sh (both distros, --cpus=N), CI matrix,<br/>tools/sim.sh, tools/sim_bench (local live runs),<br/>tools/chaos/kill_detector.sh, scripts/check-cloud.sh,<br/>transport-bench, render-diagrams.sh"]:::built
+  end
+
+  LMC -.->|"manages"| SUP
+  LMC -.->|"manages"| SG
+  LMC -.->|"manages"| COV
+  SEQ -.->|"starts, waits is_active"| LMC
+  SEQ -.-> LMN
+  LMN -.->|"manages"| NAV
+  BEH -->|"/myRobot/behaviour/mode"| SUP
+  STK -->|"/myRobot/stuck"| SUP
+  SUP -->|"action cover_room"| COV
+  SUP -->|"action escape"| ESC
+  SUP -.->|"action explore (opt-in)"| MAPN
+  SUP -->|"/mux/lock_stop"| SG
+  SG -->|"mux/stop"| MUX
+  COV -->|"stub: mux/coverage"| MUX
+  COV -->|"real: NavigateToPose"| NAV
+  ESC -->|"mux/escape"| MUX
+  ESC --- POL
+  NAV -->|"mux/nav"| MUX
+  TEL -->|"mux/teleop"| MUX
+  IAO -->|"mux/docking"| MUX
+  MAPTF -->|"TF"| NAV
+  SLAM -.-> NAV
+  MUX ==>|"/myRobot/cmd_vel (Twist)"| WHL
+  WHL <==>|"ZeroMQ :23000 (D-14)"| SIM
+  SNS <==>|"ZeroMQ :23000"| SIM
+  SNS -->|"/scan, /myrobot/odom, TF"| NAV
+  SNS -->|"/scan, odom"| STK
+  SNS -->|"RGB, depth"| THR
+  SNS -->|"RGB"| DLOC
+  DLOC --> DSEL
+  DSEL --> PROJ
+  PROJ -->|"/detections_markers"| SEM
+  THR <-.->|"compressed RGB only"| TRN
+  TRN <-.-> DCL
+  DCL -.->|"detections/cloud"| DSEL
+  LMO -.-> MQ
+  DEVT -.->|"builds, tests, measures"| ROBOT
