@@ -9,6 +9,7 @@
     max_angular: 1.5707963267948966
     cmd_timeout: 0.5
     joint_sign: -1.0
+    drive_mode: 'signals'
     scan_num_beams: 452
     scan_angle_min: -1.5707963267948966
     scan_angle_increment: 0.006981317007977318

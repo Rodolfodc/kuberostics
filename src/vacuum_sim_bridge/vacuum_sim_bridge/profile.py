@@ -24,6 +24,8 @@ class RobotProfile:
     max_angular: float = math.radians(90.0)  # rad/s, idem
     cmd_timeout: float = 0.5              # s without a command before the wheels are zeroed
     joint_sign: float = -1.0              # wheel travel = joint_sign * joint angle * radius (forward = negative)
+    drive_mode: str = 'signals'           # 'signals': <h>leftVel/<h>rightVel read by python_controler (myRobot);
+    #                                       'joints': sim.setJointTargetVelocity on the motors (011-R03)
     # --- laser (model: distSignal on /myRobot, 452 beams) ---
     scan_num_beams: int = 452             # expected; the real count is taken from the data (warning on mismatch)
     scan_angle_min: float = -math.pi / 2  # rad, beam 0 = right side

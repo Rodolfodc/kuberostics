@@ -9,7 +9,7 @@ from geometry_msgs.msg import Twist
 from rclpy.node import Node
 
 from vacuum_sim_bridge.node_support import declare_connection, declare_profile, make_client
-from vacuum_sim_bridge.wheel_core import WheelCommandCore
+from vacuum_sim_bridge.wheel_core import DRIVE_MODES, WheelCommandCore, joint_velocities
 
 
 class CmdVelNode(Node):
@@ -20,9 +20,15 @@ class CmdVelNode(Node):
         self._p = declare_profile(self)
         self._client = client if client is not None else make_client(self)
         self._now = clock
+        if self._p.drive_mode not in DRIVE_MODES:
+            mode = self._p.drive_mode
+            super().destroy_node()          # not constructed: release the rcl node before refusing
+            raise ValueError(f'drive_mode must be one of {DRIVE_MODES}, got {mode!r}')
+        self._joints = self._p.drive_mode == 'joints'
+        self.get_logger().info(f'drive_mode {self._p.drive_mode}')
         self._core = WheelCommandCore(self._p)
         self._core_lock = threading.Lock()
-        self._handle = None
+        self._handle = None        # robot handle (signals) or (left, right) motor handles (joints)
         self._was_idle = True
         self.create_subscription(Twist, '/cmd_vel', self._on_cmd, 10)
         # Simulator IO runs in its own thread: a Remote API call takes about one simulation step (0.26 s at
@@ -50,7 +56,7 @@ class CmdVelNode(Node):
         self._thread.join(timeout=5.0)
         if not self._thread.is_alive() and self._handle is not None:
             try:
-                self._client.set_wheel_speeds(self._handle, 0.0, 0.0)    # final stop
+                self._write(0.0, 0.0)    # final stop
             except Exception:
                 pass
         super().destroy_node()
@@ -59,16 +65,29 @@ class CmdVelNode(Node):
         with self._core_lock:
             self._core.command(msg.linear.x, msg.angular.z, self._now())
 
+    def _resolve(self):
+        if self._joints:
+            return (self._client.get_object(self._p.left_motor_path),
+                    self._client.get_object(self._p.right_motor_path))
+        return self._client.get_object(self._p.robot_path)
+
+    def _write(self, left, right):
+        if self._joints:     # the joint keeps its target velocity, so zero is written on the transition only
+            wl, wr = joint_velocities(left, right, self._p)
+            self._client.set_joint_velocities(self._handle[0], self._handle[1], wl, wr)
+        else:
+            self._client.set_wheel_speeds(self._handle, left, right)
+
     def tick(self):
         with self._core_lock:
             left, right = self._core.output(self._now())
         idle = left == 0.0 and right == 0.0
         try:
             if self._handle is None:
-                self._handle = self._client.get_object(self._p.robot_path)
+                self._handle = self._resolve()
             if idle and self._was_idle:
                 return          # signals are consumed and cleared by the model; nothing to hold at zero
-            self._client.set_wheel_speeds(self._handle, left, right)
+            self._write(left, right)
         except Exception as exc:
             self._handle = None
             self.get_logger().warning(f'simulator not ready: {exc}', throttle_duration_sec=5.0)
