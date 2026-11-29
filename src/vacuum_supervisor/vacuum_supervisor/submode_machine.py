@@ -8,6 +8,7 @@ Logs and telemetry (D-20): the caller injects a `logger` (anything with debug/in
 string, such as `logging.Logger` or an rclpy logger) and reads `snapshot()` for periodic metrics.
 """
 import logging
+import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -19,18 +20,36 @@ ESCAPE_FAILED = 'ESCAPE_FAILED'
 
 MAX_DOCK_ATTEMPTS = 3          # first request plus two resends, per idle episode (T520)
 ACTIVE_MODES = ('CLEANING', 'AUTODOCKING')
+DOCK_MODES = ('AUTODOCKING', 'CHARGING', 'CHARGED')
+BATTERY_REARM_MARGIN = 0.05    # hysteresis of battery_dock_threshold: re-armed above threshold + 5 % (or after docking)
+
+
+def battery_fraction(raw: Any) -> Optional[float]:
+    """`sensor_msgs/BatteryState.percentage` as a fraction 0..1, or None for a value that cannot be one.
+
+    The pinned IA368II (`myrobot_server`, `behaviour_server`) publishes and compares a 0..1 fraction, although the
+    ROS message documentation says 0..100 in some distros. Both are accepted: a value above 1.0 is taken as a
+    percentage. Consequence: a reading of exactly 1.0 is 100 % (never 1 %), and 1.0 < x <= 100 is x / 100.
+    """
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value < 0.0 or value > 100.0:
+        return None
+    return value / 100.0 if value > 1.0 else value
 
 
 @dataclass(frozen=True)
 class Effect:
     kind: str            # cancel_actions | send_cover_room | send_explore | send_escape | lock_stop | notify
                          # | request_dock | start_dock_timer | cancel_dock_timer
-    value: Any = None    # lock_stop: bool; notify: (severity, code)
+    value: Any = None    # lock_stop: bool; notify: (severity, code) or (severity, code, text)
 
 
 class SubmodeMachine:
     def __init__(self, logger: Optional[Any] = None, dock_after_coverage: bool = True,
-                 explore_on_start: bool = False):
+                 explore_on_start: bool = False, battery_dock_threshold: float = 0.5):
         # explore_on_start enables the EXPLORING rows of spec 003-R14. Default false: spec 001 holds unchanged.
         self.explore_on_start = explore_on_start
         self.explored = False           # latched /myRobot/map/explored; only recorded
@@ -41,6 +60,15 @@ class SubmodeMachine:
         # episodes: cover_room result (any), escape ended and robot movable again (reset of the lock).
         # An Explore result is followed by cover_room, whose result docks.
         self.dock_after_coverage = dock_after_coverage
+        # battery_dock_threshold (fraction 0..1, 0 disables): the IA368II BATTERY_LOW (0.25) is hard-coded and read-only,
+        # so the supervisor asks for docking itself when the battery is at or below it in CLEANING (owner decision).
+        threshold = float(battery_dock_threshold)
+        if not 0.0 <= threshold <= 1.0:                      # also rejects NaN
+            raise ValueError(f'battery_dock_threshold must be a fraction 0..1, got {battery_dock_threshold!r}')
+        self.battery_dock_threshold = threshold
+        self.battery: Optional[float] = None
+        self._battery_armed = True      # one request per episode; see on_battery
+        self._battery_seen_docking = False
         self.coverage_blocked = False   # true after the cover_room result until the mode leaves CLEANING
         self._dock_timer_active = False
         self._dock_attempts = 0
@@ -54,16 +82,20 @@ class SubmodeMachine:
             'transitions': 0, 'stuck_events': 0, 'escapes_succeeded': 0,
             'escapes_failed': 0, 'escape_timeouts': 0, 'resets': 0,
             'coverage_results': 0, 'explore_results': 0, 'dock_requests': 0, 'dock_request_failures': 0, 'dock_resends': 0,
+            'battery_dock_requests': 0,
         }
 
     def snapshot(self) -> Dict[str, Any]:
         """Current state plus counters, for the periodic telemetry."""
         return {'mode': self.mode, 'submode': self.submode, 'reason': self.reason,
                 'locked': self.locked, 'coverage_blocked': self.coverage_blocked,
-                'explored': self.explored, 'exploration_done': self.exploration_done, **self._metrics}
+                'explored': self.explored, 'exploration_done': self.exploration_done,
+                'battery': -1.0 if self.battery is None else round(self.battery, 4),
+                'battery_dock_threshold': self.battery_dock_threshold, **self._metrics}
 
     def on_mode(self, mode: str) -> List[Effect]:
         self.mode = mode
+        self._battery_mode(mode)
         pre = self._leave_cleaning() if mode != 'CLEANING' else []     # 005-R30: clears coverage_blocked
         return pre + self._on_mode(mode)
 
@@ -131,6 +163,67 @@ class SubmodeMachine:
         self._go(NONE, 'cover_room succeeded' if success else 'cover_room failed')
         self.resume_submode = NONE
         return [notify] + self._dock_when_idle('cover_room ' + ('succeeded' if success else 'failed'))
+
+    def _battery_mode(self, mode: str) -> None:
+        """Hysteresis: after a battery request the rule is re-armed when the mode went through AUTODOCKING, CHARGING
+        or CHARGED and left them (the docking cycle is over), or when the battery rose above threshold + margin."""
+        if self._battery_armed:
+            return
+        if mode in DOCK_MODES:
+            self._battery_seen_docking = True
+        elif self._battery_seen_docking:
+            self._rearm_battery(f'mode {mode or "<empty>"} after docking')
+
+    def _rearm_battery(self, why: str) -> None:
+        self._battery_armed = True
+        self._battery_seen_docking = False
+        self._log.info(f'battery dock rule re-armed ({why})')
+
+    def on_battery(self, raw: Any) -> List[Effect]:
+        """`/myRobot/battery_state` percentage (fraction 0..1 or percent, see `battery_fraction`).
+
+        At or below `battery_dock_threshold` in CLEANING, with no stop lock and no escape running, the supervisor
+        cancels what runs and requests docking through the dock-when-idle path (same `request_dock`, dock timer
+        and bounded resend; `coverage_blocked` is its one-request-per-episode flag, so the two rules never both
+        request). One request per episode: re-armed by `_battery_mode` or when the battery rises above
+        threshold + BATTERY_REARM_MARGIN. Independent of `dock_after_coverage`.
+        """
+        fraction = battery_fraction(raw)
+        if fraction is None:
+            self._log.debug(f'battery value {raw!r} ignored')
+            return []
+        self.battery = fraction
+        threshold = self.battery_dock_threshold
+        if threshold <= 0.0:
+            return []
+        if not self._battery_armed:
+            if fraction > threshold + BATTERY_REARM_MARGIN:
+                self._rearm_battery(f'battery {fraction:.2f} above {threshold + BATTERY_REARM_MARGIN:.2f}')
+            return []
+        if fraction > threshold or self.mode != 'CLEANING' or self.locked:
+            return []
+        if self.submode in (ESCAPING, ESCAPE_FAILED):
+            self._log.debug(f'battery {fraction:.2f} low: dock request deferred, submode {self.submode}')
+            return []
+        self._battery_armed = False
+        self._battery_seen_docking = False
+        if self.coverage_blocked:
+            self._log.info(f'battery {fraction:.2f} <= {threshold:.2f}: docking already requested in this idle episode')
+            return []
+        effects: List[Effect] = []
+        if self.submode != NONE:
+            self._go(NONE, f'battery {fraction:.2f} <= {threshold:.2f}')
+            self.resume_submode = NONE
+            effects.append(Effect('cancel_actions'))
+        self._metrics['dock_requests'] += 1
+        self._metrics['battery_dock_requests'] += 1
+        self.coverage_blocked = True
+        self._dock_timer_active = True
+        self._dock_attempts = 1
+        text = f'battery {fraction:.2f} at or below the dock threshold {threshold:.2f}: requesting AUTODOCKING'
+        self._log.info(text)
+        return effects + [Effect('notify', ('WARN', 'BATTERY_LOW_DOCK', text)),
+                          Effect('request_dock'), Effect('start_dock_timer')]
 
     def _dock_when_idle(self, why: str) -> List[Effect]:
         """Dock-when-idle rule: ask for docking once per idle episode; logs why it did or did not."""
