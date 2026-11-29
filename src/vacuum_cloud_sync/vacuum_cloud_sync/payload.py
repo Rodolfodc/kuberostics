@@ -15,6 +15,14 @@ _ROBOT_ID = re.compile(r'^[a-z0-9_-]{1,32}$')
 _ROBOT = re.compile(r'^[a-z0-9_]{1,32}$')
 
 
+def valid_robot_id(value: str) -> bool:
+    return bool(_ROBOT_ID.match(value or ''))
+
+
+def valid_robot(value: str) -> bool:
+    return bool(_ROBOT.match(value or ''))
+
+
 def yaw_from_quaternion(x: float, y: float, z: float, w: float) -> float:
     """Yaw (rad, -pi..pi) of a quaternion; 0 for the degenerate all-zero one (D-17: no Pose2D)."""
     return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
@@ -37,9 +45,9 @@ def event_record(stamp_s: float, cause: str, pose: Sequence[float], frame: str, 
     counts and drops it); more than 2048 beams are decimated by an integer stride with the increment scaled."""
     if cause not in CAUSES:
         raise ValueError(f'unknown cause {cause!r}')
-    if not _ROBOT_ID.match(robot_id or ''):
+    if not valid_robot_id(robot_id):
         raise ValueError(f'invalid robot_id {robot_id!r}')
-    if not _ROBOT.match(robot or ''):
+    if not valid_robot(robot):
         raise ValueError(f'invalid robot {robot!r}')
     if not math.isfinite(stamp_s):
         raise ValueError('non-finite stamp')
