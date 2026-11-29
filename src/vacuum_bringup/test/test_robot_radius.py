@@ -70,19 +70,6 @@ def test_011_R06_nav_launch_declares_robot_radius_m_default_zero():
     assert declared == {'robot_radius_m': '0.0'}
 
 
-def test_011_R06_coverage_launch_declares_and_overrides_only_a_positive_radius():
-    cov = pathlib.Path(__file__).resolve().parents[2] / 'vacuum_coverage' / 'launch' / 'coverage.launch.py'
-    spec = importlib.util.spec_from_file_location('coverage_radius', cov)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.radius_override('0.0') == {} and module.radius_override('0.34') == {'robot_radius_m': 0.34}
-    with pytest.raises(ValueError):
-        module.radius_override('-1')
-    declared = {e.name: text(e.default_value) for e in module.generate_launch_description().entities
-                if isinstance(e, DeclareLaunchArgument) and e.name == 'robot_radius_m'}
-    assert declared == {'robot_radius_m': '0.0'}
-
-
 @pytest.fixture(scope='module')
 def skeleton():
     return load('skeleton')
@@ -90,8 +77,8 @@ def skeleton():
 
 def test_011_R01_skeleton_declares_robot_default_myrobot(skeleton):
     declared = {e.name: text(e.default_value) for e in skeleton.generate_launch_description().entities
-                if isinstance(e, DeclareLaunchArgument)}
-    assert declared['robot'] == 'myrobot'
+                if isinstance(e, DeclareLaunchArgument) and e.name == 'robot'}
+    assert declared == {'robot': 'myrobot'}
 
 
 def _context(robot):

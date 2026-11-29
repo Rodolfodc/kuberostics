@@ -41,7 +41,7 @@ def include_of(entities, fragment):
 
 def args_of(include, **configs):
     context = LaunchContext()
-    context.launch_configurations.update({'with_sequencer': 'false', 'sim_slowdown': '1.0', **configs})
+    context.launch_configurations.update({'with_sequencer': 'false', 'sim_slowdown': '1.0', 'robot': 'myrobot', **configs})
     return {text(k, context): text(v, context) for k, v in include.launch_arguments}, context
 
 
