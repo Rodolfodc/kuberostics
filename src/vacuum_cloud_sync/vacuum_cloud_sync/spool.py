@@ -54,8 +54,7 @@ class Spool:
             else:
                 with open(self._path, 'a', encoding='utf-8') as handle:
                     handle.write(line + '\n')
-                    handle.flush()
-                    os.fsync(handle.fileno())
+                    handle.flush()          # no fsync here: this runs on the executor thread (009b-R08)
             return dropped
 
     def ack(self, event_ids: Iterable[str]) -> int:
