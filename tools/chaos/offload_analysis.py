@@ -26,7 +26,7 @@ class KillResult:
     time_to_closed_s: Optional[float]        # kill -> first CLOSED status after OPEN (or RECOVERED notification)
     time_closed_after_ready_s: Optional[float]
     open_within_bound: Optional[bool]        # R15: <= open_threshold_s + 0.5
-    mode_changed: Optional[bool]             # R15: orchestrator mode must not change
+    mode_changed: Optional[bool]             # R15: orchestrator mode must not change; None = no mode data, UNVERIFIED (never a pass)
     counter_deltas: dict = field(default_factory=dict)  # counters at the window end minus at the kill
 
 
@@ -113,6 +113,34 @@ def analyze(statuses, notifications, modes, detections, kills, open_threshold_s:
     return Report(results, monotonic_violations(detections), len(detections), bound)
 
 
+def kill_failures(k: KillResult) -> List[str]:
+    """R15/R16 conditions of one kill that are violated (a missing measurement is a failure)."""
+    bad = []
+    if k.open_within_bound is not True:
+        bad.append("open_within_bound")
+    if k.mode_changed is True:
+        bad.append("mode_changed")
+    if k.time_to_closed_s is None:
+        bad.append("never_closed")
+    return bad
+
+
+def unverified(rep: Report) -> List[str]:
+    """Requirements the run could not check: R15 'mode shall not change' without any mode data."""
+    return ["mode (009a-R15): no mode data, UNVERIFIED"] if any(k.mode_changed is None for k in rep.kills) else []
+
+
+def verdict(rep: Report) -> str:
+    """FAIL when a measured condition is violated, else UNVERIFIED when something could not be checked, else PASS."""
+    if rep.monotonic_violations or any(kill_failures(k) for k in rep.kills):
+        return "FAIL"
+    return "UNVERIFIED" if unverified(rep) else "PASS"
+
+
+def _mode(k: KillResult) -> str:
+    return "UNVERIFIED" if k.mode_changed is None else str(k.mode_changed)
+
+
 def _f(x, nd=2):
     return "n/a" if x is None else f"{x:.{nd}f}"
 
@@ -125,9 +153,12 @@ def to_markdown(rep: Report) -> str:
         d = k.counter_deltas
         lines.append("| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
             k.index, _f(k.time_to_open_s), k.time_to_open_source, k.open_within_bound, _f(k.time_to_closed_s),
-            _f(k.time_closed_after_ready_s), k.mode_changed, d.get("forwarded", "n/a"), d.get("dropped_inactive", "n/a"),
+            _f(k.time_closed_after_ready_s), _mode(k), d.get("forwarded", "n/a"), d.get("dropped_inactive", "n/a"),
             d.get("dropped_stale", "n/a"), d.get("dropped_watermark", "n/a")))
     lines.append("")
     lines.append(f"Bound for OPEN (R15): {rep.bound_s:.2f} s. Detections: {rep.detections}, "
                  f"stamp violations (R16): {rep.monotonic_violations}.")
+    for u in unverified(rep):
+        lines.append(f"UNVERIFIED: {u}")
+    lines.append(f"Verdict: {verdict(rep)}")
     return "\n".join(lines)

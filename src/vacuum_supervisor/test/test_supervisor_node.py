@@ -23,6 +23,7 @@ from std_srvs.srv import Trigger  # noqa: E402
 from vacuum_interfaces.action import CoverRoom, Escape  # noqa: E402
 from vacuum_interfaces.msg import Notification, StuckEvent, Submode  # noqa: E402
 
+from ros_warmup import warm_action  # noqa: E402
 from vacuum_supervisor.supervisor_node import SupervisorNode  # noqa: E402
 
 QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE)
@@ -122,6 +123,8 @@ def system():
         # (discovery lags on a loaded runner: condition wait with a generous bound)
         assert wait_for(lambda: sup._cover_client.server_is_ready() and sup._escape_client.server_is_ready(),
                         30.0), 'supervisor never discovered the action servers'
+        warm_action(harness, '/myRobot/cover_room')       # goals are sent once: the request path must work
+        warm_action(harness, '/myRobot/escape')
         yield sup, harness
     finally:
         # always tear down: a failed setup must not leave the context initialised for the next test

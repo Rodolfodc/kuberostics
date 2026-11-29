@@ -62,7 +62,7 @@ for i in $(seq 1 "$KILLS"); do
   "$K" -n "$NS" delete pod "$old" --wait=false
   "$K" -n "$NS" wait --for=delete "pod/$old" --timeout=120s >/dev/null 2>&1 || true
   "$K" -n "$NS" rollout status deploy/detector --timeout=300s
-  t_ready="$(now)"   # rollout complete: container started and liveness-checked; there is no readinessProbe, so the model may still load
+  t_ready="$(now)"   # rollout complete: Ready = readinessProbe of the manifest (marker written after configure and activate); an older manifest had none
   echo "$i,$t_kill,$t_ready" >>"$OUT/kills.csv"
   sleep "$SETTLE"
 done
