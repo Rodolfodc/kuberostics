@@ -35,6 +35,11 @@ def _fresh_domain_per_test(request):
         yield
         return
     span = _RANGE[1] - _RANGE[0]
+    if _count[0] >= span:
+        # collision-free by construction: a reused domain means a reused GUID prefix (see above). The 0-232 range is
+        # fully allocated to the packages (conftest.py and graph_support.py of each), so more ROS tests than domains
+        # must be split into another test process, not wrapped around.
+        pytest.fail(f'more ROS tests than the {span} domains of this package: split the tests, do not reuse a domain')
     os.environ['ROS_DOMAIN_ID'] = str(_RANGE[0] + (_base - _RANGE[0] + _count[0]) % span)
     _count[0] += 1
     yield
