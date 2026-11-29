@@ -5,7 +5,8 @@ Every test name cites the requirement it verifies (Art. VIII).
 import pytest
 
 from vacuum_bringup.manager_sequencer import (
-    Action, GuardWatch, ManagerSequencer, ManagerSpec, Outcome, Role, Severity, State, default_specs)
+    Action, GuardWatch, ManagerSequencer, ManagerSpec, Outcome, Role, Severity, State, deactivation_result,
+    default_specs)
 
 CORE, NAV, OPT = 'lifecycle_manager_core', 'lifecycle_manager_nav', 'lifecycle_manager_optional'
 
@@ -117,10 +118,11 @@ def test_005_R35_wait_budget_is_what_is_left_of_the_startup_timeout_after_the_ca
     assert managers.calls[0][2] == pytest.approx(30.0)
 
 
-def test_005_R35_a_call_that_takes_the_whole_timeout_leaves_no_wait_and_fails_the_step():
+def test_005_R35_a_call_that_takes_the_whole_timeout_gets_only_the_grace_poll_and_fails_the_step():
     seq, managers, _, _ = build({(NAV, Action.STARTUP): (Outcome.TIMEOUT, 30.0)})
+    managers.active_script[NAV] = Outcome.TIMEOUT
     seq.run_startup()
-    assert NAV not in dict(managers.waits)
+    assert dict(managers.waits)[NAV] == pytest.approx(5.0)          # reply_grace_s, not the (used up) timeout
     assert next(r for r in seq.results if r.manager == NAV).outcome is Outcome.TIMEOUT
 
 
@@ -370,3 +372,268 @@ def test_005_R36_stop_guard_lost_reported_before_startup_is_applied_after_it():
     assert managers.calls == []
     seq.run_startup()
     assert (NAV, Action.PAUSE) in pairs(managers)
+
+
+def build_with_empty(empty):
+    clock = FakeClock()
+    managers = FakeManagers(clock)
+    rec = Recorder()
+    seq = ManagerSequencer(default_specs([CORE, NAV, OPT]), managers.call, managers.wait_active, clock,
+                           rec.log, rec.notify, has_nodes=lambda manager: manager not in empty)
+    return seq, managers, rec
+
+
+def test_005_R35_a_manager_without_nodes_is_skipped_and_is_not_a_failure():
+    seq, managers, rec = build_with_empty({NAV, OPT})
+    assert seq.run_startup() is State.ALL_ACTIVE
+    assert startups(managers) == [CORE]
+    assert dict(managers.waits).keys() == {CORE}
+    skipped = [r for r in seq.results if r.outcome is Outcome.SKIPPED]
+    assert [r.manager for r in skipped] == [NAV, OPT] and all('no nodes' in r.detail for r in skipped)
+    assert not any(code.endswith('UNAVAILABLE') for _, code in rec.notes)
+    assert any(f'{NAV}: no nodes configured, skipped' in message for _, message in rec.logs)
+
+
+def test_005_R35_an_empty_manager_in_the_middle_does_not_block_the_next_one():
+    seq, managers, _ = build_with_empty({NAV})
+    assert seq.run_startup() is State.ALL_ACTIVE
+    assert startups(managers) == [CORE, OPT]
+
+
+def test_005_R37_a_skipped_manager_is_not_shut_down():
+    seq, managers, _ = build_with_empty({OPT})
+    seq.run_startup()
+    seq.run_shutdown()
+    assert (OPT, Action.SHUTDOWN) not in pairs(managers)
+
+
+def test_005_R36_the_core_manager_is_never_skipped():
+    seq, managers, _ = build_with_empty({CORE})
+    seq.run_startup()
+    assert startups(managers)[0] == CORE
+
+
+def test_005_R35_without_has_nodes_every_manager_is_started_as_before():
+    seq, managers, _, _ = build()
+    assert seq.run_startup() is State.ALL_ACTIVE
+    assert startups(managers) == [CORE, NAV, OPT]
+
+
+def test_005_R35_telemetry_tells_skipped_from_active_and_failed():
+    seq, managers, _ = build_with_empty({NAV})
+    managers.active_script[OPT] = Outcome.TIMEOUT
+    seq.run_startup()
+    metrics = seq.metrics()
+    assert metrics[f'startup_{CORE}_outcome'] == 'OK'
+    assert metrics[f'startup_{NAV}_outcome'] == 'SKIPPED'
+    assert metrics[f'startup_{OPT}_outcome'] == 'TIMEOUT'
+    assert seq.state is State.DEGRADED_OPTIONAL      # the skipped one did not degrade anything
+
+
+# ---- a lost reply (rclpy "failed to send response (timeout)" under load) must not be taken for a failure
+
+def test_005_R36_lost_startup_reply_but_manager_became_active_is_success():
+    seq, managers, rec, clock = build({(NAV, Action.STARTUP): (Outcome.TIMEOUT, 30.0)})
+    assert seq.run_startup() is State.ALL_ACTIVE
+    result = next(r for r in seq.results if r.manager == NAV and r.action is Action.STARTUP)
+    assert result.outcome is Outcome.OK
+    assert any('reply' in message and NAV in message for _, message in rec.logs)
+    assert not any(code.endswith('UNAVAILABLE') for _, code in rec.notes)
+
+
+def test_005_R36_lost_startup_reply_and_manager_never_active_is_still_a_timeout():
+    seq, managers, rec, clock = build({(NAV, Action.STARTUP): (Outcome.TIMEOUT, 30.0)})
+    managers.active_script[NAV] = (Outcome.TIMEOUT, 5.0)
+    assert seq.run_startup() is State.DEGRADED_NAV
+    result = next(r for r in seq.results if r.manager == NAV and r.action is Action.STARTUP)
+    assert result.outcome is Outcome.TIMEOUT
+    assert clock.now <= 2 * (30.0 + 5.0) + 1e-9                # one resend, each with the grace poll
+    assert dict(managers.waits)[NAV] == 5.0
+
+
+def test_005_R36_lost_core_startup_reply_is_recovered_too():
+    seq, managers, _, _ = build({(CORE, Action.STARTUP): (Outcome.TIMEOUT, 30.0)})
+    assert seq.run_startup() is State.ALL_ACTIVE
+
+
+def test_005_R36_a_failed_startup_reply_is_not_second_guessed():
+    seq, managers, _, _ = build({(NAV, Action.STARTUP): Outcome.FAILED})
+    assert seq.run_startup() is State.DEGRADED_NAV
+    assert managers.waits.count((NAV, 30.0)) == 0 and NAV not in dict(managers.waits)
+
+
+def test_005_R36_no_grace_poll_when_an_abort_arrives_during_the_lost_reply():
+    clock = FakeClock()
+    managers = FakeManagers(clock, {(NAV, Action.STARTUP): (Outcome.TIMEOUT, 30.0)})
+    holder = []
+
+    def call(manager, action, timeout_s):
+        outcome = managers.call(manager, action, timeout_s)
+        if manager == NAV and action is Action.STARTUP:
+            holder[0].request_abort()               # shutdown requested while the reply was awaited
+        return outcome
+
+    holder.append(ManagerSequencer(default_specs([CORE, NAV]), call, managers.wait_active, clock))
+    holder[0].run_startup()
+    assert NAV not in dict(managers.waits)
+
+
+def test_005_R36_startup_timeout_is_per_reply_worst_case_is_twice_budget_plus_grace():
+    seq, managers, _, clock = build({(CORE, Action.STARTUP): (Outcome.TIMEOUT, 30.0)})
+    managers.active_script[CORE] = (Outcome.TIMEOUT, 5.0)
+    seq.run_startup()
+    assert clock.now == pytest.approx(70.0)               # 2 * (startup_timeout_s + reply_grace_s)
+
+
+@pytest.mark.parametrize('outcome,success,active_after,expected', [
+    (Outcome.OK, True, None, Outcome.OK),
+    (Outcome.OK, False, None, Outcome.FAILED),
+    (Outcome.TIMEOUT, False, False, Outcome.OK),        # reply lost, node is no longer active
+    (Outcome.TIMEOUT, False, True, Outcome.FAILED),     # reply lost and the node is still active
+    (Outcome.TIMEOUT, False, None, Outcome.FAILED),     # reply lost and get_state unknown
+    (Outcome.FAILED, False, False, Outcome.FAILED),
+])
+def test_005_R37_deactivation_result_confirms_a_lost_reply_with_the_node_state(outcome, success, active_after, expected):
+    assert deactivation_result(outcome, success, active_after) is expected
+
+
+def build_dropping_first_request(drop_requests=1):
+    """Managers whose first `drop_requests` startup commands never reach the manager (request lost: no reply and the
+    manager does not start); is_active is false until a command got through."""
+    clock = FakeClock()
+    state = {'sent': 0, 'started': False}
+    calls = []
+    rec = Recorder()
+
+    def call(manager, action, timeout_s):
+        calls.append((manager, action))
+        if action is Action.STARTUP and manager == NAV:
+            state['sent'] += 1
+            if state['sent'] <= drop_requests:
+                clock.now += timeout_s
+                return Outcome.TIMEOUT
+            state['started'] = True
+        return Outcome.OK
+
+    def wait_active(manager, timeout_s):
+        if manager == NAV and not state['started']:
+            clock.now += timeout_s
+            return Outcome.TIMEOUT
+        return Outcome.OK
+
+    seq = ManagerSequencer(default_specs([CORE, NAV]), call, wait_active, clock, rec.log, rec.notify)
+    return seq, calls, rec, clock
+
+
+def test_005_R36_a_lost_request_is_resent_once_and_the_manager_starts():
+    seq, calls, rec, _ = build_dropping_first_request(drop_requests=1)
+    assert seq.run_startup() is State.ALL_ACTIVE
+    assert calls.count((NAV, Action.STARTUP)) == 2
+    assert any('reply lost and manager not active, resending startup' in m and NAV in m for _, m in rec.logs)
+    result = next(r for r in seq.results if r.manager == NAV)
+    assert result.outcome is Outcome.OK and 'resent' in result.detail
+
+
+def test_005_R36_two_lost_requests_still_end_in_timeout_within_the_bound():
+    seq, calls, _, clock = build_dropping_first_request(drop_requests=2)
+    assert seq.run_startup() is State.DEGRADED_NAV
+    assert calls.count((NAV, Action.STARTUP)) == 2              # resent once, not forever
+    result = next(r for r in seq.results if r.manager == NAV)
+    assert result.outcome is Outcome.TIMEOUT and 'resent' in result.detail
+    assert clock.now <= 2 * (30.0 + 5.0) + 1e-9
+
+
+def test_005_R36_a_reply_that_arrived_but_manager_never_active_is_not_resent():
+    seq, managers, _, _ = build()
+    managers.active_script[NAV] = (Outcome.TIMEOUT, 30.0)
+    seq.run_startup()
+    assert startups(managers).count(NAV) == 1
+
+
+def test_005_R36_no_resend_after_an_abort():
+    clock = FakeClock()
+    managers = FakeManagers(clock, {(NAV, Action.STARTUP): (Outcome.TIMEOUT, 30.0)})
+    holder = []
+
+    def call(manager, action, timeout_s):
+        outcome = managers.call(manager, action, timeout_s)
+        if manager == NAV:
+            holder[0].request_abort()
+        return outcome
+
+    holder.append(ManagerSequencer(default_specs([CORE, NAV]), call, managers.wait_active, clock))
+    holder[0].run_startup()
+    assert startups(managers).count(NAV) == 1
+
+
+def build_slow_first_request(serve_s, resend_reply=Outcome.FAILED, in_progress=True):
+    """The first startup command is served slowly: no reply within the timeout, the nodes are transitioning, and the
+    manager becomes active `serve_s` seconds after the command was sent. A second command is answered `resend_reply`
+    (success=false: the nodes are already active), as the real manager does."""
+    clock = FakeClock()
+    state = {'sent': 0, 'active_at': None}
+    calls = []
+
+    def is_active():
+        return state['active_at'] is not None and clock.now >= state['active_at']
+
+    def call(manager, action, timeout_s):
+        calls.append((manager, action))
+        if action is Action.STARTUP and manager == NAV:
+            state['sent'] += 1
+            if state['sent'] == 1:
+                state['active_at'] = clock.now + serve_s
+                clock.now += timeout_s
+                return Outcome.TIMEOUT
+            return resend_reply
+        return Outcome.OK
+
+    def wait_active(manager, timeout_s):
+        if manager != NAV:
+            return Outcome.OK
+        end = clock.now + timeout_s
+        if is_active() or (state['active_at'] is not None and state['active_at'] <= end):
+            clock.now = max(clock.now, state['active_at'])
+            return Outcome.OK
+        clock.now = end
+        return Outcome.TIMEOUT
+
+    seq = ManagerSequencer(default_specs([CORE, NAV]), call, wait_active, clock,
+                           transition_in_progress=lambda m: in_progress and m == NAV)
+    return seq, calls, clock
+
+
+def test_005_R36_a_slow_but_served_first_startup_is_not_resent_and_succeeds():
+    seq, calls, clock = build_slow_first_request(serve_s=50.0)          # active 50 s after sending
+    assert seq.run_startup() is State.ALL_ACTIVE
+    assert calls.count((NAV, Action.STARTUP)) == 1
+    result = next(r for r in seq.results if r.manager == NAV)
+    assert result.outcome is Outcome.OK and 'transition in progress' in result.detail
+
+
+def test_005_R36_a_startup_that_stays_in_progress_forever_ends_in_timeout_within_the_bound():
+    seq, calls, clock = build_slow_first_request(serve_s=1e9)
+    assert seq.run_startup() is State.DEGRADED_NAV
+    assert calls.count((NAV, Action.STARTUP)) == 1
+    assert clock.now <= 2 * (30.0 + 5.0) + 1e-9
+
+
+def test_005_R36_no_transition_in_progress_still_resends_a_lost_request():
+    seq, calls, _ = build_slow_first_request(serve_s=1e9, resend_reply=Outcome.OK, in_progress=False)
+    seq.run_startup()
+    assert calls.count((NAV, Action.STARTUP)) == 2
+
+
+def test_005_R36_a_refused_resend_is_not_a_failure_when_the_manager_is_active():
+    # nodes looked idle at the check, then the first command got through: the resend gets success=false
+    seq, calls, clock = build_slow_first_request(serve_s=36.0, in_progress=False)
+    assert seq.run_startup() is State.ALL_ACTIVE
+    assert calls.count((NAV, Action.STARTUP)) == 2
+    assert next(r for r in seq.results if r.manager == NAV).outcome is Outcome.OK
+
+
+def test_005_R36_a_refused_resend_with_a_manager_that_is_not_active_is_a_failure():
+    seq, calls, clock = build_slow_first_request(serve_s=1e9, in_progress=False)
+    assert seq.run_startup() is State.DEGRADED_NAV
+    assert next(r for r in seq.results if r.manager == NAV).outcome is Outcome.FAILED
+    assert clock.now <= 2 * (30.0 + 5.0) + 1e-9

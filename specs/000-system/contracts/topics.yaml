@@ -103,7 +103,7 @@ topics:
     qos: default
     owner: lifecycle_sequencer
     since: "005"
-    note: "T521: sequencer state (ALL_ACTIVE, DEGRADED_NAV, ...) and step durations, 1 Hz; the supervisor will log when it stops (005-R37, not implemented yet)"
+    note: "T521: sequencer state and step results, 1 Hz; the supervisor will log when it stops (005-R37, not implemented yet). Keys: state (ALL_ACTIVE, DEGRADED_NAV, ...), notifications, codes, and per step <action>_<manager>_s and <action>_<manager>_outcome (action startup or shutdown; outcome OK, FAILED, TIMEOUT or SKIPPED). SKIPPED is an outcome, not a state (reasons: no nodes, core failed, aborted; 005-R35)"
 
   - name: /myRobot/telemetry/stop_guard
     type: diagnostic_msgs/msg/DiagnosticArray
@@ -138,7 +138,7 @@ topics:
   - {name: /myRobot/mux/stop,     type: geometry_msgs/msg/Twist, qos: ia368ii, owner: stop_guard,         priority: 250, since: "001", note: "D-22: zero velocity, published only while lock_stop is true"}
   - {name: /myRobot/mux/escape,   type: geometry_msgs/msg/Twist, qos: ia368ii, owner: escape_server,      priority: 80,  since: "001"}
   - {name: /myRobot/mux/nav,      type: geometry_msgs/msg/Twist, qos: ia368ii, owner: controller_server,  priority: 60,  since: "005"}
-  - {name: /myRobot/mux/coverage, type: geometry_msgs/msg/Twist, qos: ia368ii, reserved: true,             priority: 50,  since: "001", note: "D-24, Q-10: no owner; the real coverage_server publishes no Twist (Nav2 drives on mux/nav); only the vacuum_stubs coverage_server publishes here (started by skeleton.launch.py; no with_stubs argument exists yet)"}
+  - {name: /myRobot/mux/coverage, type: geometry_msgs/msg/Twist, qos: ia368ii, reserved: true,             priority: 50,  since: "001", note: "D-24, Q-10: no owner; the real coverage_server publishes no Twist (Nav2 drives on mux/nav); only the vacuum_stubs coverage_server publishes here (skeleton.launch.py starts the stub unless real_coverage or real_nodes is true; there is no with_stubs argument)"}
   - {name: /myRobot/mux/docking,  type: geometry_msgs/msg/Twist, qos: ia368ii, owner: autodocking_server, priority: 40,  since: "001"}
   - {name: /myRobot/legacy/cleaning_cmd_vel, type: geometry_msgs/msg/Twist, qos: ia368ii, owner: cleaning_server, sink: true, since: "001", note: "D-04: nobody subscribes"}
 
@@ -206,7 +206,7 @@ actions:
 # TF broadcasters (contract batch 2). Not read by the contract tests yet. One broadcaster per child frame
 # (003-R02). Frame names are parameters of the broadcaster; the values below are the ones the launch must use.
 tf:
-  - {parent: map,            child: my_robot_odom,           owner: [slam_toolbox, static_transform_publisher], since: "003", note: "003-R05; static from the recorded start pose with map_file (003-R06, R30)"}
+  - {parent: map,            child: my_robot_odom,           owner: [slam_toolbox, static_transform_publisher], since: "003", note: "003-R05; static from the recorded start pose with map_file (003-R06, R30); map_tf.launch.py map_source:=static publishes identity from node map_tf_static (dead reckoning only, until slam_toolbox is integrated)"}
   - {parent: my_robot_odom,  child: base_footprint, owner: my_robot_odometry_node, since: "003", note: "D-27: the bridge parameter odom_frame keeps its default my_robot_odom (the 2025S2 name, also used by nav2_params.yaml); with these bridges odom_tf_bridge is not started (003-R02: one broadcaster); proposal, see Q-14 in spec 003"}
   - {parent: base_footprint, child: base_link,      owner: my_robot_odometry_node, static: true, since: "003", note: "z = footprint_to_base_z (0.08 m)"}
   - {parent: base_link,      child: laser_link,     owner: my_robot_scan_node,     static: true, since: "003", note: "laser_xyz of the profile; the mapping launch shall not publish it a second time (003-R03)"}
@@ -214,12 +214,13 @@ tf:
 
 lifecycle:
   ia368ii_manager: [myrobot, behaviour_server, cleaning_server, autodocking_server, charging_server, charged_server]
-  # spec 003 adds odom_tf_bridge, exploration_server and room_segmenter here when its nodes land (003-R26)
+  # spec 003: room_segmenter and exploration_server exist (vacuum_mapping) but are in no manager config yet (each has its own
+  # launch with autostart; T316 adds them here); odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF)
   lifecycle_manager_core: [supervisor, stop_guard, stuck_detector, escape_server, coverage_server]
-  lifecycle_manager_nav: [planner_server, controller_server, bt_navigator]   # nav.launch.py (T510) has its own lifecycle_manager_nav (params autostart, bond_timeout); wiring into the sequencer pending; Q-09 (decided, conditional; amends D-09); started after core by lifecycle_sequencer (005-R35)
+  lifecycle_manager_nav: [planner_server, controller_server, bt_navigator]   # nav.launch.py (T510) has its own lifecycle_manager_nav (params autostart, bond_timeout); with with_sequencer:=true and nav:=true skeleton.launch.py runs it from config/lifecycle_nav.yaml (autostart false) and the sequencer starts it; Q-09 (decided, conditional; amends D-09); started after core by lifecycle_sequencer (005-R35)
   # not managed (plain; D-26 exception PROPOSED in D-27, awaiting the project owner): the four vacuum_sim_bridge nodes (my_robot_scan_node, my_robot_vision_node,
   # my_robot_cmd_vel_node, my_robot_odometry_node), same-name drop-ins of the plain 2025S2 bridges (D-27)
-  lifecycle_manager_optional: []      # detection chain of 009a (detector_local, image_throttle, detection_selector) when the sequencer launch includes it; MQTT bridge in spec 009; detector_cloud runs in K3s, outside the robot managers
+  lifecycle_manager_optional: []      # NOT launched by skeleton.launch.py while empty (a Nav2 manager with node_names [] aborts, 005-R35); future: detection chain of 009a (detection.launch.py runs its own copy with with_manager:=true), MQTT bridge in spec 009; detector_cloud runs in K3s, outside the robot managers
 
 # Public parameters (Art. I.1). Values are the defaults; the launch file may override them.
 # Blocks are keyed by node name, except `detector` (keyed by executable: it runs as detector_local and
@@ -229,7 +230,7 @@ parameters:
   lifecycle_sequencer:
     manager_startup_timeout_s: {type: double, default: 30.0, requirement: 005-R35}
     manager_shutdown_timeout_s: {type: double, default: 15.0, requirement: 005-R37}
-    managers: {type: string_array, default: [lifecycle_manager_core, lifecycle_manager_nav, lifecycle_manager_optional], requirement: 005-R35}
+    managers: {type: string_array, default: [lifecycle_manager_core, lifecycle_manager_nav], requirement: 005-R35, note: "only managers that have nodes; skeleton.launch.py overrides it to [lifecycle_manager_core] without nav:=true; lifecycle_manager_optional joins when it gets nodes"}
     stop_guard_node: {type: string, default: stop_guard, requirement: 005-R36}
     telemetry_rate_hz: {type: double, default: 1.0}
     stop_guard_poll_period_s: {type: double, default: 1.0, requirement: 005-R36, note: "how often the sequencer confirms with get_state that stop_guard is still active; transition events alone can be missed"}
@@ -241,14 +242,14 @@ parameters:
     mode_topic: {type: string, default: /myRobot/behaviour/mode}
     cover_room_action: {type: string, default: /myRobot/cover_room}
     escape_action: {type: string, default: /myRobot/escape}
-    dock_after_coverage: {type: bool, default: false, requirement: 005-R30, note: "true needs amendment A2 of spec 001"}
+    dock_after_coverage: {type: bool, default: true, requirement: 005-R30, note: "dock when idle (owner decision 2026-11-29, T520 option B, PR #74): request docking once per idle episode after a cover_room result (success or failure) and after a user reset of the stop lock in CLEANING; never with the lock on, a goal running or the mode not CLEANING; false keeps the 001 behaviour"}
     dock_request_timeout_s: {type: double, default: 30.0, requirement: 005-R30}
-    start_stop_service: {type: string, default: /myRobot/start_stop, requirement: 005-R30, note: "docking request mechanism, candidate until T520 confirms it"}
-    dock_command: {type: string, default: stop, requirement: 005-R30, note: "command sent on start_stop_service to request docking (unverified, T520)"}
+    start_stop_service: {type: string, default: /myRobot/start_stop, requirement: 005-R30, note: "docking request mechanism (T520, decided option B): stop in CLEANING switches to AUTODOCKING; it also latches stop_requested, so after charging the robot stays in CHARGED until an external start (smart dock job, cloud request or a person)"}
+    dock_command: {type: string, default: stop, requirement: 005-R30, note: "command sent on start_stop_service to request docking; effect read in the IA368II code (T520); docking itself (IA368II autodocking_server) is not validated in the simulator yet"}
     feedback_stale_s: {type: double, default: 2.5, requirement: 005-R34}
     nav_cancel_s: {type: double, default: 1.0, requirement: 005-R34}
     nav_action: {type: string, default: /navigate_to_pose, requirement: 005-R34, note: "the watchdog sends a CancelGoal request (zero goal id and stamp: cancel all) to <nav_action>/_action/cancel_goal (action_msgs/srv/CancelGoal, Nav2 interface, client of the supervisor)"}
-    explore_on_start: {type: bool, default: false, requirement: 003-R14, note: "true needs amendment A1 of spec 001; false until exploration exists"}
+    explore_on_start: {type: bool, default: false, requirement: 003-R14, note: "true enables the EXPLORING rows (Explore goal on explore_action at the first CLEANING while the map is not explored); needs amendment A1 of spec 001; exploration_server exists (vacuum_mapping) but skeleton.launch.py starts neither it nor this parameter, so it stays false in every launch of this repo"}
     explore_action: {type: string, default: /myRobot/explore}
   stop_guard:
     publish_rate_hz: {type: double, default: 10.0, note: "must stay above 1 / timeout of the mux stop input (0.5 s)"}
@@ -381,7 +382,7 @@ parameters:
     telemetry_rate_hz: {type: double, default: 1.0, note: "/myRobot/telemetry/<node name>"}
   odom_tf_bridge:
     odom_topic: {type: string, default: /myrobot/odom, note: "D-07"}
-    odom_frame: {type: string, default: odom}
+    odom_frame: {type: string, default: my_robot_odom, note: "not implemented (T310); same frame name as the bridges and nav2_params.yaml (003-R01)"}
     base_frame: {type: string, default: base_link}
     zero_at_first_message: {type: bool, default: false, note: "true if /myrobot/odom is in the world frame (Q-14)"}
   mapping:                          # launch arguments and static TF parameters of mapping.launch.py, not a node
@@ -466,7 +467,9 @@ parameters:
     rate_hz: {type: double, default: 20.0}
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], requirement: 003-R01, note: "NOT the mapping argument of the same name: mapping odom_source sim = bridge ground_truth; mapping laser = rf2o, the bridge is then not the TF broadcaster"}
 
-  # ---- launch arguments (contract batch 2) ----
+  # ---- launch arguments (contract batches 2 and 3) ----
+  # autostart defaults differ on purpose: coverage_launch and nav_launch default to true (stand-alone use, no manager);
+  # detection_launch defaults to false because its own with_manager (default true) already drives the transitions.
   sim_bridges_launch:               # vacuum_sim_bridge/launch/sim_bridges.launch.py
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], note: "passed to my_robot_odometry_node"}
     params_file: {type: string, default: "<share>/vacuum_sim_bridge/config/sim_bridge.yaml", note: "robot profile; start this launch or the stock 2025S2 bridges, never both"}
@@ -475,18 +478,32 @@ parameters:
     local_weights: {type: string, default: yolo11n.pt, requirement: 009a-R04}
     backend: {type: string, default: ultralytics, values: [ultralytics, "null"]}
     device: {type: string, default: cpu}
-    with_manager: {type: bool, default: true, note: "false when an outer launch already runs lifecycle_manager_optional with these node names"}
+    with_manager: {type: bool, default: true, note: "true: this launch starts its OWN lifecycle_manager_optional (autostart true) with the chain nodes; it shares the name with the optional manager of skeleton.launch.py, which is not launched while empty, so never run both with nodes; false when an outer launch already runs lifecycle_manager_optional with these node names"}
+    autostart: {type: bool, default: false, note: "true: the launch configures and activates the nodes itself; effective only with with_manager:=false, ignored with a warning otherwise (never two drivers)"}
+    with_projector: {type: bool, default: false, note: "also start the projector (needs TF and /topologic_map from the caller)"}
+  stuck_escape_launch:              # vacuum_coverage/launch/stuck_escape.launch.py (005-R28, R33)
+    autostart: {type: bool, default: true, note: "configure and activate stuck_detector and escape_server (outcome auto) without a manager; skeleton.launch.py real_nodes passes false"}
+    sim_slowdown: {type: double, default: 1.0, requirement: 005-R12, note: "must be >= 1.0 (smaller factors would shrink the budgets below the scripted motions; the launch fails); multiplies escape_server primary_budget_s, fallback_budget_s, default_timeout_s and stuck_detector window_s, cooldown_s, max_sample_gap_s, scan_max_age_s; NOT scaled: stuck_detector cmd_timeout_s, speeds, distances and thresholds"}
   coverage_launch:                  # vacuum_coverage/launch/coverage.launch.py
     autostart: {type: bool, default: true, note: "configure and activate coverage_server without a lifecycle manager (stand-alone use)"}
-    sim_slowdown: {type: double, default: 1.0, note: "factor > 0 for a slow simulator (about 0.09x real time): multiplies waypoint_timeout_s, coverage_timeout_s and resume_window_s; 1.0 overrides nothing; use the same value as nav_launch"}
+    sim_slowdown: {type: double, default: 1.0, requirement: 005-R20, note: "factor > 0 for a slow simulator (about 0.09x real time): multiplies waypoint_timeout_s, coverage_timeout_s and resume_window_s; 1.0 overrides nothing; use the same value as nav_launch (through skeleton.launch.py the factor must be >= 1.0)"}
   nav_launch:                       # vacuum_bringup/launch/nav.launch.py (005-R19)
-    autostart: {type: bool, default: true, note: "false when lifecycle_sequencer starts the manager"}
-    with_manager: {type: bool, default: true}
+    autostart: {type: bool, default: true, note: "autostart of the lifecycle_manager_nav of this launch (only when with_manager is true); skeleton.launch.py always passes true, so without the sequencer Nav2 starts by itself; with with_sequencer:=true the skeleton passes with_manager:=false, this argument has no effect, and its own lifecycle_manager_nav (config/lifecycle_nav.yaml, autostart false) is started by the sequencer"}
+    with_manager: {type: bool, default: true, note: "the manager of this launch has bond_timeout 0.0 and node_names [controller_server, planner_server, bt_navigator]"}
     params_file: {type: string, default: "<share>/vacuum_bringup/config/nav2_params.yaml"}
     bt_xml: {type: string, default: "<share>/vacuum_bringup/config/nav_bt.xml", requirement: 005-R34}
-    sim_slowdown: {type: double, default: 1.0, requirement: 005-R34, note: "factor > 0 for a slow simulator: multiplies progress_checker.movement_time_allowance, costmap_update_timeout (controller and planner) and the BT Timeout (nav_goal_timeout_s); 1.0 uses the files untouched; use_sim_time stays false"}
+    sim_slowdown: {type: double, default: 1.0, requirement: 005-R34, note: "factor > 0 for a slow simulator: multiplies progress_checker.movement_time_allowance, costmap_update_timeout (controller and planner) and the BT Timeout (nav_goal_timeout_s); 1.0 uses the files untouched; use_sim_time stays false; through skeleton.launch.py the factor must be >= 1.0"}
   skeleton_launch:                  # vacuum_bringup/launch/skeleton.launch.py
     with_ia368ii: {type: bool, default: true, requirement: 001-R01}
-    with_wheel_bridge: {type: bool, default: true, requirement: 001-R13, note: "ignored when with_ia368ii is false"}
+    with_wheel_bridge: {type: bool, default: true, requirement: 001-R13, note: "with wheel_bridge:=stock the bridge also needs with_ia368ii:=true (it comes from the IA368II checkout) and is skipped otherwise; with wheel_bridge:=vacuum it starts whatever with_ia368ii is"}
+    wheel_bridge: {type: string, default: stock, values: [stock, vacuum], requirement: 001-R13, note: "which bridge with_wheel_bridge starts: the 2025S2 my_robot_cmd_vel_node (stock) or vacuum_sim_bridge (vacuum, D-27); same node name, only one runs"}
     with_teleop: {type: bool, default: true}
-    with_sequencer: {type: bool, default: false, requirement: 005-R35}
+    nav: {type: bool, default: false, requirement: 005-R35, note: "include nav.launch.py; needs /map from outside (the skeleton starts no map_server) and map -> my_robot_odom (map_tf:=true); core-before-nav order only with with_sequencer:=true, otherwise the nav manager of nav_launch autostarts on its own, unordered with lifecycle_manager_core"}
+    map_tf: {type: bool, default: false, requirement: 003-R05, note: "include map_tf.launch.py: the TF map -> my_robot_odom only, no /map"}
+    map_source: {type: string, default: static, values: [static, slam], requirement: 003-R05, note: "forwarded to map_tf_launch when map_tf is true"}
+    real_coverage: {type: bool, default: false, requirement: 005-R26, note: "real coverage_server of vacuum_coverage (coverage_launch with autostart false, same node name under lifecycle_manager_core) instead of the stub"}
+    sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
+    real_nodes: {type: bool, default: false, requirement: 005-R26, note: "real escape_server and stuck_detector of vacuum_coverage (stuck_escape_launch with autostart false, same node names under lifecycle_manager_core) instead of the stubs; implies real_coverage"}
+    with_sequencer: {type: bool, default: false, requirement: 005-R35, note: "start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true); the sequencer, not autostart, starts the managers"}
+  map_tf_launch:                    # vacuum_bringup/launch/map_tf.launch.py (003-R05)
+    map_source: {type: string, default: static, values: [static, slam], requirement: 003-R05, note: "static: identity map -> my_robot_odom (dead reckoning only); slam: placeholder, the launch fails at startup (slam_toolbox not integrated)"}

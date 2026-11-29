@@ -2,7 +2,7 @@
 domain ID picked per test in 6-9 (rclpy.init() reads the environment, so it is set before each test).
 
 Domain allocation: 0 free, coverage 1-5, sim bridge 6-9, stubs 10-39, safety 40-69, supervisor 70-99,
-bringup 100-129, sequencer graph 130-159, detection 160-189, contract tests 190-219, mapping 220-232
+bringup 100-129, sequencer graph 130-159, detection 160-189, contract tests 190-219, mapping 220-229
 (Fast DDS maximum is 232)."""
 import os
 import random

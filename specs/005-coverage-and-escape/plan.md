@@ -96,16 +96,19 @@ The table of plan 001 has no row for the result of `cover_room`. Proposed additi
 
 | Current state | Event | Action | Next |
 |---|---|---|---|
-| COVERING | `cover_room` ended (success or failure), mode CLEANING | INFO `COVERAGE_DONE` or WARN `COVERAGE_FAILED` `Notification`; requests docking (call to the orchestrator user-command service, mechanism confirmed in T520); `coverage_blocked = true`; starts the dock timer | NONE |
+| COVERING | `cover_room` ended (success or failure), mode CLEANING | INFO `COVERAGE_DONE` or WARN `COVERAGE_FAILED` `Notification`; dock when idle: requests docking (`dock_command` `stop` on `/myRobot/start_stop`, T520) unless the lock is on or docking was already requested in this episode; `coverage_blocked = true`; starts the dock timer | NONE |
+| ESCAPE_FAILED (lock on) | user reset, mode CLEANING, no goal running | lock off; dock when idle (as above) | NONE |
+| ESCAPING | escape succeeded, nothing to resume (stuck while idle), mode CLEANING | dock when idle (as above) | NONE |
+| ESCAPING | escape succeeded, a task to resume | resumes it (001-R08); no dock | COVERING or EXPLORING |
 | NONE | mode becomes AUTODOCKING | as in 001 (NONE; the IA368II `autodocking_server` drives, D-05) | NONE |
-| NONE | dock timer expires (`dock_request_timeout_s`) and mode still CLEANING | ERROR `Notification` `DOCK_REQUEST_FAILED`; no new goal (bounded, Art. VI.3) | NONE |
+| NONE | dock timer expires (`dock_request_timeout_s`) and mode still CLEANING | ERROR `Notification` `DOCK_REQUEST_FAILED`; no new goal and no second request in this episode (bounded, Art. VI.3) | NONE |
 | NONE | mode leaves CLEANING | clears `coverage_blocked` | NONE |
 
-The 001 row "NONE, mode CLEANING: sends `cover_room`" is suppressed while `coverage_blocked` is true; that is amendment A2 of spec 001 (listed in the spec; architect, later). Until A2 is applied the rows are active only with `dock_after_coverage:=true` (default false), and the 001 tests pass unchanged with `coverage_blocked` false. The supervisor gains a client of the orchestrator command service (the frozen `/myRobot/start_stop`, to be confirmed). The `Mode` enum is not extended and `BehaviourManager` is not touched (Art. II). If T520 finds no way to request docking without breaking Art. II, escalate to the project owner. This is the formal EARS text of 005-R30.
+The 001 row "NONE, mode CLEANING: sends `cover_room`" is suppressed while `coverage_blocked` is true; that is amendment A2 of spec 001, applied 2026-11-29 together with the dock-when-idle decision (T520 option B): the rows are active by default (`dock_after_coverage` true); `dock_after_coverage:=false` restores the 001 behaviour. The supervisor is a client of the orchestrator command service (the frozen `/myRobot/start_stop`, confirmed by T520). The `Mode` enum is not extended and `BehaviourManager` is not touched (Art. II). If T520 finds no way to request docking without breaking Art. II, escalate to the project owner. This is the formal EARS text of 005-R30.
 
 ## Dependencies on spec 003
 
-005 needs from 003: `/map`, TF `map -> odom -> base_link` and `/scan` frame, and later the room topics. Until then the module runs on a saved map from `map_server` with a static `map -> odom` identity (valid for the simulator ground-truth odometry, see spec 003) so that 005 is not blocked. `room_id` resolution (005-R16) depends on `Room`/`RoomArray` from T303: `Room.index` is the value in `room_labels`, `Room.id` is `room_NN` with `NN = index`. Shared grid code lives in the tiny package `vacuum_grid` (no ROS, created in T309), so `vacuum_coverage` and `vacuum_mapping` do not depend on each other (Art. III.1); fallback if that is rejected: two copies pinned by identical unit tests.
+005 needs from 003: `/map`, TF `map -> my_robot_odom -> base_footprint -> base_link` and `/scan` frame, and later the room topics. Until then the module runs on a saved map from `map_server` with a static `map -> my_robot_odom` identity (as built: `map_tf.launch.py map_source:=static`) (valid for the simulator ground-truth odometry, see spec 003) so that 005 is not blocked. `room_id` resolution (005-R16) depends on `Room`/`RoomArray` from T303: `Room.index` is the value in `room_labels`, `Room.id` is `room_NN` with `NN = index`. Shared grid code lives in the tiny package `vacuum_grid` (no ROS, created in T309), so `vacuum_coverage` and `vacuum_mapping` do not depend on each other (Art. III.1); fallback if that is rejected: two copies pinned by identical unit tests.
 
 ## Contract changes (APPLIED in contract batch 1; the block below is the proposal as written, kept for the record)
 
@@ -145,7 +148,7 @@ parameters:
     manager_shutdown_timeout_s: {type: double, default: 15.0, requirement: 005-R37}
     managers: {type: string_array, default: [lifecycle_manager_core, lifecycle_manager_nav, lifecycle_manager_optional], requirement: 005-R35}
   supervisor:
-    dock_after_coverage: {type: bool, default: false, requirement: 005-R30, note: "true needs amendment A2 of spec 001"}
+    dock_after_coverage: {type: bool, default: true, requirement: 005-R30, note: "dock when idle, owner decision 2026-11-29 (T520 option B)"}
     feedback_stale_s: {type: double, default: 2.5, requirement: 005-R34}
     nav_cancel_s: {type: double, default: 1.0, requirement: 005-R34}
     nav_cancel_action: {type: string, default: /navigate_to_pose}

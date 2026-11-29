@@ -117,7 +117,9 @@ def test_001_R09_reset_releases_lock_and_returns_to_none():
     m.on_escape_result(success=False)
     fx = m.reset()
     assert m.submode == NONE
-    assert fx == [Effect('lock_stop', False)]
+    # dock-when-idle (default on): the robot is movable again and idle, so it asks for docking
+    assert kinds(fx) == ['lock_stop', 'request_dock', 'start_dock_timer']
+    assert fx[0] == Effect('lock_stop', False)
 
 
 def test_001_R09_reset_without_failure_does_nothing():
@@ -237,7 +239,7 @@ def test_001_R22_reset_still_releases_the_lock_after_the_mode_left_cleaning():
     m.on_mode('IDLE')
     assert m.submode == NONE
     assert m.snapshot()['locked'] is True          # the lock is independent of the submode
-    assert m.reset() == [Effect('lock_stop', False)]
+    assert m.reset() == [Effect('lock_stop', False)]    # mode IDLE: released, no docking request
     assert m.snapshot()['locked'] is False
 
 
@@ -246,8 +248,8 @@ def test_001_R22_cleaning_while_locked_does_not_start_coverage_until_reset():
     m.on_mode('IDLE')
     assert m.on_mode('CLEANING') == []
     assert m.submode == NONE
-    m.reset()
-    assert m.on_mode('CLEANING') == [Effect('send_cover_room')]
+    assert kinds(m.reset()) == ['lock_stop', 'request_dock', 'start_dock_timer']   # dock-when-idle
+    assert m.on_mode('CLEANING') == []                  # idle episode: no new cover_room goal
 
 
 def test_001_R22_reset_without_a_lock_does_nothing():
@@ -371,6 +373,8 @@ def test_005_R30_cleaning_covers_again_after_the_flag_was_cleared():
 def test_005_R30_dock_timer_expiry_in_cleaning_notifies_error_and_sends_no_goal():
     m = machine_dock()
     m.on_cover_result(success=True)
+    m.on_dock_timeout()
+    m.on_dock_timeout()                                 # two resends, then the third timeout gives up
     effects = m.on_dock_timeout()
     assert effects == [Effect('notify', ('ERROR', 'DOCK_REQUEST_FAILED'))]
     assert m.submode == NONE
@@ -388,6 +392,8 @@ def test_005_R30_dock_timer_expiry_after_the_mode_changed_is_ignored():
 def test_005_R30_dock_timeout_is_reported_once():
     m = machine_dock()
     m.on_cover_result(success=True)
+    m.on_dock_timeout()
+    m.on_dock_timeout()
     assert len(m.on_dock_timeout()) == 1
     assert m.on_dock_timeout() == []
 
@@ -415,7 +421,7 @@ def test_005_R30_escape_success_still_resumes_covering_with_the_rows_enabled():
 
 
 def test_005_R30_with_the_flag_off_the_001_behaviour_is_unchanged():
-    m = SubmodeMachine()                                # dock_after_coverage defaults to false
+    m = SubmodeMachine(dock_after_coverage=False)       # explicit off: the 001 behaviour
     m.on_mode('CLEANING')
     assert m.on_cover_result(success=True) == []
     assert m.submode == COVERING
@@ -435,10 +441,13 @@ def test_D20_005_R30_metrics_and_logs_of_the_new_rows():
     m.on_mode('CLEANING')
     m.on_cover_result(success=True)
     m.on_dock_timeout()
+    m.on_dock_timeout()
+    m.on_dock_timeout()
     snap = m.snapshot()
     assert snap['coverage_blocked'] is True
     assert snap['coverage_results'] == 1
-    assert snap['dock_requests'] == 1
+    assert snap['dock_requests'] == 3
+    assert snap['dock_resends'] == 2
     assert snap['dock_request_failures'] == 1
     assert any('COVERING -> NONE' in msg for msg in log.messages('info'))
     assert log.messages('error')                        # the dock request failure

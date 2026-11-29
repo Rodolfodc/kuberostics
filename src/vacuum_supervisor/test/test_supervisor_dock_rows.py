@@ -21,6 +21,7 @@ from std_msgs.msg import String  # noqa: E402
 from vacuum_interfaces.action import CoverRoom, Escape  # noqa: E402
 from vacuum_interfaces.msg import Notification, Submode  # noqa: E402
 
+from ros_warmup import warm_action  # noqa: E402
 from vacuum_supervisor.supervisor_node import SupervisorNode  # noqa: E402
 
 QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE)
@@ -120,6 +121,7 @@ def system():
         sup.trigger_activate()
         assert wait_for(lambda: peer.submode is not None), 'supervisor never published a submode'
         assert wait_for(lambda: sup._cover_client.server_is_ready()), 'cover_room server not discovered'
+        warm_action(peer, '/myRobot/cover_room')       # goals are sent once: their path must work
         return sup, peer
 
     try:
@@ -150,6 +152,7 @@ def test_005_R30_cover_success_notifies_done_requests_docking_and_publishes_none
     peer.finish_cover(True)
     assert wait_for(lambda: (Notification.INFO, 'COVERAGE_DONE') in peer.codes())
     assert wait_for(lambda: peer.submode.submode == 'NONE')
+    assert wait_for(lambda: peer.dock_requests == 1)       # the request is an effect after the notification
     assert peer.dock_requests == 1
     # the orchestrator keeps publishing CLEANING (every 0.2 s): no new cover_room while coverage_blocked
     for _ in range(3):
@@ -179,6 +182,7 @@ def test_005_R30_dock_timer_expiry_notifies_error_and_sends_no_goal(system):
     assert peer.cover_goals == 1
     assert peer.submode.submode == 'NONE'
     assert peer.codes().count((Notification.ERROR, 'DOCK_REQUEST_FAILED')) == 1
+    assert peer.dock_requests == 3                      # T520: first request plus two resends, then give up
 
 
 def test_005_R30_autodocking_before_the_timer_cancels_it(system):

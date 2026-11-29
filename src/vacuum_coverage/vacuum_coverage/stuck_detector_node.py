@@ -24,6 +24,7 @@ from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 from vacuum_interfaces.msg import StuckEvent
 
+from vacuum_coverage.core.slowdown import STUCK_SCAN_MAX_AGE_S
 from vacuum_coverage.core.sensor_cache import RisingEdge, ScanCache, quaternion_to_yaw
 from vacuum_coverage.core.stuck_core import NO_PROGRESS, StuckCore
 from vacuum_coverage.node_support import (
@@ -40,7 +41,7 @@ class StuckDetectorNode(LifecycleNode):
         for name, default in (('telemetry_rate_hz', 1.0), ('cmd_linear_min_m_s', 0.05),
                               ('cmd_angular_min_rad_s', 0.20), ('window_s', 3.0), ('min_translation_m', 0.03),
                               ('min_rotation_rad', 0.10), ('cooldown_s', 5.0), ('cmd_timeout_s', 0.5),
-                              ('max_sample_gap_s', 0.5), ('scan_max_age_s', 0.5)):
+                              ('max_sample_gap_s', 0.5), ('scan_max_age_s', STUCK_SCAN_MAX_AGE_S)):
             self.declare_parameter(name, default)
         for name, default in (('map_frame', 'map'), ('base_frame', 'base_link'), ('odom_topic', '/myrobot/odom'),
                               ('scan_topic', '/scan'), ('bumper_topic', '')):
