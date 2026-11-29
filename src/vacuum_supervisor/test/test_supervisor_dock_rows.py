@@ -174,8 +174,8 @@ def test_005_R30_cover_failure_notifies_warn_and_requests_docking(system):
     assert wait_for(lambda: peer.dock_requests == 1)
 
 
-def test_005_R30_dock_timer_expiry_notifies_error_and_sends_no_goal(system):
-    _, peer = system(dock_request_timeout_s=0.5)
+def test_005_R30_dock_timer_expiry_notifies_error_keeps_retrying_and_sends_no_goal(system):
+    _, peer = system(dock_request_timeout_s=0.5, dock_retry_period_s=60.0)
     start_covering(peer)
     peer.finish_cover(True)
     assert wait_for(lambda: (Notification.ERROR, 'DOCK_REQUEST_FAILED') in peer.codes())
@@ -184,7 +184,11 @@ def test_005_R30_dock_timer_expiry_notifies_error_and_sends_no_goal(system):
     assert peer.cover_goals == 1
     assert peer.submode.submode == 'NONE'
     assert peer.codes().count((Notification.ERROR, 'DOCK_REQUEST_FAILED')) == 1
-    assert peer.dock_requests == 3                      # T520: first request plus two resends, then give up
+    # owner: retried indefinitely; attempts 1 to 3 wait dock_request_timeout_s, the 4th (sent with the report) waits
+    # dock_retry_period_s, so no 5th request and no second report within the test
+    assert wait_for(lambda: peer.dock_requests == 4)
+    peer.settle()
+    assert peer.dock_requests == 4
 
 
 def test_005_R30_autodocking_before_the_timer_cancels_it(system):

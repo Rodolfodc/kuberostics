@@ -60,7 +60,8 @@ Codes in use (checked against the code on `main`; the registry is documentation,
 | `COVERAGE_DONE` | INFO | `supervisor` | `cover_room` ended with success while the mode is CLEANING; docking requested when the dock-when-idle rule allows it (`dock_after_coverage`, default true, 005-R30) | `vacuum_supervisor/submode_machine.py` |
 | `COVERAGE_FAILED` | WARN | `supervisor` | `cover_room` ended with failure while the mode is CLEANING; docking requested when the dock-when-idle rule allows it (`dock_after_coverage`, default true, 005-R30) | `vacuum_supervisor/submode_machine.py` |
 | `BATTERY_LOW_DOCK` | WARN | `supervisor` | `/myRobot/battery_state` at or below `battery_dock_threshold` (default 0.5) in CLEANING with no stop lock: goals cancelled, docking requested once per episode (005-R30); the text carries the battery value | `vacuum_supervisor/submode_machine.py` |
-| `DOCK_REQUEST_FAILED` | ERROR | `supervisor` | mode still CLEANING after the request, `dock_request_timeout_s` later; stays in NONE and does not resend in that idle episode (005-R30) | `vacuum_supervisor/submode_machine.py` |
+| `DOCK_REQUEST_FAILED` | ERROR | `supervisor` | 3 unanswered dock requests (mode still CLEANING `dock_request_timeout_s` after each), and again after every 3 more (6, 9, ...); the supervisor keeps retrying every `dock_retry_period_s` until AUTODOCKING or until the lock, a goal or a mode change ends the episode (005-R30) | `vacuum_supervisor/submode_machine.py` |
+| `DOCK_REQUEST_OK` | INFO | `supervisor` | the mode became AUTODOCKING after a dock request; the text carries the attempt that worked and the elapsed time (005-R30) | `vacuum_supervisor/submode_machine.py` |
 
 ## msg/OffloadStatus.msg (spec 009a)
 

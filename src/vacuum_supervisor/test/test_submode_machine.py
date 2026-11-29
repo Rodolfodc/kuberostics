@@ -349,7 +349,7 @@ def test_005_R30_mode_autodocking_after_the_request_keeps_none_and_stops_the_tim
     m.on_cover_result(success=True)
     effects = m.on_mode('AUTODOCKING')
     assert m.submode == NONE
-    assert kinds(effects) == ['cancel_dock_timer']      # docking is driven by the IA368II autodocking_server (D-05)
+    assert kinds(effects) == ['cancel_dock_timer', 'notify']      # DOCK_REQUEST_OK; docking is driven by the IA368II autodocking_server (D-05)
     assert m.coverage_blocked is False                  # the mode left CLEANING
 
 
@@ -374,11 +374,12 @@ def test_005_R30_dock_timer_expiry_in_cleaning_notifies_error_and_sends_no_goal(
     m = machine_dock()
     m.on_cover_result(success=True)
     m.on_dock_timeout()
-    m.on_dock_timeout()                                 # two resends, then the third timeout gives up
+    m.on_dock_timeout()                                 # attempts 2 and 3 sent; the third timeout reports and retries
     effects = m.on_dock_timeout()
-    assert effects == [Effect('notify', ('ERROR', 'DOCK_REQUEST_FAILED'))]
+    assert [e.kind for e in effects] == ['notify', 'request_dock', 'start_dock_timer']
+    assert effects[0].value[:2] == ('ERROR', 'DOCK_REQUEST_FAILED')
     assert m.submode == NONE
-    assert m.coverage_blocked is True                   # bounded (Art. VI.3): still no new cover_room
+    assert m.coverage_blocked is True                   # still no new cover_room while the request is retried
     assert m.on_mode('CLEANING') == []
 
 
@@ -389,13 +390,13 @@ def test_005_R30_dock_timer_expiry_after_the_mode_changed_is_ignored():
     assert m.on_dock_timeout() == []
 
 
-def test_005_R30_dock_timeout_is_reported_once():
+def test_005_R30_dock_timeout_is_reported_once_per_three_requests():
     m = machine_dock()
     m.on_cover_result(success=True)
     m.on_dock_timeout()
     m.on_dock_timeout()
-    assert len(m.on_dock_timeout()) == 1
-    assert m.on_dock_timeout() == []
+    assert len(m.on_dock_timeout()) == 3                # notify + request + timer
+    assert len(m.on_dock_timeout()) == 2                # attempt 5: no notify
 
 
 def test_005_R30_cover_result_outside_covering_is_ignored():
@@ -446,8 +447,8 @@ def test_D20_005_R30_metrics_and_logs_of_the_new_rows():
     snap = m.snapshot()
     assert snap['coverage_blocked'] is True
     assert snap['coverage_results'] == 1
-    assert snap['dock_requests'] == 3
-    assert snap['dock_resends'] == 2
+    assert snap['dock_requests'] == 4
+    assert snap['dock_resends'] == 3
     assert snap['dock_request_failures'] == 1
     assert any('COVERING -> NONE' in msg for msg in log.messages('info'))
     assert log.messages('error')                        # the dock request failure

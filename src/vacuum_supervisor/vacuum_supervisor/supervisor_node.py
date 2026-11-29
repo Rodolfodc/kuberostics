@@ -59,6 +59,8 @@ class SupervisorNode(LifecycleNode):
         # 005-R30 and dock-when-idle (owner decision 2026-11-29): on by default, an idle robot must be on the dock.
         self.declare_parameter('dock_after_coverage', True)
         self.declare_parameter('dock_request_timeout_s', 30.0)
+        # The dock request is retried indefinitely: dock_request_timeout_s between attempts 1 to 3, then this period.
+        self.declare_parameter('dock_retry_period_s', 30.0)
         # 005-R30: in CLEANING the IA368II behaviour_server answers "stop" with AUTODOCKING (and sets
         # stop_requested, so after charging it ends in CHARGED instead of resuming CLEANING).
         self.declare_parameter('start_stop_service', '/myRobot/start_stop')
@@ -221,7 +223,7 @@ class SupervisorNode(LifecycleNode):
         elif effect.kind == 'request_dock':
             self._request_dock()
         elif effect.kind == 'start_dock_timer':
-            self._start_dock_timer()
+            self._start_dock_timer(effect.value)
         elif effect.kind == 'cancel_dock_timer':
             self._stop_dock_timer()
         elif effect.kind == 'lock_stop':
@@ -460,9 +462,10 @@ class SupervisorNode(LifecycleNode):
             level(f'docking request answered: accepted={resp.accepted} ({resp.message})')
         self._dock_client.call_async(request).add_done_callback(done)
 
-    def _start_dock_timer(self) -> None:
+    def _start_dock_timer(self, kind=None) -> None:
         self._stop_dock_timer()
-        timeout_s = float(self.get_parameter('dock_request_timeout_s').value)
+        name = 'dock_retry_period_s' if kind == 'retry' else 'dock_request_timeout_s'
+        timeout_s = float(self.get_parameter(name).value)
         self._dock_timer = self.create_timer(timeout_s, self._on_dock_timeout)
 
     def _stop_dock_timer(self) -> None:

@@ -141,24 +141,10 @@ def test_005_R30_dock_resend_lost_request_is_recovered_on_the_resend():
     m = episode()
     assert kinds(m.on_dock_timeout()) == DOCK              # attempt 2
     fx = m.on_mode('AUTODOCKING')                          # the resend worked
-    assert kinds(fx) == ['cancel_dock_timer']
+    assert kinds(fx) == ['cancel_dock_timer', 'notify']
     assert m.on_dock_timeout() == []                       # late timer: nothing more
     assert m.snapshot()['dock_requests'] == 2
     assert m.snapshot()['dock_resends'] == 1
-
-
-def test_005_R30_dock_resend_gives_up_after_three_attempts_with_error():
-    log = Log()
-    m = covering(logger=log)
-    m.on_cover_result(True)
-    assert kinds(m.on_dock_timeout()) == DOCK              # attempt 2
-    assert kinds(m.on_dock_timeout()) == DOCK              # attempt 3
-    assert m.on_dock_timeout() == [Effect('notify', ('ERROR', 'DOCK_REQUEST_FAILED'))]
-    assert m.on_dock_timeout() == []                       # given up: no more
-    assert m.on_mode('CLEANING') == []                     # and no new cover_room in this episode
-    snap = m.snapshot()
-    assert snap['dock_requests'] == 3 and snap['dock_resends'] == 2 and snap['dock_request_failures'] == 1
-    assert any(lv == 'error' and 'giving up' in msg for lv, msg in log.lines)
 
 
 def test_005_R30_dock_resend_new_episode_after_leaving_cleaning_gets_three_attempts():
