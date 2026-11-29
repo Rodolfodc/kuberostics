@@ -13,7 +13,7 @@ nothing here ever saves a scene.
   dock_scene_setup.py add [--x 0] [--y 0] [--yaw 0] [--z 0.05] [--model .sim/chargingBase.ttm] [--port 23000]
 
 Pose: x, y in metres in the simulator world frame (the map frame of the bridges); yaw in degrees is the direction of
-the beam, counter-clockwise from +x (default 0: the beam points along +x; the course scene has the beam along +y, yaw 90).
+the beam, counter-clockwise from +x (default -90: toward world -y; the course scene has the beam along +y, yaw 90; the pose 0,0 is inside a House wall).
 `unocclude` clears the 'detectable' flag of every robot shape except /myRobot/dockingSensor: a proximity sensor reports only the NEAREST
 detectable object, and the Kinect (body, base, glass) sits 1 cm in front of the docking sensor, so with it detectable the beam
 never reports the docking sensor and the beacon stays silent. It changes the working copy only (not the .ttm).
@@ -61,11 +61,11 @@ def main():
     ap.add_argument('cmd', choices=['export', 'add', 'unocclude', 'dock-robot'])
     ap.add_argument('--port', type=int, default=23000)
     ap.add_argument('--model', default=os.path.join(REPO, '.sim', 'chargingBase.ttm'))
-    ap.add_argument('--x', type=float, default=0.0)
-    ap.add_argument('--y', type=float, default=0.0)
+    ap.add_argument('--x', type=float, default=4.10, help='default: kitchen north wall, bare wall pocket east of the cabinet run')
+    ap.add_argument('--y', type=float, default=5.386, help='wall face 5.40 minus the base half thickness 0.015, plus 1 mm')
     ap.add_argument('--z', type=float, default=0.05, help='dock base height (course value 0.05, floor at 0)')
     ap.add_argument('--robot-offset', type=float, default=0.17, help='dock-robot: robot origin distance from the dock origin along the beam')
-    ap.add_argument('--yaw', type=float, default=0.0, help='beam direction in degrees from +x (default 0)')
+    ap.add_argument('--yaw', type=float, default=-90.0, help='beam direction in degrees from +x (default -90: toward world -y, like the fridge)')
     a = ap.parse_args()
     sim = RemoteAPIClient(port=a.port).require('sim')
     require_working_copy(sim, a.port)

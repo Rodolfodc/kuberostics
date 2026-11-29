@@ -66,14 +66,22 @@ Beam (`ir_beam`): pyramid volume, near face 5 x 5 cm, far face 50 cm wide x 5 cm
 - Kitchen north wall (inner face about y = 5.40): fridge front face y = 4.767 for x <= 0.7, then the cabinet run `/house/kitchnet` with a flat front at
   y = 4.789 from the floor up (checked at beam heights 0.03 to 0.20 m, x = 0.8, 0.95, 1.1) to x = 3.6 and beyond: no bare wall at floor level. The island
   `/house/countertop` (x 0 to 2.8) stops a beam from the cabinet line at 1.313 m; stools `/house/stool[3]`/`[4]` at x = 0.4 / 1.4, y = 3.845.
-- Chosen: `dock_scene_setup.py add --x 0.90 --y 4.773 --yaw -90` then `dock-robot`: dock back against the cabinet front (4.773 + 0.015 = 4.788), beam axis world -y
-  (same facing as the fridge), 1.313 m of clear beam to the island, no hit in the 0.70 to 1.10 m x-band (robot width) before it; robot at (0.900, 4.603), yaw 0
-  (front, docking sensor, toward the dock; docking sensor 0.080 m from the beam origin), no collision of any robot shape with `/house`, beam sees the docking
-  sensor at 0.075 m, strength 0.961, relative angle -0.003.
-- Reachability (`dock_scene_reach.py`, 0.1 m grid, cylinder footprint vs `/house`): from the docked robot to the living room start (3.35, -1.75) a path
-  exists, 10.2 m for radius 0.16 m and 10.0 m for 0.25 m (the start cell itself is blocked at 0.25 because of the fridge and cabinets).
+- West end (placed first, replaced on owner request): `add --x 0.90 --y 4.773 --yaw -90`, dock on the cabinet front at y 4.789 next to the fridge, 1.313 m of
+  beam to the island. Docked-pose signals 0.961 / -0.003. Reachability to (3.35, -1.75): 10.2 m (radius 0.16), 10.0 m (0.25).
+- Chosen (current default of the script): kitchen north wall, east end, `dock_scene_setup.py add` (x 4.10, y 5.386, yaw -90) then `dock-robot`.
+  Thin-cylinder collision probes at z 0.1 (1 cm grid): the cabinet run `/house/kitchnet` ends at x 3.80; a true wall face `/house/walls` at y = 5.40 (same at
+  z 0.05, 0.1, 0.3, 1.0) runs from x 3.81 to a 9 cm thick partition between x 4.40 and 4.50 that runs south from the wall to y 3.91: a bare pocket 0.59 m wide.
+  Dock at x 4.10 (pocket centre), back on the wall (5.386 + 0.015 = 5.401), beam axis world -y; the beam is clear over its whole 2.0 m (it ends at the
+  counter with the coffee maker, about y 3.4); the robot (radius 0.16) spans x 3.94 to 4.26: 0.14 m to the cabinet end and to the partition.
+  Poses read back with the simulation stopped: `/chargingBase` (4.100, 5.386, 0.050) yaw -180 deg (beam axis (0, -1)); `/myRobot` (4.100, 5.216, 0.080) yaw 0,
+  front (docking sensor) toward the dock, sensor 0.080 m from the beam origin, no robot shape colliding with `/house`, beam sees the docking sensor at 0.075 m.
+  Live (stepping, `Beacon` set each step, 40 steps): StrengthSignal 0.9617 (1 - 0.075/2), RelativeAngle -0.0016 rad; `Charging` not caught.
+- Reachability of the east pocket (`dock_scene_reach.py`, 0.1 m grid, cylinder footprint vs `/house`): from the docked robot to the living room start
+  (3.35, -1.75) a path exists, 9.2 m for radius 0.16 m and 9.1 m for 0.25 m (at 0.25 the start cell itself is blocked: the pocket is 0.59 m wide).
+- Pictures (`dock_scene_shots.py`, temporary vision sensor and marker shapes, removed afterwards; local, in `.sim/shots/`): kitchen top-down, oblique,
+  whole house top-down with a magenta/yellow disc above the dock.
 
 ## Local-only helpers (all need a simulator; Art. V)
 
 `dock_scene_inspect.py` (object and script dump), `dock_scene_setup.py` (`export`, `add`, `unocclude`, `dock-robot`; works only on `.sim/scene-<port>.ttt`),
-`dock_scene_probe.py`, `dock_scene_wheel_scale.py`, `dock_scene_reach.py`, `dock_scene_drive_log.py`, `dock_scene_topics_probe.py`, `dock_scene_live_check.sh`.
+`dock_scene_probe.py`, `dock_scene_wheel_scale.py`, `dock_scene_reach.py`, `dock_scene_drive_log.py`, `dock_scene_topics_probe.py`, `dock_scene_live_check.sh`, `dock_scene_shots.py`.
