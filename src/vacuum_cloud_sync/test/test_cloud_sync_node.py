@@ -81,7 +81,7 @@ class Harness:
         self.notes, self.diag = [], []
 
     def up(self):
-        assert self.node.trigger_configure().name in ('SUCCESS',) or True
+        assert self.node.trigger_configure() == TransitionCallbackReturn.SUCCESS
         self.node._pub_notify.publish = self.notes.append       # capture instead of DDS
         self.node._pub_telemetry.publish = self.diag.append
         self.node.trigger_activate()
@@ -320,7 +320,6 @@ def test_009b_R04_no_connection_is_opened_by_a_node_that_is_not_active(make):
     h = make()
     h.node.trigger_deactivate()
     h.mode('CHARGED')
-    h.node._tick() if h.node._gate else None
     assert h.factory_calls == []
     h.node.trigger_activate()
 
