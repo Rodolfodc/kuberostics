@@ -7,7 +7,7 @@ code 0 at teardown).
 The kill test (003-R31) is in test_exploration_kill.py: launch_testing treats the death of a launched
 process as a failure, so that test spawns the node as an independent process.
 
-Domain: the rotating id of conftest.py (mapping range 220-232), read from the environment inside the test item.
+Domain: the rotating id of conftest.py (mapping range 220-229), read from the environment inside the test item.
 """
 import os
 import threading
