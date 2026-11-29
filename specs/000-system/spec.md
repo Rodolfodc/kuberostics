@@ -36,7 +36,8 @@ RGB-D camera and bumper. The system covers the six modules of the course assignm
 | 008-rl-escape | Gymnasium environment, training, validation, implementation swap | 5 (innovation) |
 | 009a-offload | Offloading the YOLO detector to K3s, with circuit breaker and local fallback (reference architecture: FogROS2) | 3 + innovation (professor's suggestion) |
 | 009b-cloud | Dock sync over MQTT (`cloud_sync`), ingestion, traps, retraining Job, 2D twin, approval, weights download (lowest priority, not cut) | innovation |
-| 010-llm-agent | User complaint → training trap, as validated JSON | optional |
+| 009c-llm-agent | User complaint → training trap, as validated JSON (no ROS interface; lowest priority, first cut candidate, not cut) | optional |
+| 010 | Retired: was `010-llm-agent`, moved to `009c-llm-agent` on 2026-11-29 (part of the cloud cycle). References to "the LLM agent (010)", e.g. in spec 008, mean 009c. | - |
 
 ## 4. Inherited contract (frozen)
 
@@ -102,6 +103,7 @@ The complete machine-readable list is in `contracts/topics.yaml`.
 | D-32 (**proposed**, spec 009b) | `cloud_sync` hands new weights to `escape_server` only as a file at `policy_path` (atomic rename, `.sha256` sidecar); no reload service or topic. `escape_server`'s CHARGED load gate (008-R16) does the loading. | 008-R16 already re-checks the file in CHARGED and keeps the old weights on a rejected file; no new contract entry, and 009b does not wait for spec 008. Architect default, 2026-11-29. |
 | D-33 (**proposed**, spec 009b) | The digital twin is the 2D evaluation of spec 008 on held-out traps, run as a Kubernetes Job; its pass flag (008-R23 rule) gates approval. A CoppeliaSim twin is future work. | D-11, D-29: no laser robot runs headless in CoppeliaSim at a useful rate. |
 | D-34 (**proposed**, spec 009b) | Stuck events and traps cross the robot/cloud boundary as JSON validated by committed JSON Schemas (`contracts/schemas/`); the trap generator and the LLM agent emit the same trap schema. | Art. I for non-ROS interfaces; one validator for both producers. |
+| D-35 (**proposed**, spec 009c) | The LLM agent has no ROS interface: a cloud-side service with a pure `TrapParser` and an injected backend (`bedrock`, `openai_compatible` for a local model, `fixture` for CI); its only output is a trap validated against the shared schema (D-34). | Out of the safety path by construction (Art. VI); CI needs no model or network. |
 
 D-23, D-24 and D-25 are copied from specs 003 and 005 (contract batch 2). D-09 is amended above (Q-09). D-29 to D-31 are
 recorded here as proposals only; spec 008 itself is not on the integration branch.

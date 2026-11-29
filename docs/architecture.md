@@ -23,7 +23,7 @@ flowchart TB
     DATA["MinIO · DynamoDB Local"]
     TRAINING["Training jobs + digital twin"]
     DASH["Dashboard"]
-    LLM["LLM agent (optional)"]
+    LLM["LLM agent (optional, spec 009c)"]
   end
 
   subgraph ROBOT["ROS 2 container · Jazzy or Lyrical · namespace /myRobot"]
