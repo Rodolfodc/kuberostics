@@ -99,7 +99,18 @@ def main(argv=None) -> int:
     seeds = [s for c in range(4) for s in range(lo, hi + 1) if s % 4 == c][:0]
     per = {c: [s for s in range(lo, hi + 1) if s % 4 == i][:args.per_class] for i, c in enumerate(env_cfg['classes'])}
     seeds = [s for c in per for s in per[c]]
-    overrides = {} if args.footprint_offset_x is None else {'footprint_offset_x_m': args.footprint_offset_x}
+    # The world a run trained in is part of its record: evaluate in the same world unless a cross-check is asked for.
+    recorded = []
+    for w in weights:
+        rec = Path(w).parent / 'record.json'
+        recorded.append(json.loads(rec.read_text()).get('robot_overrides', {}) if rec.exists() else {})
+    if any(r != recorded[0] for r in recorded):
+        raise SystemExit('the runs were trained with different robot overrides %s: evaluate them in separate calls' % recorded)
+    trained_with = recorded[0] if recorded else {}
+    overrides = dict(trained_with)
+    if args.footprint_offset_x is not None:
+        overrides['footprint_offset_x_m'] = args.footprint_offset_x
+    cross = bool(weights) and overrides != trained_with
     configs = list(FIXED) + ([c for c in ('policy', 'policy_fallback')] if weights else [])
     jobs = [(c, w, s) for c in configs for w in (weights if c.startswith('policy') else [''])
             for s in seeds]
@@ -138,7 +149,7 @@ def main(argv=None) -> int:
                 w.writerow({'config': cfgname, 'weights': wpath, 'cls': cls, **d})
 
     run_ids = {w: Path(w).parent.name for w in weights}
-    meta = {'stamp': stamp, 'split': args.split, 'per_class': args.per_class, 'seeds': [lo, hi], 'footprint_overrides': overrides,
+    meta = {'stamp': stamp, 'split': args.split, 'per_class': args.per_class, 'seeds': [lo, hi], 'footprint_overrides': overrides, 'trained_with_overrides': trained_with, 'cross_evaluation': cross,
             'config_hash': config_hash(env_cfg), 'git_sha': runlog.git_info()['git_sha'], 'wall_s': round(wall, 1),
             'weights': run_ids, 'versions': runlog.package_versions()}
     (out / 'meta.json').write_text(json.dumps(meta, indent=2))
@@ -167,9 +178,11 @@ def build_report(summary, rows, weights, run_ids, meta) -> str:
     L = ['# Escape evaluation, %s split' % meta['split'], '',
          'Seeds %s..%s, %d per class, same episodes for every configuration. Config hash `%s`, git `%s`, footprint overrides %s. '
          'Success = front clearance >= 0.40 m (the node rule). Times are for successful episodes. `free_after` = a straight '
-         '0.30 m advance from the end pose touches nothing (008-R07).' % (
+         '0.30 m advance from the end pose touches nothing (008-R07). The scripted rows use the same footprint as the table.%s' % (
              meta['seeds'][0], meta['seeds'][1], meta['per_class'], meta['config_hash'][:12], meta['git_sha'][:12],
-             meta['footprint_overrides'] or 'none'), '']
+             meta['footprint_overrides'] or 'none (disc on the axle centre)',
+             ' CROSS-CHECK: the policy was trained with %s and is evaluated here with %s.' % (
+                 meta['trained_with_overrides'] or 'the default footprint', meta['footprint_overrides']) if meta['cross_evaluation'] else ''), '']
     head = '| config | run | ' + ' | '.join(CLASS_ORDER) + ' | **all** (95% CI) | median s | p90 s | trunc | contacts | free_after | ahead m |'
     L += [head, '|' + '---|' * (head.count('|') - 1)]
     for (cfgname, wpath), agg in summary.items():
@@ -204,7 +217,7 @@ def build_report(summary, rows, weights, run_ids, meta) -> str:
             ok_free = pol['free_after_rate'] >= sp['free_after_rate']
             ok_par = bool(par and par['ok'])
             L.append('- %s: success %.1f%% vs script primary %.1f%% -> %s; free_after %.1f%% vs %.1f%% -> %s; parity %s -> %s. '
-                     'Verdict of the rule: **%s**' % (
+                     'Mechanical outcome of the rule, not a go/no-go verdict (see the reference line and the run count): **%s**' % (
                          run_ids[w].split('_', 1)[-1], 100 * pol['success_rate'], 100 * sp['success_rate'], 'ok' if ok_succ else 'FAIL',
                          100 * pol['free_after_rate'], 100 * sp['free_after_rate'], 'ok' if ok_free else 'FAIL',
                          par and {k: par[k] for k in ('max_logit_error', 'argmax_agree', 'argmax_checked')}, 'ok' if ok_par else 'FAIL',

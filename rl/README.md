@@ -64,6 +64,51 @@ in the real robot, spinning might scrape a wall. A policy that spins in place im
 may not have in the simulator. Calibration (008-R19) and the T807 measurement decide; changing `offset_x_m` in
 `robot.yaml` is the only edit needed to test the other option.
 
+## Train, record, look at the runs
+
+```bash
+rl/run.sh python scripts/train.py --config configs/ppo_short.yaml          # a short run (150 to 300 k steps)
+rl/run.sh python scripts/train.py --config configs/ppo_v1.yaml --seed 2    # the plan's run: 1 M steps, seeds 1 to 3
+rl/run.sh python scripts/train.py --config configs/ppo_short_footprint_base_link.yaml   # Q-18, the pessimistic footprint
+python3 rl/scripts/list_runs.py                                            # the registry: one line per run
+python3 rl/scripts/list_runs.py --show <part of run id>                    # one run: record, validation curve, parity
+python3 rl/scripts/list_runs.py --compare <a> <b>                          # side by side, with the config keys that differ
+rl/scripts/tensorboard.sh                                                  # http://127.0.0.1:6006, all runs on the same charts
+rl/run.sh python scripts/evaluate.py --run <part of run id>                # held-out comparison with EscapeScript (report.md)
+rl/run.sh python scripts/export.py --run <part of run id>                  # weights JSON + sha256 + golden.json (train.py already does it)
+```
+
+**Every run is recorded** under `rl/runs/<run_id>/` (gitignored, local). `run_id` is `date-time_name_seed_confighash`.
+
+| File | What it holds |
+|---|---|
+| `record.json` | git sha and number of modified files (`rl/run.sh` passes them in, the container has no git), config hash, package versions, the command line, every seed |
+| `configs/` | a copy of the train, env and robot YAML used, and `effective_train_config.json` (with `--seed` or `--total-timesteps` applied) |
+| `tensorboard/` | TensorBoard logs: training return, rolling success per class, validation success per class, PPO losses |
+| `episodes.csv` | one row per training episode: step, seed, class, return, length, success, contacts, time to success |
+| `eval.csv` | validation every N steps: success overall and per class, median time, contacts, `free_after` |
+| `checkpoints/` | `best_model.zip` (best validation success), periodic checkpoints, `final_model.zip` |
+| `weights.json`, `weights.json.sha256`, `golden.json` | the exported policy of the best checkpoint and its parity vectors (008-R12) |
+| `summary.json`, `error.txt` | status, steps, wall time, final and best validation, parity result; the traceback if the run failed |
+| `../index.csv` | the registry: `run_id, date, status, config hash, git sha, steps, final success rates, wall time, steps/s` (one line per run, also for failed or interrupted runs) |
+
+The config hash covers `env_v1.yaml`, `robot.yaml` and the train config, so two runs with the same hash used the same numbers.
+A reward weight, a randomization range or a robot number cannot change without changing the hash.
+
+## How the comparison is made
+
+`evaluate.py` runs every configuration on the **same episode seeds** (the seed fixes class, layout, wheel lag, noise and
+every other random draw), so the comparison is paired. The test seeds (20000 to 20999, 250 per class) are never used in
+training; the validation seeds (10000 to 10999) choose the best checkpoint. Configurations: `script_primary` (5 s),
+`script_full` (primary + fallback, 16.5 s), `policy` (5 s, loaded through the same `PolicyInference` the robot uses),
+`policy_fallback` (what the node runs) and `spin_baseline` (always turn left: a no-learning reference). Success is the node
+rule (front clearance at least 0.40 m) for every one of them.
+
+`free_after` (a straight 0.30 m advance at the end pose touches nothing) is almost never true for any agent, because a 0.18 m
+disc needs the obstacle at 0.48 m from the axle for a 0.30 m advance while success is declared at 0.40 m from the laser. The
+column `ahead m` (median free straight distance at the end pose) shows the same thing continuously. This makes the
+`free_after` guard of 008-R23 very weak as specified; see "Open points" in the report.
+
 ## Layout
 
 ```
