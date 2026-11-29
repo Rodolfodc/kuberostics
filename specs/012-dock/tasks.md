@@ -66,7 +66,7 @@ Sim-operator measurements (T1213 to T1215) run in parallel from day 1 and feed t
 
 ## Phase 3: simulator (sim-operator; local only, marked, Art. V.3)
 
-- [ ] **T1213** [P] Extend the work of `chore/dock-scene-inspection`: extract the dock base model and the beacon script of
+- [x] **T1213** [P] Scene inspection of `chore/dock-scene-inspection` (PR #84, `tools/sim_bench/DOCK_SCENE_FACTS.md`): dock placement, beacon facts, `dockingSensor` offset, battery decay 0 and the Kinect occlusion are recorded; owner confirmed the placement 2026-11-29. Still to read there: exact signal names (T1214). Owner: sim-operator. (Q-30, Q-31, Q-38)
   `Evaluation scene3.2_students.ttt` into `.sim/` (local only, not committed), and report the items of the table
   "Dependencies on measurements" of the spec: beacon protocol and signal names, `dockingSensor` pose in our model, model
   `battery` script behaviour, strength at contact (Q-31), update rate. The result is written to
@@ -75,8 +75,8 @@ Sim-operator measurements (T1213 to T1215) run in parallel from day 1 and feed t
 - [ ] **T1214** `tools/sim_bench/dock_scene_setup.py` and `dock_beacon.lua` (012-R40 to R42): creates the dock on the
   running working copy, runs `check_dock_site` on a saved map when given, saves `.sim/house_dock.ttt`; records the table
   strength versus distance (0.2, 0.5, 1.0, 1.5, 2.0 m on the axis, and 0, 5, 10 degrees off axis, and outside the wedge).
-  Owner: sim-operator. Depends on: T1209 (the helper), T1213, T1204 (`check_dock_site`). (012-R31, R32, R40 to R42, R61)
-- [ ] **T1215** [P] Wheel gain of `vacuum_sim_bridge`: command 0.1 m/s and 0.2 m/s straight for 5 s of simulated time and a
+  Owner: sim-operator. The dock model already exists (see plan, placement facts): the script verifies it, installs the beacon script and applies the Q-38 Kinect choice. Depends on: T1209 (the helper), T1204 (`check_dock_site`). (012-R31, R32, R40 to R42, R61)
+- [x] **T1215** [P] Wheel gain of `vacuum_sim_bridge`: measured 0.94 linear, 0.92 angular (sim-operator, 2026-11-29). Open: compensation, Q-28. Owner: sim-operator. (Q-28)
   0.5 rad/s turn, compare with the ground-truth pose; report gain and static-friction floor (course turn floor 0.3 rad/s).
   Writes `deploy/measurements/dock-wheel-gain.md` via the orchestrator. Owner: sim-operator. Depends on: none. (Q-28)
 
@@ -109,3 +109,5 @@ Sim-operator measurements (T1213 to T1215) run in parallel from day 1 and feed t
 - [ ] **T1222** Update `docs/STATUS.md`, `docs/architecture.md`, `docs/lifecycle-managers.md`,
   `docs/diagrams/f6-dock-flow.mmd` (and its render) to what runs; the `CLAUDE.md` state paragraph is updated by the orchestrator (outside the architect paths). Owner: architect.
   Depends on: T1220 (or the documented fallback). (Art. VIII)
+- [ ] **T1223** Approach validation with the real controller: from 3 start poses drive Nav2 to the approach pose (4.100, 4.186, facing +pi/2) in front of the pocket, then confirm the beam is hit; record the inflation effect in the 0.59 m pocket and the undock plan from the docked start pose. A failure changes parameters (approach distance, tolerances, Nav2 inflation), not the dock position. Owner: sim-operator. Depends on: T1214, T1217. (Q-34; 012-R50 to R58)
+- [ ] **T1224** Q-38: owner decides the Kinect occlusion fix; apply it in `dock_scene_setup.py`. Owner: sim-operator. Depends on: the owner. (Q-38)

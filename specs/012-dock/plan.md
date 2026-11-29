@@ -148,13 +148,13 @@ unchanged (Q-27).
 1. `tools/sim.sh start` copies `scene_house.ttt` to `.sim/scene-<port>.ttt` (already done; the original is never opened for
    writing). `dock_scene_setup.py` connects to that running copy over the Remote API.
 2. It reads the `dock` block through the pure helper (never duplicates the numbers).
-3. It creates, with `sim.createPrimitiveShape` (cuboid, `dock.body_size`), a static respondable shape named
-   `dock.scene_path`, a dummy `beam_origin` as its child at the front face, and a child simulation script
-   (`sim.addScript`, Lua, text from `tools/sim_bench/dock_beacon.lua`) that each step (a) gets the pose of
-   `dock.sensor_path`, (b) computes `d` and the bearing in the beam origin frame, (c) writes `<h>StrengthSignal` and
-   `<h>RelativeAngle` as float signals (`1 - d/range` and the bearing in the sensor frame, +x forward, positive left) or
-   0.0 outside the wedge. Which API names exist on CoppeliaSim 4.10 is taken from `dock_scene_inspect.py`
-   (`getScriptStringParam`, `scriptstringparam_text`): **unverified until run**, the sim-operator confirms (T1214).
+3. The dock model `/chargingBase` is already placed by the sim-operator work (PR #84: world (4.100, 5.386, 0.050), yaw
+   -180 deg, beam along world -y, not respondable). The setup script verifies it against the profile (creating a plain
+   box at the profile pose only when it is missing), installs a child simulation script (`sim.addScript`, Lua, text from
+   `tools/sim_bench/dock_beacon.lua`) that each step (a) gets the pose of `dock.sensor_path`, (b) computes `d` and the
+   bearing in the beam origin frame, (c) writes `<h>StrengthSignal` and `<h>RelativeAngle` float signals (`1 - d/range`
+   and the bearing in the sensor frame, +x forward, positive left) or 0.0 outside the wedge, and applies the Q-38 choice
+   (Kinect shapes non-detectable). API names for scripts come from `dock_scene_inspect.py`: **unverified until run**.
 4. It runs `check_dock_site` on a saved map when given (R41), prints the YAML block and the world-to-map conversion
    (R42), saves `.sim/house_dock.ttt` and exits. `SCENE_SRC=.sim/house_dock.ttt tools/sim.sh start` then starts the
    dock scene. `scene_house.ttt` is untouched.
@@ -189,6 +189,15 @@ Cut line, in order: (1) UNDOCK (T1219) and `undock_on_start`; (2) the Nav2 phase
 or driven into the beam; the beam phase alone still docks); (3) `dock_navigator` as default (keep `ia368ii`); (4) the
 real beacon and scene dock stay, because without them nothing about docking can be validated. The contract, the stub
 and the conformance suite are never cut: they are what makes the strategy pluggable.
+
+## Placement facts (2026-11-29, owner-confirmed, sim-operator PR #84)
+
+Dock beam origin world (4.100, 5.386), beam axis -y, robot docked front-first at (4.100, 5.216) facing +pi/2 with the
+docking sensor 0.080 m from the beam origin; approach pose at 1.2 m: (4.100, 4.186), facing +pi/2. Wall pocket 0.59 m
+wide (cabinet end x 3.80, 9 cm partition x 4.40 to 4.50), centre 0.295 m from each wall; Nav2 `robot_radius` 0.18,
+`inflation_radius` 0.35: margin about 0.11 m per side, the pocket is wholly inflated. The robot starts docked, so UNDOCK
+and the first plan from the dock are on the main path, not optional. Wheel gain 0.94 linear and 0.92 angular, real-time
+factor about 0.125.
 
 ## Risks
 

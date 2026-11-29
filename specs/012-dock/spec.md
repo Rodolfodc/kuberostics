@@ -117,18 +117,18 @@ Numbers marked **placeholder** wait for the sim-operator measurements.
 
 | Key | Type | Default (myrobot) | Meaning | Consumers |
 |---|---|---|---|---|
-| `dock.frame_id` | string | `map` | frame of the pose below; `map -> my_robot_odom` is an identity static transform today (003-R30), so this is only the sim world frame while the start pose is the origin (**Q-29**) | all |
-| `dock.x`, `dock.y` | double | placeholder | position of the **beam origin** (m) | all |
-| `dock.yaw` | double | placeholder | direction the beam points, **out of the dock toward the room** (rad); the robot faces `yaw + pi` when docked | all |
+| `dock.frame_id` | string | `world` (sim) | the numbers above are **sim world** coordinates; `map -> my_robot_odom` is an identity static transform today (003-R30), so the `map` values equal them only if the recorded start pose is the origin; the launch converts when it hands the block over (**Q-29**) | all |
+| `dock.x`, `dock.y` | double | 4.100, 5.386 | position of the **beam origin** (m); **measured and confirmed by the owner (2026-11-29, sim-operator, PR #84, `tools/sim_bench/DOCK_SCENE_FACTS.md`)**: `/chargingBase` at world (4.100, 5.386, 0.050), in the bare wall pocket at the east end of the kitchen north wall | all |
+| `dock.yaw` | double | -pi/2 | direction the beam points, out of the dock toward the room: world -y (the object yaw is -180 deg, the beam axis is world -y); the robot docked front-first at (4.100, 5.216) faces +pi/2 = `yaw + pi` | all |
 | `dock.beam_half_angle_deg` | double | 7.0 | half angle of the wedge (course) | scene script |
 | `dock.beam_range_m` | double | 2.0 | beam length; `strength = 1 - d / beam_range_m` | scene script, helper |
-| `dock.contact_distance_m` | double | 0.14 | docking sensor to beam origin distance that counts as docked; `contact_strength = 1 - contact_distance_m / beam_range_m` = 0.93, the course value (**placeholder**: the course charging distance is 0.10 m, Q-31) | `dock_server` |
+| `dock.contact_distance_m` | double | 0.10 | docking sensor to beam origin distance that counts as docked; the course Charging flag is at d <= 0.10 m, checked once per second; docked, the sensor is **0.080 m** from the beam origin (strength 0.96). `contact_strength = 1 - 0.10 / 2 = 0.95`; the margin to the docked value is 0.01 (strength noise: Q-31). Replaces the course 0.93 / 0.14 m | `dock_server` |
 | `dock.approach_distance_m` | double | 1.2 | approach pose: this far from the beam origin along the beam axis, facing the dock (beam width there: about 0.30 m) | `dock_server` |
 | `dock.arrival_radius_m` | double | 0.15 | the Nav2 phase counts as arrived within this of the approach pose | `dock_server` |
 | `dock.undock_distance_m` | double | 0.6 | reverse distance of an UNDOCK goal (enough to leave the dock inflation zone, **placeholder**, Q-34) | `dock_server` |
-| `dock.body_size` | double_array | `[0.30, 0.08, 0.20]` | width, depth, height of the dock body (m); the height is above the laser plane (z = 0.16 m in `base_link`) so that `/scan` and the costmap see the dock (**placeholder**) | scene setup script |
-| `dock.scene_path` | string | `/dock` | alias of the dock object in the scene copy | setup script, beacon script |
-| `dock.sensor_path` | string | `/myRobot/dockingSensor` | object whose pose measures the beam geometry (Q-30) | beacon script |
+| `dock.body_size` | double_array | from the scene | the dock model `/chargingBase` already exists in the scene (PR #84); it and the cabinets are **not respondable**, so `/scan` and the costmap may not see them (Q-37); size is read from the model, not created | scene setup script |
+| `dock.scene_path` | string | `/chargingBase` | alias of the dock object in the scene copy | setup script, beacon script |
+| `dock.sensor_path` | string | `/myRobot/dockingSensor` | object whose pose measures the beam geometry; **our `models/myRobot.ttm` has no beacon or sensor script**, so the beam logic lives entirely in the dock script (012-R32); the Kinect sits 1 cm in front of the docking sensor inside the beam (Q-38) | beacon script |
 | `dock.strength_signal`, `dock.angle_signal` | string | `StrengthSignal`, `RelativeAngle` | suffixes of the float signals `<h><suffix>` written by the dock script (`<h>` = handle of `robot_path`, as 001-R23); **names to confirm against the course scene** | script, bridge |
 | `dock.rate_hz` | double | 10.0 | publication rate of the beacon bridge | bridge |
 
@@ -301,11 +301,11 @@ the same `colcon test` invocation as their owner (serialized), until the archite
 |---|---|---|
 | Beacon protocol of the course scene: signal names, who emits `Beacon`, update rate, whether the base answers only when the robot sensor asks (Q-30) | R30 to R32, R40 | profile names marked "to confirm"; scene script written from the course description above |
 | The dock base model of `Evaluation scene3.2_students.ttt` extracted to `.sim/` (local only, not committed) | R40 | the dock is a plain box plus the script |
-| Pose of `/myRobot/dockingSensor` in the model, and whether the model's own scripts react to it | R31, `contact_distance_m` | contact distance is a placeholder |
+| ~~Pose of `/myRobot/dockingSensor` in the model~~ **answered**: 0.080 m from the beam origin when docked; our model has no beacon or sensor script, battery decay 0 (so the `battery` script does not stop the wheels in a run), the Kinect is 1 cm ahead of the sensor in the beam (Q-38) | R31, `contact_distance_m` | profile updated |
 | Whether the model `battery` script hard-stops the wheels (signal `<h>Battery` equal to 0, spec 000 Q-01 note 5) | live run | the live run sets the signal explicitly and records it |
-| Wheel gain of `vacuum_sim_bridge` (the course `cmd_scale = 0.1` quirk is **an open assumption**: our bridge is believed to give gain 1.0, unmeasured, Q-28) | speeds, `v_creep`, stuck threshold | speeds are physical m/s; a residual gain is corrected in the bridge profile, never in `dock_server` |
+| ~~Wheel gain of `vacuum_sim_bridge`~~ **measured: 0.94 linear, 0.92 angular** (not 1.0; the course `cmd_scale` quirk is not present). Residual compensation belongs in the bridge profile, never in `dock_server`; whether to compensate or to rely on closed-loop control is Q-28 | speeds, `v_creep`, stuck threshold | speeds stay physical m/s |
 | Real-time factor (0.09 to 0.19, `docs/STATUS.md`) | timeouts, beacon rate | `sim_slowdown` scales them (R23) |
-| Dock pose and size in the House copy, free of furniture, against a wall, with a 2 m free corridor | profile, R40, R41 | placeholder pose; Q-29 |
+| ~~Dock pose~~ **placed and confirmed**: bare pocket 0.59 m wide between the cabinet end (x 3.80) and a 9 cm partition (x 4.40 to 4.50), beam clear 2.0 m, robot starts docked | profile, R40, R41 | approach test with the real controller is a validation task (T1223) |
 
 ## Open questions
 
@@ -313,13 +313,13 @@ the same `colcon test` invocation as their owner (serialized), until the archite
   resend** after `dock_request_timeout_s` (one `stop` request per idle episode). This spec keeps 005-R30 and bounds only
   the Dock **goal** retries (012-R53). Does the owner also want the `stop` request resent (for instance twice, 30 s
   apart)? Not changed silently.
-- **Q-28 (sim-operator):** the wheel gain of `vacuum_sim_bridge` at 0.05 m radius versus the course `cmd_scale` 0.1.
+- **Q-28 (ros-dev, owner):** measured gain 0.94 linear and 0.92 angular on `vacuum_sim_bridge` (the 1.0 assumption was wrong, by 6 to 8 percent). Compensate in the bridge profile or leave it to the closed loop? The beam law is closed-loop, so the default is to leave it; the stuck-detector and speed-cap numbers use commanded speed.
   Open assumption: gain 1.0.
 - **Q-29 (owner, architect):** the profile pose is in `map`, but `map -> my_robot_odom` is an identity static transform
   today (003-R30); the dock pose in `map` equals the sim world pose only if the recorded start pose is the origin. Choose:
   the setup script converts world to map with the recorded start pose (012-R42), or the dock is the map origin
   (spec 000 section 8). Also the dock site in the House (sim-operator, 012-R41).
-- **Q-30 (sim-operator):** the course beacon protocol and the `dockingSensor` pose in our model (see the table above).
+- **Q-30 (answered, PR #84):** beacon protocol: `strength = 1 - d/2`, positive angle = dock on the left, Charging flag at d <= 0.10 m checked once per second, beam 5 cm wide at the sensor and 50 cm at 2 m, 5 cm tall. IA368II has no `charging_base_node` (`myrobot_server` fabricates random values). The exact signal names remain to be read from `DOCK_SCENE_FACTS.md` by T1214.
 - **Q-31 (sim-operator, ros-dev):** whether strength reaches `contact_strength` at physical contact, and the stuck
   detector's reaction to the last creep (0.07 m/s is above its 0.05 m/s floor); the criterion may need the scene charging
   signal instead.
@@ -327,11 +327,11 @@ the same `colcon test` invocation as their owner (serialized), until the archite
   placeholder uses `-0.5 * angle`. Fixed by 012-R33 for our bridge; the placeholder is a sink in non-`ia368ii` runs.
 - **Q-33 (owner):** the criteria and date for switching the default to `navigator` (T1220), given five days to the
   deadline. Proposal: both conformance runs green and 5 of 5 simulator dockings from 3 start poses.
-- **Q-34 (sim-operator):** whether Nav2 can plan from the contact pose (the robot centre is inside the inflation of the
+- **Q-34 (sim-operator):** whether Nav2 can plan from the docked pose. Nav2: `robot_radius` 0.18, `inflation_radius` 0.35, `cost_scaling_factor` 3.0; the pocket centre is 0.295 m from each wall, so the footprint fits with about 0.11 m per side, but the whole pocket is inside the inflation. The robot **starts docked**, so this decides every first `cover_room`: `undock_on_start` is likely needed. The approach pose is in front of the pocket (1.2 m, world (4.100, 4.186), facing +pi/2); validating the approach with the real controller is a task (T1223), not a reason to move the dock.
   dock body); decides `undock_on_start` and the UNDOCK implementation (T1219).
 - **Q-35 (ros-dev):** out-of-tree strategies: is `<package>:<executable>` enough, or does the owner want a plugin
   registry (`pluginlib`)? Proposal: the launch argument only (Art. IX.1).
-- **Q-36 (sim-operator):** beam rate under the slow simulator: at 0.09x a 10 Hz beacon in wall time is 0.9 Hz in simulated
+- **Q-36 (sim-operator):** measured real-time factor about 0.125 (`sim_slowdown` about 8): `max_duration_s` 180 s becomes 1440 s of wall time; check that `signal_timeout_s` (wall, 0.6 s) does not make a 10 Hz wall-time beacon look lost.
   time; check that `signal_timeout_s` (wall) does not make the beam look lost.
 
 ## Definition of done
@@ -342,3 +342,8 @@ the same `colcon test` invocation as their owner (serialized), until the archite
   and the docking run result in `deploy/measurements/dock-live.md` (written from the sim-operator hand-back).
 - `dock_strategy` default switched only under Q-33. If not met by 2026-12-03, the delivery keeps `ia368ii` as the default
   and `navigator` is documented as experimental.
+
+## Added 2026-11-29 (owner confirmation of the dock placement)
+
+- **Q-37 (sim-operator):** the dock and the cabinets are not respondable; does the laser (proximity rays) see them? If not, the costmap has no dock or pocket walls and Nav2 plans through them (check_dock_site, 012-R41, then only protects the corridor in the map file).
+- **Q-38 (owner, decision pending, recommended yes):** the Kinect sits 1 cm in front of the docking sensor inside the beam (occlusion). Make the Kinect shapes non-detectable for the beam, or move the sensor. The setup script (T1214) applies the choice on the scene copy; `models/myRobot.ttm` is not edited.
