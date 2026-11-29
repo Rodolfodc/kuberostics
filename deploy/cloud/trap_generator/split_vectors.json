@@ -1,0 +1,220 @@
+{
+ "rule": "first hex digit of sha256(trap_id): 0-c train, d-f held out (009b-R13)",
+ "vectors": [
+  {
+   "trap_id": "stuck_00000000000000000000000000000000",
+   "first_hex": "c",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000001",
+   "first_hex": "a",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000002",
+   "first_hex": "8",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000003",
+   "first_hex": "5",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000004",
+   "first_hex": "6",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000005",
+   "first_hex": "1",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000006",
+   "first_hex": "c",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000007",
+   "first_hex": "d",
+   "heldout": true
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000008",
+   "first_hex": "3",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000009",
+   "first_hex": "f",
+   "heldout": true
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000000a",
+   "first_hex": "e",
+   "heldout": true
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000000b",
+   "first_hex": "0",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000000c",
+   "first_hex": "7",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000000d",
+   "first_hex": "f",
+   "heldout": true
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000000e",
+   "first_hex": "1",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000000f",
+   "first_hex": "0",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000010",
+   "first_hex": "c",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000011",
+   "first_hex": "a",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000012",
+   "first_hex": "e",
+   "heldout": true
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000013",
+   "first_hex": "e",
+   "heldout": true
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000014",
+   "first_hex": "9",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000015",
+   "first_hex": "2",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000016",
+   "first_hex": "9",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000017",
+   "first_hex": "e",
+   "heldout": true
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000018",
+   "first_hex": "7",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000019",
+   "first_hex": "c",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000001a",
+   "first_hex": "0",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000001b",
+   "first_hex": "6",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000001c",
+   "first_hex": "6",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000001d",
+   "first_hex": "a",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000001e",
+   "first_hex": "9",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_0000000000000000000000000000001f",
+   "first_hex": "b",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000020",
+   "first_hex": "2",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000021",
+   "first_hex": "b",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000022",
+   "first_hex": "2",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000023",
+   "first_hex": "4",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000024",
+   "first_hex": "a",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000025",
+   "first_hex": "8",
+   "heldout": false
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000026",
+   "first_hex": "e",
+   "heldout": true
+  },
+  {
+   "trap_id": "stuck_00000000000000000000000000000027",
+   "first_hex": "7",
+   "heldout": false
+  },
+  {
+   "trap_id": "llm_00000000000000000000000000000001",
+   "first_hex": "4",
+   "heldout": false
+  },
+  {
+   "trap_id": "llm_00000000000000000000000000000002",
+   "first_hex": "2",
+   "heldout": false
+  },
+  {
+   "trap_id": "llm_00000000000000000000000000000003",
+   "first_hex": "6",
+   "heldout": false
+  }
+ ]
+}
