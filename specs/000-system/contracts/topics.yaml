@@ -307,6 +307,11 @@ parameters:
     rear_sector_half_width_rad: {type: double, default: 0.35, requirement: 005-R08, note: "rear clearance = minimum within +-this of pi; no valid reading there = rear check skipped (front-only laser)"}
     odom_topic: {type: string, default: /myrobot/odom, note: "D-07"}
     scan_topic: {type: string, default: /scan}
+    strategy: {type: string, default: scripted, values: [scripted, policy], requirement: 008-R14, note: "policy = learned primary phase, then the 005-R11 fallback; only with outcome auto; the result strategy is rl or scripted (what really ran)"}
+    policy_path: {type: string, default: "", requirement: 008-R15, note: "weights file (008-R12); empty or rejected = scripted; read only in mode CHARGED with no goal running (008-R16, Art. VII.3)"}
+    policy_check_period_s: {type: double, default: 10.0, requirement: 008-R16}
+    policy_range_cap_m: {type: double, default: 2.0, requirement: 008-R08, note: "must equal range_cap_m of the weights file or it is rejected; not the 005 range_cap_m"}
+    mode_topic: {type: string, default: /myRobot/behaviour/mode, requirement: 008-R16, note: "std_msgs/msg/String, qos ia368ii, subscribed only when strategy is policy and policy_path is set"}
   stuck_detector:
     telemetry_rate_hz: {type: double, default: 1.0}
     cmd_linear_min_m_s: {type: double, default: 0.05, requirement: 005-R01}

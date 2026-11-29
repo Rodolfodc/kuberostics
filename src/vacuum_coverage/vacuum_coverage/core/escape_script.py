@@ -203,6 +203,17 @@ class EscapeScript:
                 return Command(cfg.reverse_speed_m_s, 0.0)
             raise RuntimeError(f'unexpected state {self.state}')
 
+    def begin_fallback(self, t: float, pose: Pose) -> None:
+        """Abandons the primary phase and starts the fallback sweep at `t` (spec 008-R14, R17: the learned policy
+        replaces the primary phase, this method hands over to the deterministic fallback). Call it after `start`,
+        so the turn direction is the one decided from the event scan. The fallback budget counts from `t`."""
+        if self.state == 'IDLE':
+            raise RuntimeError('begin_fallback() before start()')
+        if self._result is not None or self.state not in ('REVERSE', 'TURN'):
+            return
+        self._last_pose = pose
+        self._start_fallback(t, pose)
+
     def snapshot(self) -> dict:
         res = self._result
         return {'state': self.state, 'attempt': getattr(self, '_attempt', 0),

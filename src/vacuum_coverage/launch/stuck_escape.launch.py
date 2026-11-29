@@ -15,6 +15,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import LifecycleNode
 from launch_ros.event_handlers import OnStateTransition
 from launch_ros.events.lifecycle import ChangeState
+from launch_ros.parameter_descriptions import ParameterValue
 from lifecycle_msgs.msg import Transition
 
 
@@ -37,9 +38,14 @@ def generate_launch_description():
     stuck = LifecycleNode(package='vacuum_coverage', executable='stuck_detector', name='stuck_detector',
                           namespace='', output='screen')
     escape = LifecycleNode(package='vacuum_coverage', executable='escape_server', name='escape_server',
-                           namespace='', output='screen', parameters=[{'outcome': 'auto'}])
+                           namespace='', output='screen', parameters=[{
+                               'outcome': 'auto',
+                               'strategy': ParameterValue(LaunchConfiguration('strategy'), value_type=str),
+                               'policy_path': ParameterValue(LaunchConfiguration('policy_path'), value_type=str)}])
     return LaunchDescription([
         DeclareLaunchArgument('autostart', default_value='true'),
+        DeclareLaunchArgument('strategy', default_value='scripted'),       # scripted | policy (008-R14)
+        DeclareLaunchArgument('policy_path', default_value=''),
         stuck, escape,
         *_autostart(stuck, autostart), *_autostart(escape, autostart),
     ])

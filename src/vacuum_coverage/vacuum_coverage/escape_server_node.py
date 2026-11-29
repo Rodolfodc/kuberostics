@@ -10,7 +10,12 @@ timeout. The zero Twist (priority 80) only brakes: it never moves the robot.
 
 Goal status: success and failure are both `succeed()` with `result.success` set (as the supervisor reads it);
 a cancel request ends in `canceled()`; deactivation, shutdown and a rejected-late goal in `abort()`.
-`strategy` is always "scripted"; the RL policy of spec 008 is out of scope.
+
+Learned policy (spec 008-R14 to R17): with `outcome: auto` and `strategy: policy` and valid weights, the policy replaces
+the primary phase (`PolicyEscapeSession`) and the deterministic fallback sweep runs after it or on any policy error;
+the result `strategy` is "rl" when the policy phase ran, else "scripted". The weights (`policy_path`) load or reload
+ONLY while the last message on `mode_topic` is CHARGED and no goal is running (`PolicyHolder`, Art. VII.3). With
+`strategy: scripted` (default) no weights file is read and no mode subscription exists: behaviour of spec 005.
 """
 import math
 import signal
@@ -30,10 +35,14 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import LaserScan
+from std_msgs.msg import String
 from vacuum_interfaces.action import Escape
 
+from vacuum_coverage.core.escape_policy import ACTIONS
 from vacuum_coverage.core.escape_script import Command, EscapeConfig
 from vacuum_coverage.core.escape_session import OUTCOMES, EscapeSession, Final, OutcomeStub
+from vacuum_coverage.core.policy_loader import PolicyHolder
+from vacuum_coverage.core.policy_session import PolicyEscapeSession
 from vacuum_coverage.core.scan_utils import sector_min
 from vacuum_coverage.core.sensor_cache import ScanCache, quaternion_to_yaw, scan_geometry_or_default
 from vacuum_coverage.node_support import (
@@ -50,6 +59,7 @@ CONFIG_PARAMS = ('reverse_m', 'rear_clearance_m', 'turn_deg_base', 'turn_deg_ste
                  'angle_tolerance_rad', 'distance_tolerance_m', 'range_cap_m', 'max_linear_speed_m_s',
                  'max_angular_speed_rad_s')
 DEFAULTS = {f: getattr(EscapeConfig, f) for f in CONFIG_PARAMS}
+STRATEGIES = ('scripted', 'policy')
 
 
 class EscapeServerNode(LifecycleNode):
@@ -64,6 +74,11 @@ class EscapeServerNode(LifecycleNode):
             self.declare_parameter(name, DEFAULTS[name])
         self.declare_parameter('odom_topic', '/myrobot/odom')
         self.declare_parameter('scan_topic', '/scan')
+        self.declare_parameter('strategy', 'scripted')
+        self.declare_parameter('policy_path', '')
+        self.declare_parameter('policy_check_period_s', 10.0)
+        self.declare_parameter('policy_range_cap_m', 2.0)
+        self.declare_parameter('mode_topic', '/myRobot/behaviour/mode')
         self._lock = threading.Lock()
         self._active = False
         self._generation = 0      # bumped on every activate/deactivate: goals of an old generation abort
@@ -79,6 +94,12 @@ class EscapeServerNode(LifecycleNode):
         self._timer = None
         self._stopping = False
         self._braked = True
+        self._holder = PolicyHolder('', logger=self._log)
+        self._policy_goals = 0
+        self._policy_fallbacks = 0
+        self._last_strategy = 'none'
+        self._policy_timer = None
+        self._last_ranges = None
 
     # ---- lifecycle ----
     def _LifecycleNodeMixin__on_change_state(self, request, response):  # noqa: N802 - overrides the rclpy callback
@@ -116,6 +137,21 @@ class EscapeServerNode(LifecycleNode):
     def _new_session(self) -> EscapeSession:
         return EscapeSession(self._config(), self.get_parameter('outcome').value, self._stub(), logger=self._log)
 
+    def _goal_session(self) -> EscapeSession:
+        """The session of one goal: the policy phase when strategy is `policy`, outcome `auto` and valid weights are
+        loaded (008-R14), else the scripted escape, with one WARN when the policy was wanted (008-R15). The policy
+        object is read once here: a reload never changes the weights under a running goal (`_busy` blocks it)."""
+        if self.get_parameter('outcome').value != 'auto' or self.get_parameter('strategy').value != 'policy':
+            return self._new_session()
+        with self._lock:
+            policy = self._holder.policy
+        if policy is None:
+            self.get_logger().warning(
+                f'strategy is policy but no valid weights are loaded (mode {self._holder.mode}, '
+                f'{self._holder.last_reason or "none loaded"}): running the scripted escape')
+            return self._new_session()
+        return PolicyEscapeSession(self._config(), policy, self._stub(), logger=self._log)
+
     def on_configure(self, state) -> TransitionCallbackReturn:
         try:
             self._new_session()       # validates `outcome` and the speeds against the limits (005-R11 c)
@@ -125,6 +161,19 @@ class EscapeServerNode(LifecycleNode):
         if self.get_parameter('publish_rate_hz').value <= 0.0:
             self.get_logger().error('publish_rate_hz must be > 0')
             return TransitionCallbackReturn.FAILURE
+        strategy = self.get_parameter('strategy').value
+        if strategy not in STRATEGIES:
+            self.get_logger().error(f'strategy must be one of {STRATEGIES}, got {strategy!r}')
+            return TransitionCallbackReturn.FAILURE
+        if strategy == 'policy':
+            cfg = self._config()
+            top = (max(abs(v) for v, _ in ACTIONS), max(abs(w) for _, w in ACTIONS))
+            if top[0] > cfg.max_linear_speed_m_s or top[1] > cfg.max_angular_speed_rad_s \
+                    or self.get_parameter('policy_check_period_s').value <= 0.0:
+                self.get_logger().error(f'policy action table ({top[0]} m/s, {top[1]} rad/s) exceeds the limits '
+                                        f'({cfg.max_linear_speed_m_s}, {cfg.max_angular_speed_rad_s}), or '
+                                        'policy_check_period_s <= 0')
+                return TransitionCallbackReturn.FAILURE
         self._pub = self.create_lifecycle_publisher(Twist, '/myRobot/mux/escape', QOS_IA368II)
         self._pub_telemetry = self.create_lifecycle_publisher(
             DiagnosticArray, '/myRobot/telemetry/escape_server', QOS_DEFAULT)
@@ -135,11 +184,18 @@ class EscapeServerNode(LifecycleNode):
                                      callback_group=sensors),
             self.create_subscription(LaserScan, p('scan_topic').value, self._on_scan, QOS_SCAN,
                                      callback_group=sensors)]
+        self._holder = PolicyHolder(
+            p('policy_path').value if strategy == 'policy' else '', p('policy_check_period_s').value,
+            p('policy_range_cap_m').value, logger=self._log)
+        if strategy == 'policy' and self._holder.path:
+            self._policy_group = MutuallyExclusiveCallbackGroup()      # mode callback and check timer never overlap
+            self._subs.append(self.create_subscription(
+                String, p('mode_topic').value, self._on_mode, QOS_IA368II, callback_group=self._policy_group))
         self._server = ActionServer(
             self, Escape, '/myRobot/escape', execute_callback=self._execute,
             goal_callback=self._on_goal, cancel_callback=self._on_cancel,
             callback_group=ReentrantCallbackGroup())
-        self.get_logger().info(f'configured: outcome={p("outcome").value}, odom {p("odom_topic").value}, '
+        self.get_logger().info(f'configured: outcome={p("outcome").value}, strategy={strategy}, odom {p("odom_topic").value}, '
                                f'scan {p("scan_topic").value}')
         return TransitionCallbackReturn.SUCCESS
 
@@ -148,6 +204,9 @@ class EscapeServerNode(LifecycleNode):
         self._generation += 1
         self._active = True
         self._timer = self.create_timer(1.0 / self.get_parameter('telemetry_rate_hz').value, self._telemetry)
+        if self._holder.path:
+            self._policy_timer = self.create_timer(
+                min(self._holder.check_period_s, 1.0), self._poll_policy, callback_group=self._policy_group)
         self.get_logger().info('active')
         return TransitionCallbackReturn.SUCCESS
 
@@ -163,6 +222,9 @@ class EscapeServerNode(LifecycleNode):
         if self._timer is not None:
             self.destroy_timer(self._timer)
             self._timer = None
+        if self._policy_timer is not None:
+            self.destroy_timer(self._policy_timer)
+            self._policy_timer = None
         super().on_deactivate(state)
         self.get_logger().info('inactive')
         return TransitionCallbackReturn.SUCCESS
@@ -187,6 +249,15 @@ class EscapeServerNode(LifecycleNode):
         with self._lock:
             self._odom = (self._now_s(), pose)
 
+    def _on_mode(self, msg: String) -> None:
+        self._holder.on_mode(msg.data)
+        self._poll_policy()          # a change to CHARGED loads at once; the timer covers the later periods
+
+    def _poll_policy(self) -> None:
+        """Load or reload the weights (008-R16): only in CHARGED with no goal running, re-checked under the lock."""
+        if self._active:
+            self._holder.poll(self._now_s(), lambda: self._busy, self._lock)
+
     def _on_scan(self, msg: LaserScan) -> None:
         with self._lock:
             self._scan.store(self._now_s(), msg.ranges, msg.angle_min, msg.angle_increment)
@@ -200,7 +271,9 @@ class EscapeServerNode(LifecycleNode):
             ranges, geometry = self._scan.ranges(), self._scan.geometry()
         pose = odom[1] if odom is not None and t - odom[0] <= ODOM_MAX_AGE_S else None
         front = rear = None
+        self._last_ranges = None          # the live scan for the policy observation: None when missing or stale
         if geometry is not None and scan_age <= SCAN_MAX_AGE_S:
+            self._last_ranges = ranges
             front = sector_min(ranges, geometry[0], geometry[1], 0.0, p('front_sector_half_width_rad').value)
             rear = sector_min(ranges, geometry[0], geometry[1], math.pi, p('rear_sector_half_width_rad').value)
         return pose, front, rear
@@ -253,10 +326,11 @@ class EscapeServerNode(LifecycleNode):
         period = 1.0 / self.get_parameter('publish_rate_hz').value
         start = self._now_s()
         result = Escape.Result(success=False, duration_s=0.0, strategy='scripted')
+        session = None
         moved = False
         self._braked = True          # nothing commanded yet: no brake owed
         try:
-            session = self._new_session()
+            session = self._goal_session()
             pose, _, _ = self._sense(start)
             grace_end = start + ODOM_GRACE_S
             while pose is None and self._now_s() < grace_end and self.context.ok() and self._active \
@@ -281,7 +355,8 @@ class EscapeServerNode(LifecycleNode):
                     goal_handle.abort()
                     return self._ended(result, 'aborted', 'node deactivated or shutting down')
                 pose, front, rear = self._sense(t)
-                out = session.step(t, pose, front, rear)
+                out = session.step(t, pose, front, rear, self._last_ranges)
+                result.strategy = session.strategy
                 if isinstance(out, Final):
                     self._brake()
                     result.success = out.success
@@ -299,11 +374,21 @@ class EscapeServerNode(LifecycleNode):
             self._last_result = 'aborted'
             return result
         finally:
+            self._note_strategy(session)
             self._brake()            # whatever ended the loop (any exception included), motion is never left on
             with self._lock:
                 self._running -= 1
                 self._busy = False
             self._phase = 'idle'
+
+    def _note_strategy(self, session) -> None:
+        if session is None:
+            return
+        with self._lock:
+            self._last_strategy = session.strategy
+            if isinstance(session, PolicyEscapeSession):
+                self._policy_goals += session.strategy == 'rl'
+                self._policy_fallbacks += session.fell_back
 
     def _ended(self, result, kind: str, reason: str):
         key = {'success': 'succeeded', 'failure': 'failed', 'cancelled': 'cancelled', 'aborted': 'aborted'}[kind]
@@ -317,7 +402,12 @@ class EscapeServerNode(LifecycleNode):
         with self._lock:
             values = {'goals': self._goals, 'running': self._running,
                       'outcome': self.get_parameter('outcome').value, 'last_result': self._last_result,
-                      'last_reason': self._last_reason, **self._counters}
+                      'last_reason': self._last_reason, **self._counters,
+                      'strategy': self.get_parameter('strategy').value, 'last_strategy': self._last_strategy,
+                      'policy_loaded': str(self._holder.loaded).lower(), 'policy_sha': self._holder.sha[:12],
+                      'policy_loads': self._holder.loads, 'policy_rejects': self._holder.rejects,
+                      'policy_reason': self._holder.last_reason, 'policy_goals': self._policy_goals,
+                      'policy_fallbacks': self._policy_fallbacks}
         self._pub_telemetry.publish(build_diagnostics(self, self._phase, values))
 
 

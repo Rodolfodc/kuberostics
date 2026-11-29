@@ -38,7 +38,7 @@ class OutcomeStub:
 
 
 class EscapeSession:
-    strategy = 'scripted'
+    strategy = 'scripted'         # what really ran: the result string of Escape.action
 
     def __init__(self, config: EscapeConfig, outcome: str = 'auto', stub: Optional[OutcomeStub] = None,
                  logger: Callable[[str, str], None] = _noop, metrics: Callable[[str, float], None] = _noop):
@@ -63,7 +63,8 @@ class EscapeSession:
             self._script.start(event_ranges, pose, angle_min, angle_increment)
 
     def step(self, t: float, pose: Optional[Pose], front_range: Optional[float],
-             rear_range: Optional[float]) -> Union[Command, Final]:
+             rear_range: Optional[float], ranges: Optional[Sequence[float]] = None) -> Union[Command, Final]:
+        """`ranges` is the live laser scan; the scripted escape ignores it (only a learned policy reads it)."""
         if self._t0 is None:
             raise RuntimeError('step() before start()')
         if self._final is not None:
@@ -74,7 +75,7 @@ class EscapeSession:
             return self._stub_step(t - self._t0)
         if pose is None:
             return self._end(False, 'odometry lost' if self._script.state != 'IDLE' else 'no odometry')
-        out = self._script.step(t, pose, front_range, rear_range)
+        out = self._auto_step(t, pose, front_range, rear_range, ranges)
         if isinstance(out, Result):
             return self._end(out.success, out.reason, out.phase)
         return out
@@ -85,6 +86,10 @@ class EscapeSession:
         return snap
 
     # ----------------------------------------------------------------- private
+
+    def _auto_step(self, t: float, pose: Pose, front_range: Optional[float], rear_range: Optional[float],
+                   ranges: Optional[Sequence[float]]) -> Union[Command, Result]:
+        return self._script.step(t, pose, front_range, rear_range)
 
     def _stub_step(self, elapsed: float) -> Union[Command, Final]:
         s = self._stub
