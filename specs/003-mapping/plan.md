@@ -31,7 +31,7 @@ Grid helpers (`GridView`: world/cell conversion, inflation) are shared with spec
 CoppeliaSim ─ZeroMQ─▶ 2025S2 bridge ─▶ /scan, /myrobot/odom
 /myrobot/odom ─▶ odom_tf_bridge ─▶ TF odom→base_link         (only if 2025S2 does not broadcast it, Q-14)
 static TF base_link→laser/camera (launch, parameters from T301)
-/scan + TF ─▶ slam_toolbox ─▶ /map, TF map→odom               (or map_server + static map→odom with map_file)
+/scan + TF ─▶ slam_toolbox ─▶ /map, TF map→my_robot_odom      (or map_server + static map→my_robot_odom with map_file)
 /map ─▶ exploration_server ─(NavigateToPose)─▶ Nav2 ─▶ mux/nav          [Nav2 from spec 005]
 exploration_server ─▶ /myRobot/map/explored (latched)
 explored=true | service segment ─▶ room_segmenter ─▶ /myRobot/map/room_labels, /myRobot/map/rooms (latched)
@@ -50,9 +50,9 @@ Only `controller_server` moves the robot during exploration (D-24 of spec 005); 
 | `laser`: `rf2o_laser_odometry` | **no entry** on either distribution | source build in `deps.repos`, port to Lyrical unverified | optional alternative, second in the cut order after the automatic labels (T321) |
 | `robot_localization` EKF | entry on both | needs a second, noisy source; no gain here | not used |
 
-The 2025S2 code and the House scene are not read in this change; everything about their frames is marked unverified (Q-14, T302). If T302 finds that the 2025S2 node already broadcasts `odom -> base_link`, `odom_tf_bridge` is not launched (003-R02), and if it publishes pose in the world frame instead of a start-relative frame, the bridge subtracts the pose at the first message so that `odom` starts at the origin. Which of these holds is decided by T302 and T301.
+The 2025S2 code and the House scene are not read in this change; everything about their frames is marked unverified (Q-14, T302). If T302 finds that the 2025S2 node already broadcasts the odometry transform, `odom_tf_bridge` is not launched (003-R02), and if it publishes pose in the world frame instead of a start-relative frame, the bridge subtracts the pose at the first message so that the odometry frame starts at the origin. (As built: the frame is `my_robot_odom`, broadcast to `base_footprint` by the `vacuum_sim_bridge` odometry node, D-27, so `odom_tf_bridge` is not implemented.) Which of these holds is decided by T302 and T301.
 
-Reproducibility note: with ground-truth odometry the SLAM correction `map -> odom` is near identity; the map-quality numbers (003-R08) are optimistic. The report states this as a limitation. A noisy-odometry test is optional, only if time remains.
+Reproducibility note: with ground-truth odometry the SLAM correction `map -> my_robot_odom` is near identity; the map-quality numbers (003-R08) are optimistic. The report states this as a limitation. A noisy-odometry test is optional, only if time remains.
 
 ## SLAM Toolbox
 
@@ -76,8 +76,8 @@ Pure logic receives a logger and a metrics callback (D-20).
 
 | Node | Type | Role | Publishes | Consumes |
 |---|---|---|---|---|
-| `odom_tf_bridge` | LifecycleNode, service | `/myrobot/odom` to TF | TF `odom -> base_link`, telemetry | `/myrobot/odom` |
-| `slam_toolbox` | third party (Art. II: configuration) | SLAM | `/map`, TF `map -> odom` | `/scan`, TF |
+| `odom_tf_bridge` | LifecycleNode, service | `/myrobot/odom` to TF | TF `my_robot_odom -> <base frame>`, telemetry (not implemented, see D-27) | `/myrobot/odom` |
+| `slam_toolbox` | third party (Art. II: configuration) | SLAM | `/map`, TF `map -> my_robot_odom` | `/scan`, TF |
 | `exploration_server` | LifecycleNode, service | action `/myRobot/explore`; `NavigateToPose` client; `FrontierFinder` | `/myRobot/map/explored`, `Notification`, telemetry; no `Twist` | `/map`, TF, `/navigate_to_pose` |
 | `room_segmenter` | LifecycleNode, service | `RoomSegmenter`, `RoomTracker`, `RoomLabeler`; services `segment`, `set_label`, `save` | `/myRobot/map/room_labels`, `/myRobot/map/rooms`, telemetry | `/map`, `explored`, `observations_topic` |
 | `supervisor` | existing | new rows below | existing | `explored`, action `/myRobot/explore` |
@@ -98,7 +98,13 @@ Pure logic receives a logger and a metrics callback (D-20).
 
 `escape` failure from EXPLORING follows the 001 row (lock, ESCAPE_FAILED).
 
-## Proposed contract changes (NOT applied; the architect applies them in one serialized change, after PRs #9 and #10)
+## Contract changes (APPLIED in contract batch 1; the block below is the proposal as written, kept for the record)
+
+`topics.yaml` and `interfaces.md` now hold these entries, with two deltas: `lifecycle_manager_core` in `topics.yaml` keeps
+its 005 list with a comment, and gains `odom_tf_bridge`, `exploration_server` and `room_segmenter` when their nodes land
+(the bring-up configs do not list them yet); `start_pose_xyyaw` and the TF arrays are written as floats. The diagram update
+below is still pending (separate change).
+
 
 `interfaces.md` (new types in `vacuum_interfaces`, T303):
 
@@ -162,7 +168,7 @@ parameters:
     explore_action: {type: string, default: /myRobot/explore}
   odom_tf_bridge:
     odom_topic: {type: string, default: /myrobot/odom, note: "D-07"}
-    odom_frame: {type: string, default: odom}
+    odom_frame: {type: string, default: my_robot_odom}
     base_frame: {type: string, default: base_link}
     zero_at_first_message: {type: bool, default: false, note: "true if /myrobot/odom is in the world frame (Q-14)"}
   mapping:                          # launch arguments and static TF parameters
@@ -176,7 +182,7 @@ parameters:
   exploration_server:
     min_frontier_cells: {type: int, default: 8, requirement: 003-R09}
     gain_weight: {type: double, default: 0.05}
-    robot_radius_m: {type: double, default: 0.16}
+    robot_radius_m: {type: double, default: 0.18}   # measured footprint, .sim/robot_report.txt
     frontier_timeout_s: {type: double, default: 60.0, requirement: 003-R10}
     explore_timeout_s: {type: double, default: 900.0, requirement: 003-R11}
     map_loaded: {type: bool, default: false, requirement: 003-R06, note: "set by the launch with map_file; explored = true"}

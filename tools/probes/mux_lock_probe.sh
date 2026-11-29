@@ -22,7 +22,7 @@ docker run --rm -v "$REPO/src/vacuum_bringup/config:/cfg:ro" "$IMAGE" bash -c '
 source /opt/ros/'"$DISTRO"'/setup.bash
 apt-get update -qq >/dev/null 2>&1
 apt-get install -y -qq ros-'"$DISTRO"'-twist-mux >/dev/null 2>&1 || { echo "FAIL: cannot install twist_mux"; exit 2; }
-export ROS_DOMAIN_ID=93
+export ROS_DOMAIN_ID=230
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   - $1"; else echo "FAIL - $1 (expected $3, got $2)"; fail=1; fi; }
 out() { timeout 3 ros2 topic echo --once /myRobot/cmd_vel --field linear.x 2>/dev/null | head -1; }
