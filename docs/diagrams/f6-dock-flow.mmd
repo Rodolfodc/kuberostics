@@ -47,4 +47,17 @@ sequenceDiagram
   else user start while DOCKING (mode CLEANING, IDLE or unknown)
     SUP->>DS: cancel, submode = NONE
   end
+  rect rgb(255, 245, 230)
+    Note over SUP,DS: leaving the dock (D-43): coverage never plans from the pocket
+    BEH-->>SUP: mode = CLEANING (external start from CHARGED, or charge ended)
+    SUP->>SUP: submode = DOCKING (undock), no cover_room yet
+    SUP->>DS: UndockRobot on /myRobot/undock
+    DS->>MUX: Twist on mux/docking (40), backs out to the staging pose, no global planner
+    DS-->>SUP: result
+    alt success
+      SUP->>NAV: cover_room starts (NavigateToPose from outside the pocket)
+    else failure after bounded retries
+      SUP->>SUP: Notification UNDOCK_FAILED, stays docked, no coverage goal
+    end
+  end
   Note over BEH,SUP: IA368II ends CHARGING at battery 0.999 (CHARGED if the stop latch is set), an external start is needed to clean again

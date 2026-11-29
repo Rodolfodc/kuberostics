@@ -82,6 +82,10 @@ meaning of the dock yaw) are checked once in T1216 by a fake-world run and then 
 | DOCKING | result failure, attempts left | waits `dock_retry_delay_s`, sends a new goal | DOCKING |
 | DOCKING | result failure, attempts exhausted | ERROR `DOCK_FAILED` with the error code; no further goal in this episode | NONE |
 | DOCKING | mode CLEANING, IDLE or unknown | cancels the goal (the stock server ignores the mode) | NONE |
+| NONE (docked) | mode CLEANING (`start` from CHARGED, CHARGING or AUTODOCKING, or a charge ending in CLEANING) | sends `UndockRobot` (D-43, 012-R58) | DOCKING (reason undock) |
+| DOCKING (undock) | result success | sends `cover_room` (or `Explore`); docked flag cleared | COVERING |
+| DOCKING (undock) | result failure, attempts left | retry after `undock_retry_delay_s` | DOCKING |
+| DOCKING (undock) | failure, attempts exhausted, or `StuckEvent` counted | ERROR `UNDOCK_FAILED`, no coverage goal, robot stays docked | NONE |
 | DOCKING | `StuckEvent` | cancels the goal, sends `escape` | ESCAPING (resume DOCKING) |
 | ESCAPING | escape succeeded; resume DOCKING with mode AUTODOCKING, CHARGING or CHARGED, or the mode became AUTODOCKING during an escape that began in CLEANING | new goal, one attempt counted | DOCKING |
 | DOCKING | no feedback or status for `dock_feedback_stale_s` | cancels the goal, one failed attempt | DOCKING or NONE |
@@ -118,7 +122,7 @@ The attempt counter resets when the mode leaves {AUTODOCKING, CHARGING, CHARGED}
 
 Placement facts: beam origin world (4.100, 5.386); docked base (4.100, 5.216) facing +pi/2; staging pose (4.100, 4.216) at
 `staging_distance_m` 1.0; pocket 0.59 m wide, margin about 0.11 m per side, wholly inside the 0.35 m inflation; the robot
-starts docked, so UNDOCK and the first plan from the dock are on the main path. A staging pose in front of the pocket and the
+starts docked, so the mandatory UNDOCK (D-43) is on the main path and coverage never plans from the dock. A staging pose in front of the pocket and the
 approach with the real server are validated (T1223); a failure changes parameters, not the dock position.
 
 ## Testing strategy
@@ -140,7 +144,7 @@ approach with the real server are validated (T1223); a failure changes parameter
 3. **Day 3 to 4:** estimator and the stock server in the fake world (T1216), then in the simulator (T1223, T1218).
 4. **Day 4 to 5:** live docking run, then the default switch (Q-33) or the documented fallback.
 
-Cut line, in order: (1) `undock_on_start` and the UNDOCK path; (2) the `opennav` default (keep `ia368ii`); (3) staging by
+Cut line, in order: (1) none of the undock step: it is mandatory (D-43), but its Nav2-free reverse can fall back to a fixed-distance reverse (Q-43); (2) the `opennav` default (keep `ia368ii`); (3) staging by
 Nav2 (`navigate_to_staging_pose: false`, robot placed in front of the pocket); (4) the real beacon and scene dock stay, because
 nothing about docking can be validated without them. The contract, the stub and the conformance suite are never cut.
 
@@ -150,7 +154,7 @@ nothing about docking can be validated without them. The contract, the stub and 
 |---|---|
 | Unread `.cpp` behaviour of `SimpleChargingDock` (`isDocked`, `isCharging`, pose convention) does not fit the estimator | T1216 reads it by fake-world runs on both distros; fallback Q-39 (C++ plugin, two API builds) |
 | The thin beam is never entered because the staging error is larger than 0.30 m | `no_beam_policy: prior` lets the server drive to the prior pose; staging distance and tolerances tuned in T1223 |
-| Pocket inside the inflation: Nav2 cannot plan from or into it; the controller's collision check rejects the approach | Q-34, Q-37; `use_collision_detection` false as a documented fallback |
+| Pocket inside the inflation: Nav2 cannot plan from the dock (measured, D-43), so undock is mandatory; the controller must back out of the 0.59 m pocket blind with about 0.11 m margin per side (Q-43, T1219); the controller's collision check rejects the approach | Q-34, Q-37; `use_collision_detection` false as a documented fallback |
 | The remap of `myrobot_server` outputs does not take effect | T1211 reads it first; fallback is the owner's choice (Art. II item 3), never silent |
 | Real-time factor 0.125: wall timeouts too short | R24 scaling; beacon staleness (Q-36) |
 | `opennav_docking` not installed in the images | devops task T1225 first |

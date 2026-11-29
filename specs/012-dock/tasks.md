@@ -2,7 +2,7 @@
 
 `[P]` = can run in parallel with other `[P]` tasks of the same phase. Each task cites the requirements it meets (spec
 `spec.md`). A task is done only when the test that verifies the requirement passes. Task IDs T12xx belong to spec 012.
-Nothing here is started: the spec awaits the owner (D-37 to D-42, Q-27 to Q-42). Tests come before the code they test (red
+Nothing here is started: the spec awaits the owner (D-37 to D-43, Q-27 to Q-43). Tests come before the code they test (red
 first). Contract changes are serialized: T1201 starts only when no other contract change is in flight.
 
 Dropped from revision 1 because `opennav_docking` provides them: the approach controller and its toolboxes (`BeamApproach`,
@@ -10,7 +10,7 @@ Dropped from revision 1 because `opennav_docking` provides them: the approach co
 `dock_server` wrapper and the `Dock.action`. Estimate: 14 ros-dev tasks become 9; the new work is packaging, configuration
 generation, the estimator and the stock-server integration (T1216).
 
-Critical path: T1201 -> T1206 -> T1207 -> T1208 -> T1211 -> T1216 -> T1218 -> T1220. T1225 (images) and the sim-operator
+Critical path: T1201 -> T1206 -> T1207 -> T1208 -> T1211 -> T1216 -> T1219 -> T1218 -> T1220. The undock step (T1219) is on the path because coverage cannot start from the dock (D-43). T1225 (images) and the sim-operator
 tasks run in parallel from day 1.
 
 ## Phase 0: decisions and contract (architect)
@@ -86,16 +86,20 @@ tasks run in parallel from day 1.
 - [ ] **T1223** Approach validation with the real server and Nav2 in the simulator: from 3 start poses reach the staging pose
   (4.100, 4.216) in front of the pocket, confirm the beam, check the inflation effect and `use_collision_detection`, and the
   undock plan from the docked start pose. A failure changes parameters (staging distance, tolerances, inflation), not the
-  dock position. Owner: sim-operator. Depends on: T1214, T1216. (Q-34, Q-37)
+  dock position. Owner: sim-operator. Depends on: T1214, T1216. (Q-37, Q-43)
 - [ ] **T1218** Live docking run: (a) `dock_strategy:=ia368ii beacon:=sim` (the placeholder controller on the real beam proves
   the beacon and the remaps); (b) `dock_strategy:=opennav beacon:=sim`, 3 start poses x 5 runs, with Nav2 and the real nodes,
   timeouts scaled with `sim_slowdown`; per run: success, error code, time per feedback state, `StuckEvent` count, final
   strength, the `mux/docking` publisher count, the distance at the CHARGING flip. Result in
-  `deploy/measurements/dock-live.md` via the orchestrator. Owner: sim-operator. Depends on: T1211, T1214, T1216, T1223.
+  `deploy/measurements/dock-live.md` via the orchestrator. Owner: sim-operator. Depends on: T1211, T1214, T1216, T1219, T1223.
   (012-R61; Q-31, Q-36)
-- [ ] **T1219** `undock_on_start` (conditional on Q-34 or an owner request): the supervisor row with the stock
-  `UndockRobot`, tests, and a simulator check that `cover_room` starts after it. Owner: ros-dev; sim check: sim-operator.
-  Depends on: T1218. (012-R12, R58)
+- [ ] **T1219** UNDOCK, mandatory (D-43, owner option A): supervisor rows R58 and R59 with tests first (sequence start from
+  CHARGED undock then cover; failed undock gives retries, `UNDOCK_FAILED`, no cover goal; `StuckEvent` while undocking;
+  docked flag from the `DockRobot` success and `start_docked`), `dock.undock_distance_m` and `pocket_width_m` in the
+  profile, conformance C13, C13b and C13c; then the **validation with the real controller in the simulator** of backing out
+  of the 0.59 m pocket (about 0.11 m margin per side, blind reverse): record the result, tune tolerances and speeds or
+  collision detection (Q-43), never move the dock. Owner: ros-dev; validation: sim-operator. Depends on: T1208, T1216 (the
+  rows and tests can start at once, only the validation waits). (012-R12, R58, R59, R62, R63)
 - [ ] **T1220** Switch the default `dock_strategy` to `opennav` and `beacon` to `sim` (skeleton and docs) only when Q-33 is met
   (conformance green on both distros and T1218 passes); otherwise record `opennav` as experimental. Owner: ros-dev; decision:
   the owner. Depends on: T1218. (012-R20; Art. IV.2)
