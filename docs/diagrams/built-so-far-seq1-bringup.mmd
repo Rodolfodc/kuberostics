@@ -1,32 +1,36 @@
-%% Sequence 1: bring-up in the ideal scenario. Built: skeleton.launch.py, lifecycle_manager_core, lifecycle_sequencer and the nav and optional managers (PR #25, 005-R35; opt-in with_sequencer, default false). The nav manager runs only with nav:=true; the optional manager is not launched while its node list is empty (planned: spec 009b).
+%% Sequence 1: bring-up with the sequencer (skeleton.launch.py with_sequencer:=true nav:=true map_tf:=true). Built on the integration branch (main_local 14e05f7, 2026-11-29). Default with_sequencer:=false: core autostarts and the nav manager of nav.launch.py autostarts on its own, unordered.
 sequenceDiagram
   autonumber
-  participant L as skeleton.launch.py (built)
-  participant IA as IA368II manager and nodes (built, own config)
-  participant PL as twist_mux, wheel bridge, teleop (plain, third-party)
-  participant SQ as lifecycle_sequencer (built, plain, D-26, opt-in)
-  participant CO as lifecycle_manager_core (built)
-  participant NV as lifecycle_manager_nav (built, nav:=true)
-  participant OP as lifecycle_manager_optional (not launched while empty)
+  participant L as skeleton.launch.py
+  participant IA as IA368II manager and nodes (own config)
+  participant PL as twist_mux, wheel bridge, map_tf_static (plain)
+  participant SQ as lifecycle_sequencer (plain, D-26)
+  participant CO as lifecycle_manager_core
+  participant NV as lifecycle_manager_nav (nav:=true)
 
-  L->>PL: start twist_mux with twist_mux.yaml (use_stamped false)
-  L->>IA: start myrobot, behaviour_server, cleaning and autodocking servers
-  Note over IA: IA368II manager configures and activates its own nodes
+  L->>PL: start twist_mux (use_stamped false), wheel bridge, static map -> my_robot_odom
+  L->>IA: start myrobot, behaviour_server and the IA368II servers (with_ia368ii)
   IA-->>L: nodes active, mode CHARGED on /myRobot/behaviour/mode
-  L->>SQ: start sequencer (with_sequencer:=true)
-  Note over L,CO: with the default with_sequencer:=false the launch starts lifecycle_manager_core directly (autostart true)
-  SQ->>CO: bring up core
-  CO->>CO: configure and activate stop_guard first
-  Note over CO: the safety net exists before anything can move
-  CO->>CO: activate stuck_detector, escape_server, coverage_server
-  CO->>CO: activate supervisor last
-  Note over CO: supervisor sends goals as soon as it is active
-  CO-->>SQ: is_active true (or failed after manager_startup_timeout_s 30 s)
+  L->>SQ: start sequencer, managers [core, nav]
+  SQ->>CO: startup (manager_startup_timeout_s 30 s)
+  CO->>CO: stop_guard first, then coverage, escape, stuck (stub or real), supervisor last
+  alt reply lost
+    SQ->>CO: poll is_active for 5 s (reply_grace_s)
+    alt still not active and no node in transition
+      SQ->>CO: resend startup once (same budget and grace)
+      Note over SQ,CO: refused resend: one more is_active poll of 5 s
+    else a node is already past unconfigured
+      SQ->>CO: no resend, wait up to 30 s more for is_active
+    end
+  end
+  CO-->>SQ: is_active true (worst case 70 s), or failed
   alt core failed
-    SQ-->>SQ: FAILED_CORE, nav and optional not started, ERROR CORE_START_FAILED on /myRobot/notifications
+    SQ-->>SQ: FAILED_CORE, nav not started, ERROR CORE_START_FAILED on /myRobot/notifications
   else core active
-    SQ->>NV: start nav (planner_server, controller_server, bt_navigator)
-    NV-->>SQ: is_active true (nav failure means degraded, no automatic motion)
-    SQ->>OP: start optional (cloud, MQTT, spec 009b, skipped while it has no nodes)
-    OP-->>SQ: is_active true (failure is ignored, Art. VII)
+    SQ->>NV: startup planner_server, controller_server, bt_navigator (same rules)
+    NV-->>SQ: is_active true, or DEGRADED_NAV (reset, nodes deactivated, WARN NAV_UNAVAILABLE)
+    Note over SQ: lifecycle_manager_optional is not launched while empty (a Nav2 manager with no nodes aborts)
+  end
+  loop every 1 s
+    SQ->>CO: get_state of stop_guard, if lost: pause nav, ERROR STOP_GUARD_LOST
   end

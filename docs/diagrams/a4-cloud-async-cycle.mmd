@@ -3,7 +3,7 @@ flowchart TB
     STK["stuck_detector<br/>StuckEvent with laser and pose"]
     LOG[("local stuck<br/>log")]
     MQB["MQTT bridge<br/>only in CHARGED"]
-    ESC["escape_rl<br/>loads weights only in CHARGED"]
+    ESC["escape_server strategy: policy<br/>(proposed, spec 008 D-31)<br/>loads weights only in CHARGED"]
     HMI["interface<br/>user complaint"]
   end
 

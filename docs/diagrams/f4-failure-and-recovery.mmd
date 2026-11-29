@@ -1,3 +1,4 @@
+%% Failure and recovery of the cloud detector, as implemented (selector_core.py) and measured once locally (deploy/measurements/local-offload-chaos.md: Jazzy, local k3d, yolo11n, 5 kills). There is no Kubernetes readinessProbe: readiness is decided by the selector.
 sequenceDiagram
   autonumber
   participant K8S as Kubernetes
@@ -7,19 +8,20 @@ sequenceDiagram
   participant HMI as interface
 
   Note over SEL: CLOSED, forwarding the cloud
-  K8S-xDC: Pod deleted (failure test)
+  K8S-xDC: Pod deleted (failure test, tools/chaos/kill_detector.sh)
   Note over SEL: cloud silence
-  SEL->>SEL: 1.5 s without a response ≤ 1.5 s → OPEN
+  SEL->>SEL: no healthy response for open_threshold_s 1.5 s → OPEN
+  Note over SEL: measured 1.47 to 2.52 s (R15 bound 2.0 s: one of 5 kills over it, 009a-R15 not met)
   SEL->>HMI: Notification WARN CLOUD_DETECTOR_DOWN
-  DL->>SEL: detections/local (forwarded)
-  Note over SEL: the robot keeps cleaning<br/>orchestrator mode does not change
-  K8S->>DC: Deployment recreates the Pod
+  DL->>SEL: detections/local (hot standby, forwarded from OPEN on)
+  Note over SEL: the robot keeps cleaning<br/>orchestrator mode must not change (not verified in the local run)
+  K8S->>DC: Deployment recreates the Pod (about 32 s, livenessProbe only, no readinessProbe)
   DC->>SEL: late responses about old photos
   Note over SEL: age > max_age_s → dropped_stale
-  DC->>SEL: response with age ≤ 0.5 s
+  DC->>SEL: response with age ≤ close_threshold_s 0.5 s
   SEL->>SEL: OPEN → HALF_OPEN
-  DC->>SEL: stable responses for 3 s
-  SEL->>SEL: HALF_OPEN → CLOSED
+  DC->>SEL: every response ≤ 0.5 s for stable_window_s 3 s
+  SEL->>SEL: HALF_OPEN → CLOSED (measured 2.4 to 3.0 s after the Pod was ready)
   SEL->>HMI: Notification INFO CLOUD_DETECTOR_RECOVERED
   DC->>SEL: response about a photo already covered by the local one
   Note over SEL: stamp ≤ watermark → dropped_watermark<br/>(no duplicate on the map)
