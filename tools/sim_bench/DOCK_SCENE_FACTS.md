@@ -1,0 +1,79 @@
+# Dock in the course scene: measured facts
+
+Measured with CoppeliaSim 4.10.0 (build 4100000), ZeroMQ Remote API, on copies of the scenes made by `tools/sim.sh`, GUI display on.
+Course material (read only): `Evaluation scene3.2_students.ttt` and `docking_1.ttt`. Course bridge nodes: `charging_base_node.py`,
+`battery_node.py`, `docking_node.py`, `bumper_and_velocity_node.py`. Full script text was extracted to the local, ignored `.sim/notes/`
+(`dock_scene_inspect.py`); it is course material and is not copied here.
+
+## What implements the dock (Evaluation scene3.2_students.ttt)
+
+| Object | Facts |
+|---|---|
+| `/chargingBase` | static, non-respondable shape and model base, 13 x 3 x 13.5 cm (x, y, z), at (0.600, -1.070, 0.050), yaw 0 |
+| `/chargingBase/ir_beam` | proximity sensor, 0.08 m above the base origin, sensing axis (local z) along base +y (world +y in the course scene, beam yaw 90 deg) |
+| `/chargingBase/beacon` | child script (simulation script, Lua), the only code of the dock |
+| `/myRobot/dockingSensor` | 1 cm shape (detectable), model base, at robot-frame (0, +0.09, 0.05): ahead of the robot centre (robot front is local +y) |
+| `/myRobot/dockingSensor/sensorScript` | cosmetic: rotates an `arrow` dummy to show the angle; the beacon does not use it |
+| `/myRobot/battery` | script, 1 s tick, `<h>Battery` float signal (-1 %/s, +1 %/s while charging; the stock model in `models/myRobot.ttm` has the decay set to 0) |
+| `/myRobot/forceSensor`, `/myRobot/bumper` | force sensor and shape at robot-frame y = -0.13 (rear) |
+| `/myRobot/python_controler` | consumes `<h>leftVel/rightVel` every step, sets joint velocity = -value / 0.05 (wheel radius), reads `<h>Docking`, needs the GUI (simUI) |
+
+Beam (`ir_beam`): pyramid volume, near face 5 x 5 cm, far face 50 cm wide x 5 cm high, range 2.0 m, offset 0.01 m, so +-6.4 deg
+(+-7 deg in the course notes), flat (only +-2.5 cm in height around z = 0.13 m). A proximity sensor reports only the NEAREST detectable object.
+
+## Beacon script (summary)
+
+- `Beacon` (Int32 signal, set by the ROS node every 0.1 s) = robot handle. Each step the script gets `/<alias>/dockingSensor` from that handle,
+  reads the beam sensor and, only if the detected object is that docking sensor, sets two float signals:
+  `<handle>StrengthSignal` = `1 - distance / 2.0` (distance in m from the beam sensor to the front face of the docking sensor) and
+  `<handle>RelativeAngle` (rad) = `atan2(dy, dx)` of base minus docking sensor yaw, wrapped to [-pi, pi] (0 = dock straight ahead of the
+  docking sensor +x = robot front; positive = dock on the left). Nothing is set outside the beam (signals stay absent).
+- Once per simulation second: if the beam sees a robot (parent alias starts with `myRobot`) at distance <= 0.1 m, it sets `<h>Charging` = 1;
+  when the robot leaves or the distance is > 0.1 m it sets 0. The battery script consumes (and clears) it.
+- The ROS node `charging_base_node.py` reads and CLEARS both signals at 10 Hz and publishes `/myRobot/charging_base/strengthSignal` and
+  `/relativeAngle` (Float32), so a topic is silent while the sensor is out of the beam. `battery_node.py` publishes `/myRobot/battery_state`.
+- IA368II (pinned) has NO charging_base_node: its `myrobot_server` fabricates the same two topics with random numbers. Nothing in our `src/` reads
+  or writes `Beacon`, `StrengthSignal` or `RelativeAngle`.
+- `docking_1.ttt` has no dock at all (a robot and a cuboid, one script). Our `models/myRobot.ttm` has the docking sensor shape (detectable) but
+  no `sensorScript`/arrow and no beacon. The House scene has no dock object and no script at all.
+
+## Measured on the House scene copy (stock `models/myRobot.ttm` loaded, dock added by `dock_scene_setup.py`)
+
+- Beam against the full model: the Kinect (body 28 x 6 x 4 cm, base and glass) sits 1 cm IN FRONT of the docking sensor and inside the beam's height
+  band, so the beam reports the Kinect, never the docking sensor, and no signal appears (all 18 probe poses silent). Setting `detectable` false on the
+  Kinect shapes (`dock_scene_setup.py unocclude`, working copy only) fixes it: every pose inside the beam then gives signals.
+- Probe (`dock_scene_probe.py`, docking sensor at distance d along the beam axis, lateral l): strength = 1 - d/2 within +0.002 (0.977 at d 0.05,
+  0.502 at 1.0, 0.052 at 1.9); None at d 2.2; lateral 0.10 m at d 1.0 seen, 0.20 m not; relative angle sign: robot turned counter-clockwise by 30 deg
+  gives -0.524 (dock on the right), clockwise +0.523; 180 deg gives 3.141.
+- Live on the ROS topics (course `charging_base_node` in a jazzy container, robot driven by our `my_robot_cmd_vel_node` at 0.15 m/s from d = 1.2 m,
+  slow simulator): 154 strength messages, each within about +-0.006 of 1 - d/2 against the logged pose (0.403 at d 1.197, 0.914 at 0.170, 0.963 at 0.087); relative
+  angle 0.000 on the axis and growing quickly (-0.25, -0.54) in the last centimetres as the sensor passes the dock origin. The `Charging` flag and a CHARGING
+  `battery_state` were NOT observed (the sensor spent under 1 s below 0.1 m, the beacon checks once per second; a static docked pose gives distance 0.075 m
+  and strength 0.961, i.e. inside the charging condition, but the flag was not caught by polling).
+- The dock is not respondable: the robot drives through it and through the kitchen cabinets (the robot went to y = 5.016, past the cabinet face at 4.789).
+- Wheel scaling, same model, continuous command, real time: course arithmetic (`/ 0.0975`, then the scene divides by 0.05 again) gives 10.2 times the
+  command (v 0.05 -> 0.511 m/s; v 0.02 -> 0.204 m/s; w 0.03 -> 0.304 rad/s, ratio 10.14). `vacuum_sim_bridge` (wheel speed in m/s, radius 0.05
+  in the scene): 0.94 (v 0.05 -> 0.047 m/s) and 0.92 (w 0.3 -> 0.275 rad/s). The course `bumper_and_velocity_node` itself was not run: it calls
+  `setStepping(True)` without `step()`, which freezes simulation time; its arithmetic was reproduced exactly.
+- The stock IA368II `my_robot_cmd_vel_node` is a third path: it sets the joint velocity directly (`wheel_radius` default 0.015) and bypasses the signals.
+- One observation not explained: after simulation stop/start cycles the `ir_beam` child once ended 7.5 m away from the base. `dock_scene_setup.py`
+  re-asserts the child pose on every run and prints the measured beam axis; read it back after a stop.
+
+## House scene placement facts
+
+- The map origin (0, 0) is inside the wall shape `/house/walls`: the beam reports the wall at 0.01 m, so the default pose (0, 0, yaw 0) gives no signals
+  (the setup script prints a WARNING with the first object the beam hits).
+- Kitchen north wall (inner face about y = 5.40): fridge front face y = 4.767 for x <= 0.7, then the cabinet run `/house/kitchnet` with a flat front at
+  y = 4.789 from the floor up (checked at beam heights 0.03 to 0.20 m, x = 0.8, 0.95, 1.1) to x = 3.6 and beyond: no bare wall at floor level. The island
+  `/house/countertop` (x 0 to 2.8) stops a beam from the cabinet line at 1.313 m; stools `/house/stool[3]`/`[4]` at x = 0.4 / 1.4, y = 3.845.
+- Chosen: `dock_scene_setup.py add --x 0.90 --y 4.773 --yaw -90` then `dock-robot`: dock back against the cabinet front (4.773 + 0.015 = 4.788), beam axis world -y
+  (same facing as the fridge), 1.313 m of clear beam to the island, no hit in the 0.70 to 1.10 m x-band (robot width) before it; robot at (0.900, 4.603), yaw 0
+  (front, docking sensor, toward the dock; docking sensor 0.080 m from the beam origin), no collision of any robot shape with `/house`, beam sees the docking
+  sensor at 0.075 m, strength 0.961, relative angle -0.003.
+- Reachability (`dock_scene_reach.py`, 0.1 m grid, cylinder footprint vs `/house`): from the docked robot to the living room start (3.35, -1.75) a path
+  exists, 10.2 m for radius 0.16 m and 10.0 m for 0.25 m (the start cell itself is blocked at 0.25 because of the fridge and cabinets).
+
+## Local-only helpers (all need a simulator; Art. V)
+
+`dock_scene_inspect.py` (object and script dump), `dock_scene_setup.py` (`export`, `add`, `unocclude`, `dock-robot`; works only on `.sim/scene-<port>.ttt`),
+`dock_scene_probe.py`, `dock_scene_wheel_scale.py`, `dock_scene_reach.py`, `dock_scene_drive_log.py`, `dock_scene_topics_probe.py`, `dock_scene_live_check.sh`.
