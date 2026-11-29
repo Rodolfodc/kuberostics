@@ -34,7 +34,8 @@ from rclpy.parameter import Parameter  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 from vacuum_interfaces.msg import Notification  # noqa: E402
 
-from nav_fakes import BUDGET_S, FakeNav2, wait_for  # noqa: E402
+from nav_fakes import BUDGET_S, FakeNav2, wait_for
+from ros_warmup import warm_action  # noqa: E402
 from vacuum_supervisor.supervisor_node import SupervisorNode  # noqa: E402
 
 FAKE_SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fake_cover_server.py')
@@ -58,6 +59,8 @@ def system():
         sup.trigger_activate()
         assert wait_for(lambda: sup._cover_client.server_is_ready()), 'cover_room server not discovered'
         assert wait_for(lambda: fake.client.server_is_ready()), 'fake Nav2 not discovered'
+        warm_action(fake, '/myRobot/cover_room')       # the goal is sent once: its path must work
+        assert wait_for(lambda: fake.count_publishers('/myRobot/behaviour/submode') >= 1), 'submode not matched'
         return sup, fake, proc
 
     try:
@@ -83,8 +86,11 @@ def system():
 
 def begin_coverage_with_nav_goal(sup, fake):
     assert wait_for(lambda: fake.pub_mode.get_subscription_count() >= 1)
-    fake.pub_mode.publish(String(data='CLEANING'))
-    assert wait_for(lambda: sup._cover_handle is not None), 'cover_room goal was not accepted'
+
+    def republish_until_accepted():       # the orchestrator republishes the mode every 0.2 s (no single-shot input)
+        fake.pub_mode.publish(String(data='CLEANING'))
+        return sup._cover_handle is not None
+    assert wait_for(republish_until_accepted), 'cover_room goal was not accepted'
     fake.client.send_goal_async(NavigateToPose.Goal())          # what coverage_server does
     assert wait_for(lambda: fake.active and fake.last_nonzero is not None), 'fake Nav2 not driving'
 

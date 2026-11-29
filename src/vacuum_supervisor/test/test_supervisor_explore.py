@@ -18,6 +18,7 @@ import time
 
 import pytest
 from nav_fakes import BUDGET_S, FakeNav2, NavigateToPose, wait_for
+from ros_warmup import warm_action
 
 import rclpy  # noqa: E402
 from action_msgs.msg import GoalStatus  # noqa: E402
@@ -51,6 +52,7 @@ def system():
         sup.trigger_activate()
         assert wait_for(lambda: sup._explore_client.server_is_ready()), 'explore server not discovered'
         assert wait_for(lambda: fake.client.server_is_ready()), 'fake Nav2 not discovered'
+        warm_action(fake, '/myRobot/explore')           # the goal is sent once: its path must work
         return sup, fake, proc
 
     try:

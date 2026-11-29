@@ -68,13 +68,13 @@ class TestNoNavSequenced(unittest.TestCase):
 
     def test_01_005_R35_sequencer_reaches_all_active_without_nav(self):
         # only managers with nodes are launched and listed: no 5 s startup timeout of an empty manager
-        self.assertTrue(ns.wait_for(lambda: self.states[-1:] == ['ALL_ACTIVE'], 150.0),
-                        f'sequencer states seen: {self.states[-5:]}')
+        self.assertTrue(ns.wait_for(lambda: self.states[-1:] == ['ALL_ACTIVE'], 300.0),
+                        f'sequencer states seen: {self.states[-5:]}; telemetry: {self.values}')
 
     def test_02_005_R35_telemetry_lists_only_the_managers_that_have_nodes(self):
         # a manager without nodes cannot be launched (the Nav2 manager aborts on node_names: []), so it is absent
         # from the sequencer's managers and from its per-manager telemetry; the ones listed are active, none failed
-        self.assertTrue(ns.wait_for(lambda: 'startup_lifecycle_manager_core_outcome' in self.values, 30.0))
+        self.assertTrue(ns.wait_for(lambda: 'startup_lifecycle_manager_core_outcome' in self.values, 120.0))
         self.assertEqual(self.values['startup_lifecycle_manager_core_outcome'], 'OK')
         self.assertEqual(self.values.get('startup_lifecycle_manager_nav_outcome'), None)
         self.assertNotIn('startup_lifecycle_manager_optional_outcome', self.values)

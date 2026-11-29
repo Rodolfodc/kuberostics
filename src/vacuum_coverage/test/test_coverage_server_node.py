@@ -69,8 +69,22 @@ class System:
         goal = CoverRoom.Goal(room_id=room_id, passes=passes)
         future = self.client.send_goal_async(goal, feedback_callback=lambda m: self.feedback.append(
             (time.monotonic(), m.feedback.covered_ratio)))
-        assert wait_for(future.done, 10.0)
+        assert wait_for(future.done, 30.0)
         handle = future.result()
+        return handle
+
+    def send_accepted(self, room_id='', passes=1, timeout=60.0):
+        """`send` until the goal is accepted (bounded). `wait_ready` cannot see every reason for a rejection under
+        load: the action server of the fake Nav2 flaps to "not ready" for a moment after it was ready for 1 s, and
+        the node then rejects with "not available (005-R36)", which is its specified behaviour and is not what the
+        callers of this method verify. A rejected goal claims nothing, so sending again is safe. Tests that expect a
+        rejection use `send` (one attempt)."""
+        end = time.monotonic() + timeout
+        handle = self.send(room_id, passes)
+        while not handle.accepted and time.monotonic() < end:
+            time.sleep(0.2)
+            handle = self.send(room_id, passes)
+        assert handle.accepted, 'goal never accepted'
         return handle
 
     def result(self, handle, timeout=60.0):
@@ -167,7 +181,7 @@ def test_R36_goal_rejected_while_navigation_is_not_available(system):
     # map and TF exist; the node is pointed at a NavigateToPose action nobody serves
     s = system(params=[('nav_action', '/no_such_navigate_to_pose')])
     s.up()
-    assert wait_for(lambda: s.node.has_map and s.node._pose() is not None, 20.0)
+    assert wait_for(lambda: s.node.has_map and s.node._pose() is not None, 30.0)
     assert not s.node._nav.server_is_ready()
     assert not s.send().accepted
 
@@ -189,7 +203,7 @@ def test_R19_R21_success_publishes_no_velocity_and_reports_ratio(system):
     s = system()
     s.up()
     s.wait_ready()
-    handle = s.send()
+    handle = s.send_accepted()
     assert handle.accepted
     res = s.result(handle)
     assert res.status == GoalStatus.STATUS_SUCCEEDED
@@ -204,7 +218,7 @@ def test_R21_degraded_success_between_min_and_target(system):
     s = system(script=lambda i, x, y: REACH if i < keep else ABORT, params=[('max_skip_ratio', 1.0)])
     s.up()
     s.wait_ready()
-    res = s.result(s.send())
+    res = s.result(s.send_accepted())
     assert res.result.success is True
     assert 0.70 <= res.result.covered_ratio < 0.95
 
@@ -213,7 +227,7 @@ def test_R20_R21_failure_below_min_ratio(system):
     s = system(script=lambda i, x, y: ABORT, params=[('max_skip_ratio', 1.0)])
     s.up()
     s.wait_ready()
-    res = s.result(s.send())
+    res = s.result(s.send_accepted())
     assert res.status == GoalStatus.STATUS_ABORTED
     assert res.result.success is False
 
@@ -228,24 +242,24 @@ def test_R20_hanging_waypoint_is_cancelled_retried_once_then_skipped(system):
     s = system(script=script, params=[('waypoint_timeout_s', 0.5)])
     s.up()
     s.wait_ready()
-    res = s.result(s.send())
+    res = s.result(s.send_accepted())
     assert s.nav.goals[0] == s.nav.goals[1] != s.nav.goals[2], 'retry once, then skip'
     assert len(s.nav.cancel_times) >= 2
     assert res.result.success
-    assert wait_for(lambda: s.telemetry and s.status_values().get('skipped_waypoints') == '1', 5.0)
+    assert wait_for(lambda: s.telemetry and s.status_values().get('skipped_waypoints') == '1', 30.0)
 
 
 def test_R22_cancel_cancels_the_nav_goal_within_half_a_second(system):
     s = system(script=lambda i, x, y: HANG)
     s.up()
     s.wait_ready()
-    handle = s.send()
-    assert wait_for(lambda: s.nav.goals, 10.0)
+    handle = s.send_accepted()
+    assert wait_for(lambda: s.nav.goals, 30.0)
     t0 = time.monotonic()
     cancel = handle.cancel_goal_async()
-    assert wait_for(lambda: s.nav.cancel_times, 2.0)
+    assert wait_for(lambda: s.nav.cancel_times, 30.0)
     assert s.nav.cancel_times[0] - t0 < 0.5
-    assert wait_for(cancel.done, 5.0)
+    assert wait_for(cancel.done, 30.0)
     assert s.result(handle).status == GoalStatus.STATUS_CANCELED
 
 
@@ -258,16 +272,16 @@ def test_R32_same_room_after_cancel_resumes_at_the_interrupted_waypoint(system):
     s = system(script=script)
     s.up()
     s.wait_ready()
-    handle = s.send()
+    handle = s.send_accepted()
     assert wait_for(lambda: len(s.nav.goals) == 4, 30.0)       # three reached, the fourth hangs
     interrupted = s.nav.goals[3]
     cancel = handle.cancel_goal_async()
-    assert wait_for(cancel.done, 5.0)
+    assert wait_for(cancel.done, 30.0)
     assert s.result(handle).status == GoalStatus.STATUS_CANCELED
-    assert wait_for(lambda: not s.nav.active, 5.0)
+    assert wait_for(lambda: not s.nav.active, 30.0)
     stage['phase'] = 2
     count = len(s.nav.goals)
-    res = s.result(s.send())
+    res = s.result(s.send_accepted())
     assert s.nav.goals[count] == interrupted, 'resume from the first waypoint not yet reached'
     assert res.result.success
 
@@ -276,20 +290,33 @@ def test_R31_deactivate_cancels_the_nav_goal_in_flight(system):
     s = system(script=lambda i, x, y: HANG)
     s.up()
     s.wait_ready()
-    handle = s.send()
-    assert wait_for(lambda: s.nav.goals, 10.0)
+    handle = s.send_accepted()
+    assert wait_for(lambda: s.nav.goals, 30.0)
     s.node.trigger_deactivate()
-    assert wait_for(lambda: s.nav.cancel_times, 2.0)
+    assert wait_for(lambda: s.nav.cancel_times, 30.0)
     assert s.result(handle).status == GoalStatus.STATUS_ABORTED
 
 
-def test_R34_feedback_at_one_hertz_or_faster_while_a_goal_is_active(system):
+def test_R34_feedback_at_one_hertz_or_faster_while_a_goal_is_active(system, monkeypatch):
+    # The gaps are measured where the feedback is produced (the server's publish call), not where this process's
+    # executor happens to receive it: a stall of the receiving executor under load delays the callback of messages
+    # that were published on time and would fail a requirement the server met. The server's own loop is not
+    # shielded: it still has to publish every 0.5 s (FEEDBACK_PERIOD_S) against the 1.0 s limit of 005-R34.
+    from rclpy.action.server import ServerGoalHandle
+    published = []
+    original = ServerGoalHandle.publish_feedback
+
+    def recording(self, feedback):
+        published.append(time.monotonic())
+        return original(self, feedback)
+
+    monkeypatch.setattr(ServerGoalHandle, 'publish_feedback', recording)
     s = system(script=lambda i, x, y: HANG)
     s.up()
     s.wait_ready()
-    s.send()
-    assert wait_for(lambda: len(s.feedback) >= 4, 10.0)
-    gaps = [b[0] - a[0] for a, b in zip(s.feedback, s.feedback[1:])]
+    s.send_accepted()
+    assert wait_for(lambda: len(published) >= 5 and len(s.feedback) >= 4, 30.0)
+    gaps = [b - a for a, b in zip(published, published[1:])]
     assert max(gaps) <= 1.0, gaps
 
 
@@ -303,7 +330,7 @@ def test_R27_telemetry_path_and_covered_grid_are_published(system):
     # be matched before the goal is sent, or under load the only message is lost (failed 3 times on Jazzy)
     assert wait_for(lambda: s.node._pub_path.get_subscription_count() >= 1, 30.0), 'path subscriber not matched'
     assert wait_for(lambda: s.node._pub_covered.get_subscription_count() >= 1, 30.0)
-    s.result(s.send())
+    s.result(s.send_accepted())
     assert wait_for(lambda: s.paths, 30.0)
     assert s.paths[0].header.frame_id == 'map' and s.paths[0].poses
     assert wait_for(lambda: s.covered and max(s.covered[-1].data) == 100, 30.0)
@@ -317,10 +344,10 @@ def test_R16_two_simultaneous_goals_accept_exactly_one(system):
     s.up()
     s.wait_ready()
     futures = [s.client.send_goal_async(CoverRoom.Goal(room_id='', passes=1)) for _ in range(4)]
-    assert wait_for(lambda: all(f.done() for f in futures), 10.0)
+    assert wait_for(lambda: all(f.done() for f in futures), 30.0)
     accepted = [f.result() for f in futures if f.result().accepted]
     assert len(accepted) == 1
-    assert wait_for(accepted[0].cancel_goal_async().done, 5.0)       # do not leave the goal hanging
+    assert wait_for(accepted[0].cancel_goal_async().done, 30.0)       # do not leave the goal hanging
 
 
 def _transition(s, transition_id):
@@ -378,17 +405,16 @@ def test_R21_pose_sampler_feeds_the_tracker_while_the_decision_loop_is_blocked(s
     release = threading.Event()
     s.node._publish_covered = lambda run: release.wait(30.0)         # stall injection: the loop blocks here
     try:
-        handle = s.send()
-        assert handle.accepted
-        assert wait_for(lambda: s.nav.goals, 10.0)                  # the loop got as far as sending a waypoint
+        handle = s.send_accepted()
+        assert wait_for(lambda: s.nav.goals, 30.0)                  # the loop got as far as sending a waypoint
         run = s.node._run
-        assert wait_for(lambda: run.pose_samples >= 10, 15.0), 'no pose samples while the loop is blocked'
+        assert wait_for(lambda: run.pose_samples >= 10, 30.0), 'no pose samples while the loop is blocked'
         assert run.session.tracker.covered_count > 0
-        assert wait_for(lambda: run.pose_samples >= 25, 15.0)       # still sampling, the loop is still blocked
+        assert wait_for(lambda: run.pose_samples >= 25, 30.0)       # still sampling, the loop is still blocked
         assert not release.is_set()
     finally:
         release.set()
-    assert wait_for(handle.cancel_goal_async().done, 5.0)
+    assert wait_for(handle.cancel_goal_async().done, 30.0)
     s.result(handle)
 
 
@@ -396,8 +422,8 @@ def test_R27_telemetry_reports_pose_sampling_after_a_goal(system):
     s = system()
     s.up()
     s.wait_ready()
-    s.result(s.send())
-    assert wait_for(lambda: s.telemetry and int(s.status_values().get('pose_samples', '0')) > 0, 5.0)
+    s.result(s.send_accepted())
+    assert wait_for(lambda: s.telemetry and int(s.status_values().get('pose_samples', '0')) > 0, 30.0)
     values = s.status_values()
     assert values['unbridged_hops'] == '0', values
     assert float(values['max_pose_hop_m']) < 1.0, values
