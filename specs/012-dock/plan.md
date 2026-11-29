@@ -34,7 +34,8 @@ the spec; T1216 is the gate).
 
 | Package | Content | Owner |
 |---|---|---|
-| `vacuum_dock` (new, `ament_python`) | `core/beacon_pose.py` (`BeaconPoseEstimator`, pure), `core/dock_config.py` (database, staging offset and params-file generation from the profile, `sim_slowdown` scaling, `resolve_dock_strategy`; pure), `core/site_check.py`; nodes `dock_pose_estimator` (lifecycle) and `dock_stub` (a stub `DockRobot`/`UndockRobot` server); `launch/dock.launch.py`; `config/opennav_docking.yaml`, `config/strategies.yaml`; `exec_depend` `opennav_docking` | ros-dev |
+| `vacuum_dock` (new, `ament_python`) | `core/strategy.py` (manifests, discovery, hosting, 012-R70), `dock_monitor` node, `dock_strategy_check` script, built-in manifests `ia368ii` and `opennav`, `core/beacon_pose.py` (`BeaconPoseEstimator`, pure), `core/dock_config.py` (database, staging offset and params-file generation from the profile, `sim_slowdown` scaling, `resolve_dock_strategy`; pure), `core/site_check.py`; node `dock_pose_estimator` (lifecycle); `launch/dock.launch.py`; `config/opennav_docking.yaml`; `exec_depend` `opennav_docking` | ros-dev |
+| `vacuum_dock_example` (new) | the worked example and stub: one manifest, one `docking_server` node, README | ros-dev |
 | `vacuum_sim_bridge` | `my_robot_charging_base_node` and pure `beacon_core.py`; `robot_profile.py` gains `dock_block()`; `config/robots/*.yaml` gain `dock.*` | ros-dev |
 | `vacuum_supervisor` | rows of 012-R50 to R58; `DockRobot` and `UndockRobot` action clients | ros-dev |
 | `vacuum_bringup` | `skeleton.launch.py` arguments `dock_strategy`, `beacon`; the `IA368II_REMAPS` entries; `lifecycle_core.yaml`, `lifecycle_nav.yaml`, `node_classification.yaml` | ros-dev |
@@ -42,18 +43,28 @@ the spec; T1216 is the gate).
 | `tools/sim_bench/` | `dock_scene_setup.py`, `dock_beacon.lua`, live docking run | sim-operator |
 | images, CI | `opennav_docking` installed through rosdep in both images; CI time and size checked | devops |
 
-`strategies.yaml`:
+Strategies are found through their manifests (`dock_strategy.yaml`, spec "Plug and play", D-44), not through a list of ours.
+The built-in manifests (`ia368ii`, `opennav`) are in `vacuum_dock`; the worked example is the separate package
+`vacuum_dock_example`.
 
-```yaml
-stub:    {executable: vacuum_dock/dock_stub}
-opennav: {executable: opennav_docking/opennav_docking, params: vacuum_dock/config/opennav_docking.yaml, extra: [dock_pose_estimator]}
-# ia368ii: no docking_server (D-05 stays); any other name is "<package>:<executable>"
-```
+Provisioning a new strategy on the robot (owner decision c, D-44): copy `vacuum_dock_example`, rename, implement the
+`docking_server` node, write the manifest, build it in the workspace; run `ros2 run vacuum_dock dock_strategy_check <name>`;
+then `dock_strategy:=<name>`. No change to the supervisor, the mux, the manager lists or `topics.yaml` is needed (R71).
 
-Provisioning a new strategy on the robot (owner decision c): build a package with one executable that is a lifecycle node
-named `docking_server` serving `DockRobot` and `UndockRobot`; run the conformance suite with
-`DOCK_STRATEGY_UNDER_TEST=<package>:<executable>`; then `dock_strategy:=<package>:<executable>`. No change to the
-supervisor, the mux or the manager lists is needed because the node name and the actions are fixed.
+## Plug-and-play mechanics
+
+- **Pure code in `vacuum_dock/core/strategy.py`** (style of spec 011 `robot_profile.py`): `available_strategies`,
+  `resolve_strategy`, `StrategyError`, manifest validation, `manager_node_lists(strategy, base_lists)` (adds the strategy's
+  nodes to the `nav` or `core` list, or declares the `own` manager), `scaled_params(strategy, sim_slowdown)`.
+- **Launch:** `skeleton.launch.py` and `dock.launch.py` call these helpers once and build the nodes, remaps and manager
+  lists from the result. The `lifecycle_core.yaml` and `lifecycle_nav.yaml` node lists become generated at launch for the
+  dock entries only; the rest of the lists stays static. The sequencer's `managers` parameter gets the `own` manager appended
+  after `nav` (optional-class, Q-44).
+- **`dock_monitor`** (lifecycle, core): subscribes to the action status and feedback topics of `/myRobot/dock` and
+  `/myRobot/undock` and publishes the common telemetry, so a stock server or a third-party strategy needs none (R72).
+- **`dock_strategy_check`**: a console script that runs `test_dock_conformance.py` (pytest) with `DOCK_STRATEGY_UNDER_TEST`
+  set, against the fake world; one line per test and a report file.
+- **Conflicts** with Art. I (Q-45), the sequencer (Q-44), and the static manager lists are listed in the spec.
 
 ## `dock_pose_estimator`
 
@@ -115,8 +126,8 @@ The attempt counter resets when the mode leaves {AUTODOCKING, CHARGING, CHARGED}
 2. The dock model `/chargingBase` already exists (PR #84: world (4.100, 5.386, 0.050), yaw -180 deg, beam along world -y, not
    respondable). The script verifies it against the profile (a plain box only if missing), installs a child simulation
    script (`dock_beacon.lua`) that each step gets the pose of `dock.sensor_path`, computes `d` and the bearing, writes
-   `<h>StrengthSignal` and `<h>RelativeAngle` (or 0.0 outside the wedge), and applies the Q-38 choice (Kinect shapes
-   non-detectable). Script API names come from `dock_scene_inspect.py`: unverified until run.
+   `<h>StrengthSignal` and `<h>RelativeAngle` (or 0.0 outside the wedge), and answers for any object of the `/myRobot` tree (the Kinect no longer occludes the beam, 012-R35; the model is not
+   changed; strength from poses to the docking sensor front face, `1 - (d - 0.005) / 2`). Script API names come from `dock_scene_inspect.py`: unverified until run.
 3. It runs `check_dock_site` on a saved map when one is given, prints and saves the YAML block (R42), saves
    `.sim/house_dock.ttt`. `scene_house.ttt` is untouched.
 
@@ -137,7 +148,7 @@ approach with the real server are validated (T1223); a failure changes parameter
 
 ## Schedule and cut line (today 2026-11-29, deadline 2026-12-04 23:59)
 
-1. **Day 1 to 2:** contract batch, conformance suite red, `dock_stub`, supervisor rows, launch selector with `ia368ii`
+1. **Day 1 to 2:** contract batch, conformance suite red, `vacuum_dock_example`, manifests and discovery, supervisor rows, launch selector with `ia368ii`
    default, packaging of `opennav_docking` in the images (devops). Nothing changes while `dock_strategy:=ia368ii`.
 2. **Day 2 to 3 (parallel):** beacon bridge, profile, scene setup; first live check `dock_strategy:=ia368ii beacon:=sim` (the
    placeholder controller on the real beam proves the beacon and the remaps).

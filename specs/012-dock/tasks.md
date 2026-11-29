@@ -2,7 +2,7 @@
 
 `[P]` = can run in parallel with other `[P]` tasks of the same phase. Each task cites the requirements it meets (spec
 `spec.md`). A task is done only when the test that verifies the requirement passes. Task IDs T12xx belong to spec 012.
-Nothing here is started: the spec awaits the owner (D-37 to D-43, Q-27 to Q-43). Tests come before the code they test (red
+Nothing here is started: the spec awaits the owner (D-37 to D-44, Q-27 to Q-45). Tests come before the code they test (red
 first). Contract changes are serialized: T1201 starts only when no other contract change is in flight.
 
 Dropped from revision 1 because `opennav_docking` provides them: the approach controller and its toolboxes (`BeamApproach`,
@@ -10,7 +10,7 @@ Dropped from revision 1 because `opennav_docking` provides them: the approach co
 `dock_server` wrapper and the `Dock.action`. Estimate: 14 ros-dev tasks become 9; the new work is packaging, configuration
 generation, the estimator and the stock-server integration (T1216).
 
-Critical path: T1201 -> T1206 -> T1207 -> T1208 -> T1211 -> T1216 -> T1219 -> T1218 -> T1220. The undock step (T1219) is on the path because coverage cannot start from the dock (D-43). T1225 (images) and the sim-operator
+Critical path: T1201 -> T1206 -> T1226 -> T1207 -> T1208 -> T1211 -> T1216 -> T1219 -> T1218 -> T1220. The undock step (T1219) is on the path because coverage cannot start from the dock (D-43). T1225 (images) and the sim-operator
 tasks run in parallel from day 1.
 
 ## Phase 0: decisions and contract (architect)
@@ -18,7 +18,7 @@ tasks run in parallel from day 1.
 - [ ] **T1201** Contract batch for spec 012: every item of "Contract needs" into `contracts/topics.yaml` and `interfaces.md`
   (the two Nav2 actions as third-party types, `Submode` `DOCKING`, topics and sinks, owners of `mux/docking` and
   charging-base, lifecycle lists, parameter groups), with the contract-test expectations in the same change. Owner:
-  architect. Depends on: the owner approving D-37 to D-42 and Q-27, Q-40, Q-42; no other contract change in flight.
+  architect. Depends on: the owner approving D-37 to D-44 and Q-27, Q-42, Q-44, Q-45; no other contract change in flight.
   (Art. I, 012-R01 to R03, R20 to R23, R34)
 - [ ] **T1202** Follow-ups to other specs: record D-37 to D-42 in spec 000 and its map; amendment A3 to 001 and 005; amend
   011-R02 and D-36; domain-range row in spec 000 section 7; `docs/lifecycle-managers.md`; `docs/architecture.md`. Owner:
@@ -52,28 +52,37 @@ tasks run in parallel from day 1.
 
 ## Phase 2: stub, supervisor, launch
 
-- [ ] **T1207** `vacuum_dock` package: `dock_stub` (a lifecycle node named `docking_server` serving `DockRobot` and
-  `UndockRobot` without moving: succeeds when the fake beam shows contact strength, else error 904), `dock.launch.py`,
-  `strategies.yaml`; conformance C01 to C14 green for the stub on Jazzy and Lyrical in Docker. Owner: ros-dev. Depends on:
-  T1204, T1206. (012-R01 to R10, R13, R14, R26, R60)
+- [ ] **T1226** Plug-and-play core, tests first: `core/strategy.py` (manifest schema and validation, `available_strategies`,
+  `resolve_strategy`, `StrategyError`, `manager_node_lists`, `scaled_params`), the built-in manifests `ia368ii` and `opennav`,
+  the ament index registration; tests in the style of spec 011 `test_robot_profile.py` (unknown name lists the available
+  ones, invalid manifest names the field, hosting `nav`, `core`, `own`, `requires.nav`). Owner: ros-dev. Depends on: T1204,
+  spec 011 code for the style (PR #81). (012-R20, R23, R24, R70, R71, R75)
+- [ ] **T1227** `dock_monitor` node (lifecycle, core) and the `dock_strategy_check` console script (pytest runner with
+  `DOCK_STRATEGY_UNDER_TEST`, one line per test, report file, exit code); tests first for the telemetry keys. Owner:
+  ros-dev. Depends on: T1206, T1226. (012-R72, R73)
+- [ ] **T1207** `vacuum_dock_example` package (the worked example and stub): one manifest, one lifecycle node
+  `docking_server` serving `DockRobot` and `UndockRobot` without moving (succeeds when the fake beam shows contact
+  strength, else error 904), README with the minimum a third party must implement, `dock.launch.py` in `vacuum_dock` that
+  starts any strategy with the fake world; `dock_strategy_check example` green on Jazzy and Lyrical in Docker. Owner:
+  ros-dev. Depends on: T1226, T1227, T1206. (012-R01 to R10, R13, R14, R26, R60, R74)
 - [ ] **T1208** Supervisor rows, tests first (`SubmodeMachine` tables with a fake dock client: every row of the plan, attempt
   counter, stale feedback, regression with `dock_goal_enabled` false), then the action clients and parameters. Owner:
   ros-dev. Depends on: T1201. (012-R50 to R58)
 - [ ] **T1211** Launch wiring: first read how `skeleton.launch.py` builds `IA368II_REMAPS` and report whether the `myrobot`
-  outputs can be remapped per node (if not, escalate, Art. II item 3). Then `dock_strategy` and `beacon` arguments, the
+  outputs can be remapped per node (if not, escalate, Art. II item 3). Then, using the T1226 helpers, the `dock_strategy` and `beacon` arguments, the
   remaps, `dock_goal_enabled`, `lifecycle_core.yaml`, `lifecycle_nav.yaml`, `node_classification.yaml`, `sim_slowdown`
-  scaling; tests C15 to C17. Owner: ros-dev. Depends on: T1207, T1208, T1210, T1204. (012-R20 to R25)
+  scaling; tests C15 to C17, C19 and C22 (a clean copy of the launch configuration, hosting by manifest, the `own` manager in the sequencer). Owner: ros-dev. Depends on: T1226, T1207, T1208, T1210, T1204. (012-R20 to R25, R71, R75)
 
 ## Phase 3: simulator (sim-operator; local only, marked, Art. V.3)
 
 - [x] **T1213** [P] Scene inspection (`chore/dock-scene-inspection`, PR #84, `tools/sim_bench/DOCK_SCENE_FACTS.md`): dock
-  placement, beacon facts, sensor offset, battery decay, Kinect occlusion; the owner confirmed the placement 2026-11-29. Still
-  to read there: exact signal names. Owner: sim-operator. (Q-30, Q-31, Q-38)
+  placement, beacon facts, sensor offset, battery decay, Kinect occlusion (resolved by 012-R35, Q-38); the owner confirmed the placement 2026-11-29. Still
+  to read there: exact signal names. Owner: sim-operator. (Q-30, Q-31)
 - [x] **T1215** [P] Wheel gain of `vacuum_sim_bridge`: 0.94 linear, 0.92 angular. Owner: sim-operator. (Q-28)
 - [ ] **T1214** `tools/sim_bench/dock_scene_setup.py` and `dock_beacon.lua` (012-R40 to R42): verify the existing dock, install
-  the beacon script, apply the Q-38 choice, save `.sim/house_dock.ttt`; record the strength-versus-distance table (0.2, 0.5,
+  the beacon script, apply the beacon rule of 012-R35 (the beam answers for any object of the `/myRobot` tree, strength from poses to the docking sensor front face, Charging flag), save `.sim/house_dock.ttt`; record the strength-versus-distance table (0.2, 0.5,
   1.0, 1.5, 2.0 m on the axis; 0, 5, 10 degrees off axis; outside the wedge). Owner: sim-operator. Depends on: T1209, T1204
-  (`check_dock_site`), T1224. (012-R35, R40 to R42, R61)
+  (`check_dock_site`). (012-R35, R40 to R42, R61)
 
 ## Phase 4: the stock server
 
@@ -106,7 +115,6 @@ tasks run in parallel from day 1.
 
 ## Phase 5: closing
 
-- [ ] **T1224** Q-38: the owner decides the Kinect occlusion fix. Owner: the owner (input to T1214). (Q-38)
 - [ ] **T1221** [P] CI: confirm `scripts/test-docker.sh` runs `vacuum_dock` and the conformance suite on both distros without a
   simulator and respects the ROS domain range. Owner: devops. Depends on: T1207, T1225. (012-R60; Art. V, X)
 - [ ] **T1222** Update `docs/STATUS.md`, `docs/architecture.md`, `docs/lifecycle-managers.md`, `docs/diagrams/f6-dock-flow.mmd`
