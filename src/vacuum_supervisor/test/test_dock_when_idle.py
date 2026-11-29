@@ -131,12 +131,75 @@ def test_005_R30_dock_when_idle_new_episode_after_leaving_cleaning():
     assert m.snapshot()['dock_requests'] == 2
 
 
-def test_005_R30_dock_when_idle_timeout_does_not_resend():
+def episode():
     m = covering()
     m.on_cover_result(True)
-    assert kinds(m.on_dock_timeout()) == ['notify']
-    assert m.on_mode('CLEANING') == []
-    assert m.snapshot()['dock_requests'] == 1
+    return m
+
+
+def test_005_R30_dock_resend_lost_request_is_recovered_on_the_resend():
+    m = episode()
+    assert kinds(m.on_dock_timeout()) == DOCK              # attempt 2
+    fx = m.on_mode('AUTODOCKING')                          # the resend worked
+    assert kinds(fx) == ['cancel_dock_timer']
+    assert m.on_dock_timeout() == []                       # late timer: nothing more
+    assert m.snapshot()['dock_requests'] == 2
+    assert m.snapshot()['dock_resends'] == 1
+
+
+def test_005_R30_dock_resend_gives_up_after_three_attempts_with_error():
+    log = Log()
+    m = covering(logger=log)
+    m.on_cover_result(True)
+    assert kinds(m.on_dock_timeout()) == DOCK              # attempt 2
+    assert kinds(m.on_dock_timeout()) == DOCK              # attempt 3
+    assert m.on_dock_timeout() == [Effect('notify', ('ERROR', 'DOCK_REQUEST_FAILED'))]
+    assert m.on_dock_timeout() == []                       # given up: no more
+    assert m.on_mode('CLEANING') == []                     # and no new cover_room in this episode
+    snap = m.snapshot()
+    assert snap['dock_requests'] == 3 and snap['dock_resends'] == 2 and snap['dock_request_failures'] == 1
+    assert any(lv == 'error' and 'giving up' in msg for lv, msg in log.lines)
+
+
+def test_005_R30_dock_resend_new_episode_after_leaving_cleaning_gets_three_attempts():
+    m = episode()
+    m.on_dock_timeout()
+    m.on_dock_timeout()
+    m.on_mode('CHARGED')
+    m.on_mode('CLEANING')
+    m.on_cover_result(True)
+    assert kinds(m.on_dock_timeout()) == DOCK
+
+
+def test_005_R30_dock_resend_not_when_the_stop_lock_came_on():
+    m = episode()
+    m.locked = True                                        # e.g. a lock raised in between
+    log = Log()
+    m._log = log
+    assert m.on_dock_timeout() == []
+    assert 'stop lock is on' in log.text()
+    assert m.on_dock_timeout() == []
+
+
+def test_005_R30_dock_resend_not_when_the_mode_changed():
+    m = episode()
+    assert kinds(m.on_mode('IDLE')) == ['cancel_dock_timer']
+    assert m.on_dock_timeout() == []
+
+
+def test_005_R30_dock_resend_not_when_a_goal_started_in_between():
+    m = episode()
+    m.submode = COVERING                                   # a goal started in between
+    log = Log()
+    m._log = log
+    assert m.on_dock_timeout() == []
+    assert 'a goal is running' in log.text()
+
+
+def test_005_R30_dock_resend_not_when_the_flag_is_off():
+    m = episode()
+    m.dock_after_coverage = False
+    assert m.on_dock_timeout() == []
 
 
 def test_005_R30_dock_when_idle_flag_off_keeps_the_001_behaviour():

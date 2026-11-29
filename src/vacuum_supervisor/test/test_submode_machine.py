@@ -373,6 +373,8 @@ def test_005_R30_cleaning_covers_again_after_the_flag_was_cleared():
 def test_005_R30_dock_timer_expiry_in_cleaning_notifies_error_and_sends_no_goal():
     m = machine_dock()
     m.on_cover_result(success=True)
+    m.on_dock_timeout()
+    m.on_dock_timeout()                                 # two resends, then the third timeout gives up
     effects = m.on_dock_timeout()
     assert effects == [Effect('notify', ('ERROR', 'DOCK_REQUEST_FAILED'))]
     assert m.submode == NONE
@@ -390,6 +392,8 @@ def test_005_R30_dock_timer_expiry_after_the_mode_changed_is_ignored():
 def test_005_R30_dock_timeout_is_reported_once():
     m = machine_dock()
     m.on_cover_result(success=True)
+    m.on_dock_timeout()
+    m.on_dock_timeout()
     assert len(m.on_dock_timeout()) == 1
     assert m.on_dock_timeout() == []
 
@@ -437,10 +441,13 @@ def test_D20_005_R30_metrics_and_logs_of_the_new_rows():
     m.on_mode('CLEANING')
     m.on_cover_result(success=True)
     m.on_dock_timeout()
+    m.on_dock_timeout()
+    m.on_dock_timeout()
     snap = m.snapshot()
     assert snap['coverage_blocked'] is True
     assert snap['coverage_results'] == 1
-    assert snap['dock_requests'] == 1
+    assert snap['dock_requests'] == 3
+    assert snap['dock_resends'] == 2
     assert snap['dock_request_failures'] == 1
     assert any('COVERING -> NONE' in msg for msg in log.messages('info'))
     assert log.messages('error')                        # the dock request failure

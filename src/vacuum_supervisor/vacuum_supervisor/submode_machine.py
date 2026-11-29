@@ -17,6 +17,7 @@ COVERING = 'COVERING'
 ESCAPING = 'ESCAPING'
 ESCAPE_FAILED = 'ESCAPE_FAILED'
 
+MAX_DOCK_ATTEMPTS = 3          # first request plus two resends, per idle episode (T520)
 ACTIVE_MODES = ('CLEANING', 'AUTODOCKING')
 
 
@@ -42,6 +43,7 @@ class SubmodeMachine:
         self.dock_after_coverage = dock_after_coverage
         self.coverage_blocked = False   # true after the cover_room result until the mode leaves CLEANING
         self._dock_timer_active = False
+        self._dock_attempts = 0
         self._log = logger if logger is not None else logging.getLogger(__name__)
         self.submode = NONE
         self.mode = ''
@@ -51,7 +53,7 @@ class SubmodeMachine:
         self._metrics = {
             'transitions': 0, 'stuck_events': 0, 'escapes_succeeded': 0,
             'escapes_failed': 0, 'escape_timeouts': 0, 'resets': 0,
-            'coverage_results': 0, 'explore_results': 0, 'dock_requests': 0, 'dock_request_failures': 0,
+            'coverage_results': 0, 'explore_results': 0, 'dock_requests': 0, 'dock_request_failures': 0, 'dock_resends': 0,
         }
 
     def snapshot(self) -> Dict[str, Any]:
@@ -150,23 +152,44 @@ class SubmodeMachine:
         self._metrics['dock_requests'] += 1
         self.coverage_blocked = True
         self._dock_timer_active = True
+        self._dock_attempts = 1
         self._log.info(f'docking after {why}: robot idle in CLEANING, requesting AUTODOCKING')
         return [Effect('request_dock'), Effect('start_dock_timer')]
 
     def on_dock_timeout(self) -> List[Effect]:
-        """`dock_request_timeout_s` elapsed and the mode is still CLEANING (005-R30, Art. VI.3)."""
+        """`dock_request_timeout_s` elapsed and the mode is still CLEANING (005-R30, Art. VI.3).
+
+        Bounded resend (owner, T520): up to MAX_DOCK_ATTEMPTS requests per idle episode, one per timeout, only
+        while the conditions of the first request still hold. After the last attempt: ERROR and give up.
+        """
         if not self._dock_timer_active or self.mode != 'CLEANING' or not self.coverage_blocked:
             self._log.debug('dock timeout ignored')
             return []
         self._dock_timer_active = False
+        if self.locked or self.submode != NONE or not self.dock_after_coverage:
+            why = ('stop lock is on' if self.locked else
+                   f'a goal is running (submode {self.submode})' if self.submode != NONE else
+                   'dock_after_coverage is off')
+            self._log.info(f'dock request not resent: {why}')
+            return []
+        if self._dock_attempts < MAX_DOCK_ATTEMPTS:
+            self._dock_attempts += 1
+            self._metrics['dock_requests'] += 1
+            self._metrics['dock_resends'] += 1
+            self._dock_timer_active = True
+            self._log.warning(f'docking not reached after the timeout: resending the request '
+                              f'(attempt {self._dock_attempts}/{MAX_DOCK_ATTEMPTS})')
+            return [Effect('request_dock'), Effect('start_dock_timer')]
         self._metrics['dock_request_failures'] += 1
-        self._log.error('docking was not reached within dock_request_timeout_s: no new cover_room goal')
+        self._log.error(f'docking was not reached after {MAX_DOCK_ATTEMPTS} requests (dock_request_timeout_s '
+                        f'each): giving up for this idle episode, no new cover_room goal')
         return [Effect('notify', ('ERROR', 'DOCK_REQUEST_FAILED'))]
 
     def _leave_cleaning(self) -> List[Effect]:
         if not self.coverage_blocked and not self._dock_timer_active:
             return []
         self.coverage_blocked = False
+        self._dock_attempts = 0
         self._log.info(f'coverage_blocked cleared (mode {self.mode or "<empty>"})')
         if self._dock_timer_active:
             self._dock_timer_active = False
