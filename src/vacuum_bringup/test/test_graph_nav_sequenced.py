@@ -75,31 +75,42 @@ class TestNavSequenced(unittest.TestCase):
 
     def test_01_005_R35_sequencer_reaches_all_active_with_nav_inside(self):
         # only managers with nodes are launched and listed: no 5 s startup timeout of an empty manager
-        self.assertTrue(ns.wait_for(lambda: self.states[-1:] == ['ALL_ACTIVE'], 150.0),
-                        f'sequencer states seen: {self.states[-5:]}')
+        # 300 s: three Nav2 nodes configure and activate, and on a starved runner (many containers, --cpus=4) the
+        # bring-up has taken several times its idle 25 s. The states and per-manager outcomes go into the message.
+        self.assertTrue(ns.wait_for(lambda: self.states[-1:] == ['ALL_ACTIVE'], 300.0),
+                        f'sequencer states seen: {self.states[-5:]}; telemetry: {self.values}')
 
     def test_02_005_R35_nav_manager_manages_the_three_nodes_and_is_active(self):
-        self.assertTrue(self.is_active.wait_for_service(timeout_sec=30.0))
+        self.assertTrue(ns.wait_for(lambda: self.states[-1:] == ['ALL_ACTIVE'], 300.0), f'states: {self.states[-5:]}')
+        self.assertTrue(self.is_active.wait_for_service(timeout_sec=60.0))
         future = self.is_active.call_async(Trigger.Request())
-        self.assertTrue(ns.wait_for(future.done, 10.0))
+        self.assertTrue(ns.wait_for(future.done, 60.0))
         self.assertTrue(future.result().success)
         for name in ('controller_server', 'planner_server', 'bt_navigator'):
-            self.assertEqual(self.probe.lifecycle_label(name), 'active', name)
+            self.assertEqual(self.probe.lifecycle_label(name, discovery_timeout_s=60.0), 'active', name)
 
     def test_03_005_R34_sim_slowdown_reached_the_running_controller(self):
-        self.assertTrue(self.params.wait_for_service(timeout_sec=30.0))
+        self.assertTrue(ns.wait_for(lambda: self.states[-1:] == ['ALL_ACTIVE'], 300.0), f'states: {self.states[-5:]}')
+        self.assertTrue(self.params.wait_for_service(timeout_sec=60.0))
         request = GetParameters.Request()
         request.names = ['progress_checker.movement_time_allowance']
-        future = self.params.call_async(request)
-        self.assertTrue(ns.wait_for(future.done, 10.0))
-        value = future.result().values[0]
+        # the controller declares the parameter when it is configured: an empty answer means "not yet", asked again
+        answers = []
+
+        def declared():
+            future = self.params.call_async(request)
+            if ns.wait_for(future.done, 10.0) and future.result().values:
+                answers.append(future.result().values[0])
+            return bool(answers)
+        self.assertTrue(ns.wait_for(declared, 120.0), 'controller_server never answered with the parameter')
+        value = answers[0]
         self.assertEqual(value.type, ParameterType.PARAMETER_DOUBLE)
         self.assertEqual(value.double_value, 15.0 * FACTOR)
 
     def test_04_005_R35_telemetry_lists_only_the_managers_that_have_nodes(self):
         # a manager without nodes cannot be launched (the Nav2 manager aborts on node_names: []), so it is absent
         # from the sequencer's managers and from its per-manager telemetry; the ones listed are active, none failed
-        self.assertTrue(ns.wait_for(lambda: 'startup_lifecycle_manager_core_outcome' in self.values, 30.0))
+        self.assertTrue(ns.wait_for(lambda: 'startup_lifecycle_manager_core_outcome' in self.values, 120.0))
         self.assertEqual(self.values['startup_lifecycle_manager_core_outcome'], 'OK')
         self.assertEqual(self.values.get('startup_lifecycle_manager_nav_outcome'), 'OK')
         self.assertNotIn('startup_lifecycle_manager_optional_outcome', self.values)
