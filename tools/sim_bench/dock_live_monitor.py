@@ -76,3 +76,8 @@ while rclpy.ok() and time.time() - t0 < dur:
         o = last.get('out'); b = bat.get('p', (float('nan'), -1))
         log(f'POSE {x:.3f} {y:.3f} dist_to_dock={math.hypot(x - dx, y - dy):.2f} batt={b[0] * 100:.0f}% status={b[1]} active={sorted(k for k in was_active)} '
             f'cmd_vel_out={"none" if o is None or now - o[0] > 1 else "(%.2f,%.2f)" % (o[1], o[2])}')
+
+try:
+    sim.setBoolParam(sim.boolparam_display_enabled, True)   # never leave the GUI viewport black at the end of a run
+except Exception:
+    pass
