@@ -119,3 +119,54 @@ scripts/                                                      train, evaluate, e
 tests/                                                        pytest, run with rl/run.sh python -m pytest
 runs/                                                         gitignored: every training run and the registry
 ```
+
+## Results so far (2026-11-29, preliminary)
+
+Two short runs (150 k steps, one seed each, about 4.5 min on 4 CPUs, 550 env steps/s with 4 workers) plus a 20 k step pipeline
+smoke test (`smoke`, in the registry). Test seeds 20000 to 20999, 250 episodes per class, identical episodes for every row.
+Raw CSVs and reports stay in `rl/runs/` (local). Success = front clearance at least 0.40 m within 5 s (policy, script primary) or 16.5 s (full).
+
+**A. Footprint disc on the axle centre (the Q-18 default), run `ppo_short_s1_465f3a`**
+
+| config | corner | leg | gap | wall | all (95% CI) | median s | p90 s |
+|---|---|---|---|---|---|---|---|
+| script_primary | 97.6% | 87.6% | 0.0% | 98.8% | 71.0% (68.1 to 73.7) | 1.6 | 1.8 |
+| script_full | 100% | 99.6% | 100% | 100% | 99.9% | 1.7 | 11.8 |
+| spin only (always turn left) | 96.8% | 100% | 100% | 100% | 99.2% | 1.9 | 3.9 |
+| policy | 97.6% | 100% | 100% | 100% | 99.4% (98.7 to 99.7) | 1.8 | 3.6 |
+| policy + fallback | 100% | 100% | 100% | 100% | 100% | 1.8 | 3.7 |
+
+The policy beats the script's primary phase here, but a plain spin does as well: it learned to turn in place, which in this
+model never touches anything. The R23 rule prints PASS, and that PASS is not evidence. The policy was already at 100 % validation at 30 k steps.
+
+**B. Same policy A evaluated with the disc centred on `base_link` (cross-check, not trained for it)**: policy 14.1 %, spin 15.4 %,
+`script_primary` 64.2 %, `script_full` 87.1 %. A spinning policy breaks as soon as turning can scrape.
+
+**C. Trained and evaluated with the disc on `base_link` (Q-18 pessimistic), run `ppo_short_fp_base_link_s1_1a0439`**
+
+| config | corner | leg | gap | wall | all (95% CI) | median s | p90 s | free_after |
+|---|---|---|---|---|---|---|---|---|
+| script_primary | 74.4% | 84.8% | 0.0% | 97.6% | 64.2% (61.2 to 67.1) | 2.4 | 3.7 | 11.7% |
+| script_full | 82.8% | 90.0% | 76.4% | 99.2% | 87.1% (84.9 to 89.0) | 2.5 | 6.0 | 12.1% |
+| spin only | 3.2% | 23.2% | 35.2% | 0.0% | 15.4% | 0.9 | 2.4 | 0.2% |
+| policy | 96.4% | 29.6% | 47.6% | 98.4% | 68.0% (65.0 to 70.8) | 1.8 | 2.5 | 2.4% |
+| policy + fallback | 97.2% | 29.6% | 48.8% | 99.2% | 68.7% | 1.8 | 2.6 | 2.4% |
+
+Paired against `script_primary`: both succeed 492, only policy 188, only script 150, neither 170. The policy is slightly ahead
+of the primary phase on success (the intervals touch), better on corners and gaps, much worse on legs, and its `free_after`
+(2.4 %) is below the script's (11.7 %), so the **R23 rule fails** here. It is far below `script_full` (87 %), and the
+"policy + fallback" row is almost the same as the policy alone, so the node's fallback adds almost nothing (its sweep needs
+a turn that scrapes). The run was still improving on corners at 150 k steps; legs were stuck near 34 % on validation.
+
+**Plain reading for the go/no-go (2026-12-01).** Nothing here shows the learned policy is better than the scripted escape. With
+the optimistic footprint it ties a no-learning spin. With the pessimistic footprint it ties the script's primary phase after
+150 k steps, is worse on `free_after`, and is far below the full scripted escape. One seed and 150 k steps are not the plan's
+3 seeds x 1 M steps, so this is preliminary, and the answer depends on Q-18, which only the simulator can settle (T807).
+The scripted escape stays the fallback.
+
+**Open points.**
+- `free_after` is about 0 for every agent on the axle footprint and low on the other (see above), so the R23 guard cannot
+  separate good from bad escapes as written. The architect should decide whether the threshold (0.40 m at the laser) or the
+  advance (0.30 m) should change; this README does not substitute another criterion.
+- `EscapeScript` has no public `start_fallback`; `escape_rl/agents.py` calls the private `_start_fallback` (marked TODO for ros-dev).
+- The `free_after` and success numbers use the 2D contact rule "refuse the move" with no sliding; 008-R19 c may change it.
