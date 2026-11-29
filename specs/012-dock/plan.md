@@ -96,8 +96,8 @@ meaning of the dock yaw) are checked once in T1216 by a fake-world run and then 
 | DOCKING | no feedback or status for `dock_feedback_stale_s` | cancels the goal, one failed attempt | DOCKING or NONE |
 | any | `dock_goal_enabled` false | rows as before this spec (012-R57) | - |
 
-The attempt counter resets when the mode leaves {AUTODOCKING, CHARGING, CHARGED}. The `stop` request of 005-R30 is unchanged
-(012-R64: retried indefinitely, Q-27 resolved).
+The attempt counter resets when the mode leaves {AUTODOCKING, CHARGING, CHARGED}. The `stop` request of 005-R30 is retried indefinitely
+(012-R64, Q-27 resolved), separate from the bounded `DockRobot` retries.
 
 ## Wiring in `skeleton.launch.py` (012-R20 to R25)
 
