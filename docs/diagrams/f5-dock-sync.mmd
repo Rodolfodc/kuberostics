@@ -21,9 +21,9 @@ sequenceDiagram
     W-->>SYNC: 200 + weights + new ETag
     SYNC->>W: GET escape_policy.json.sha256
     Note over SYNC: sha256 and format checked
-    SYNC->>FS: atomic rename: weights, then sidecar; store ETag
+    SYNC->>FS: atomic rename: weights, then sidecar, store ETag
   end
   Note over ESC: load gate (008-R16): in CHARGED, no goal running,<br/>every policy_check_period_s
   ESC->>FS: read file + sidecar, reload only on a new sha256
   Note over ESC: a rejected file keeps the loaded weights (D-32: no reload service)
-  Note over BEH,ESC: if the network fails: spool kept, one WARN CLOUD_SYNC_FAILED per CHARGED episode,<br/>next period or next docking tries again; the robot never waits for the cloud to clean
+  Note over BEH,ESC: if the network fails: spool kept, one WARN CLOUD_SYNC_FAILED per CHARGED episode,<br/>next period or next docking tries again, the robot never waits for the cloud to clean
