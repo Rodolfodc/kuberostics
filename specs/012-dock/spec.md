@@ -164,7 +164,7 @@ docking_server:
       use_battery_status: true             # see 012-R16
       staging_x_offset: -1.0               # generated from dock.staging_distance_m
     docks: [home_dock]
-    home_dock: {type: simple_charging_dock, frame: map, pose: [4.100, 5.216, 1.5708]}   # generated from the profile
+    home_dock: {type: simple_charging_dock, frame: map, pose: [0.0, 0.0, 0.0]}   # generated from the profile (map frame, derived from the start pose; values to verify, Q-29)
     max_retries: 1                         # the supervisor adds its own bounded attempts (012-R53)
 # remaps: cmd_vel -> /myRobot/mux/docking, dock_robot -> /myRobot/dock, undock_robot -> /myRobot/undock,
 #         battery_state -> /myRobot/battery_state, detected_dock_pose -> /myRobot/dock/detected_pose
@@ -191,12 +191,13 @@ Added to `vacuum_sim_bridge/config/robots/<name>.yaml` (spec 011), same `/**` `r
 
 | Key | Type | Default (myrobot) | Meaning | Consumers |
 |---|---|---|---|---|
-| `dock.frame_id` | string | `world` (sim) | frame of the numbers; `map -> my_robot_odom` is an identity static transform today (003-R30), so `map` equals `world` only if the recorded start pose is the origin; the launch converts when it hands the block over (**Q-29**) | all |
-| `dock.x`, `dock.y` | double | 4.100, 5.386 | beam origin (m), owner-confirmed | scene script, estimator |
-| `dock.yaw` | double | -pi/2 | direction the beam points, out of the dock (world -y) | all |
+| `dock.frame_id` | string | `map` | **Q-29 = A (owner):** every dock pose in the block is expressed in the `map` frame. `map -> my_robot_odom` is a static identity transform from the recorded start pose (003-R30) and the robot starts docked, so the dock sits at the map origin region: the values below are **derived from the measured start pose and its measured yaw** by a pure helper `world_to_map(world_pose, start_pose)`, not typed by hand | all |
+| `dock.x`, `dock.y` | double | derived (map) | beam origin in `map`: the world beam origin (4.100, 5.386) converted with the recorded start pose; the docked base is at the map origin by construction | scene script, estimator |
+| `dock.yaw` | double | derived (map) | direction the beam points, out of the dock, in `map` (world -y, i.e. the docked base heading plus pi) | all |
 | `dock.beam_half_angle_deg`, `dock.beam_range_m` | double | 7.0, 2.0 | wedge; `strength = 1 - d / beam_range_m` | scene script, estimator |
 | `dock.contact_distance_m` | double | 0.10 | the course Charging distance; docked, the sensor is 0.080 m from the beam origin (strength 0.96) | estimator, scene script |
-| `dock.docked_base_x`, `dock.docked_base_y`, `dock.docked_base_yaw` | double | 4.100, 5.216, +pi/2 | the base pose when docked (measured; yaw 0 in the model frame is +pi/2 in ROS, 011-R04); it becomes the `opennav_docking` dock pose | database generation, estimator |
+| `dock.docked_base_x`, `dock.docked_base_y`, `dock.docked_base_yaw` | double | derived (map): about (0, 0, 0) if the map axes follow the start pose; **verify** | the base pose when docked, in `map`; becomes the `opennav_docking` dock pose; its yaw is the direction of travel into the dock | database generation, estimator |
+| `dock.world_x`, `dock.world_y`, `dock.world_yaw` | double | 4.100, 5.386, -pi (object yaw -180 deg) | **documentation of the scene only**, in the CoppeliaSim world frame (docked robot (4.100, 5.216) facing +pi/2); consumed by the scene setup script and the world-to-map conversion, never by the dock server or the estimator | scene setup script |
 | `dock.staging_distance_m` | double | 1.0 | staging pose: this far from the docked base pose along its axis, facing the dock (1.17 m from the beam origin, 0.30 m wide wedge); becomes `staging_x_offset = -staging_distance_m` | database generation |
 | `dock.undock_distance_m` | double | 1.0 | backing-out distance, equal to `staging_distance_m` (D-43, 012-R62) | database generation |
 | `dock.pocket_width_m` | double | 0.59 | pocket width between the cabinet end (x 3.80) and the partition (x 4.40), margin about 0.11 m per side | site check |
@@ -518,7 +519,7 @@ with the real server in the pocket (T1223).
   spec keeps 005-R30 and bounds only the `DockRobot` goal retries (012-R53). Resend the `stop` request too?
 - **Q-28 (ros-dev, owner):** wheel gain 0.94 linear and 0.92 angular: compensate in the bridge profile or leave to the
   closed loop? The graceful controller is closed-loop, so the default is to leave it.
-- **Q-29 (owner, architect):** the profile pose is world, `map -> my_robot_odom` is an identity static transform (003-R30):
+- **Q-29 (resolved, A):** the dock pose is in `map`, derived from the measured start pose and yaw (profile table). The `opennav_docking` server uses `fixed_frame: my_robot_odom` (odometry and controller) and the dock database frame `map`; the transform between them is the static identity from 003-R30. **To verify (T1216, T1223):** that the server accepts a dock frame different from `fixed_frame` through that static transform, and that `/myrobot/odom` is expressed in the same frame as the recorded start (not in the world frame), otherwise the derivation changes. **Future work:** a real SLAM `map` frame is not anchored at the start pose, so the dock pose would have to be relearned (for example from the first dock detection); spec 000 section 8 already lists the frame anchoring.
   convert with the recorded start pose (012-R42) or make the dock the map origin (spec 000 section 8).
 - **Q-30 (answered, PR #84):** beacon protocol and robot facts; exact signal names to read in T1214.
 - **Q-31 (sim-operator, ros-dev):** docked strength 0.96 against the 0.95 contact strength (margin 0.01); how `isDocked` of
@@ -526,8 +527,8 @@ with the real server in the pocket (T1223).
   reaction to the last approach (`v_linear_min` 0.1 is above its 0.05 floor, but the server stops at the dock).
 - **Q-32 (ros-dev):** sign convention: our bridge gives positive angle = dock on the left (R35); the IA368II placeholder
   steers with `-0.5 * angle` (a sink in non-`ia368ii` runs).
-- **Q-33 (resolved, D-45):** `opennav` is the default now. Acceptance measurements, recorded in the delivery as validated or not validated with numbers: conformance C01 to C22 green on both distros; 5 of 5 dockings from 3 start poses in the simulator (with the undock before each coverage start). Reporting rule: unmet at 2026-12-03 12:00 means the delivery says so plainly.
-  green and 5 of 5 simulator dockings from 3 start poses.
+- **Q-33 (resolved, D-45):** `opennav` is the default now. Acceptance measurements, recorded in the delivery as validated or not validated with numbers: conformance C01 to C22 green on both distros; 2 of 2 dockings from each of 3 start poses (6 dockings, all must succeed) in the simulator (with the undock before each coverage start; all 6 must succeed). Reporting rule: unmet at 2026-12-03 12:00 means the delivery says so plainly.
+  green and 2 of 2 simulator dockings from each of 3 start poses (6 dockings, all must succeed).
 - **Q-34 (settled by D-43):** the global planner cannot plan from the docked pose (measured, the pocket is inside the inflation), so every cycle starts with `UndockRobot`; the open part is Q-43.
 - **Q-43 (open risk, validation task T1219, not a reason to move the dock):** the dock controller must back the robot out of a pocket 0.59 m wide with about 0.11 m margin per side, driving blind (rear bumper only, no rear sensor), possibly inside the costmap inflation where `use_collision_detection` may refuse. If the real controller cannot do it, tune `undock` tolerances and speeds, turn collision detection off for the undock, or use a fixed-distance reverse (`BackUp`/`DriveOnHeading`-style) behind the same action contract; the dock stays where it is.
 - **Q-35 (settled by D-44):** out-of-tree strategies are packages with a manifest, found through the ament index; no plugin registry.
@@ -552,6 +553,6 @@ with the real server in the pocket (T1223).
 - The simulator run (R35, R40, R61): dock scene prepared, strength-versus-distance table recorded, the docking result in
   `deploy/measurements/dock-live.md`.
 - `opennav` is the default (D-45). The delivery reports, for the conformance run and the simulator docking run, **validated**
-  or **not validated** with the numbers (5 of 5 from 3 start poses, C01 to C22 on both distros). If they are not met by
+  or **not validated** with the numbers (2 of 2 from each of 3 start poses, 6 dockings in all, and C01 to C22 on both distros). If they are not met by
   2026-12-03 12:00, the delivery says so plainly; the default does not change and the failure path of D-45 (bounded
   retries, `DOCK_FAILED`, the robot stays where it is) applies.

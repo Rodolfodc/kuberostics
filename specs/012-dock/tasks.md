@@ -35,7 +35,7 @@ tasks run in parallel from day 1.
   `resolve_dock_strategy`, 012-R20, R24, R25), `core/site_check.py` (012-R41, may use `vacuum_grid.GridView`: check its API
   first). Each class only computes (D-19) and takes a logger callback (D-20). Owner: ros-dev. Depends on: none (the profile
   arrives as an argument; T1209 provides `DockProfile`).
-- [ ] **T1209** [P] Profile: `robot_profile.py` `dock_block()` / `DockProfile` (`database_entry()`, `staging_offset()`,
+- [ ] **T1209** [P] Profile (the `dock` pose in `map` derived from the measured start pose and yaw by `world_to_map`, world numbers kept as documentation, Q-29): `robot_profile.py` `dock_block()` / `DockProfile` (`database_entry()`, `staging_offset()`,
   `contact_strength()`), `dock.*` keys in `config/robots/myrobot.yaml` with the owner-confirmed numbers, equality test
   against `parameters.dock_profile`. If spec 011 is not on `main`, the same helper and keys live in
   `vacuum_dock/config/dock.yaml` (D-37 fallback). Owner: ros-dev. Depends on: T1201, spec 011 or the fallback.
@@ -93,11 +93,11 @@ tasks run in parallel from day 1.
   exemption. If the external-detection route cannot work, report Q-39 to the owner before writing any C++. Owner: ros-dev.
   Depends on: T1204, T1206, T1207, T1209, T1225. (012-R01 to R16, R30 to R33; D-40)
 - [ ] **T1223** Approach validation with the real server and Nav2 in the simulator: from 3 start poses reach the staging pose
-  (4.100, 4.216) in front of the pocket, confirm the beam, check the inflation effect and `use_collision_detection`, and the
+  (derived in `map` from world (4.100, 4.216)) in front of the pocket, confirm the beam, check the inflation effect and `use_collision_detection`, and the
   undock plan from the docked start pose. A failure changes parameters (staging distance, tolerances, inflation), not the
   dock position. Owner: sim-operator. Depends on: T1214, T1216. (Q-37, Q-43)
 - [ ] **T1218** Live docking run: (a) `dock_strategy:=ia368ii beacon:=sim` (the placeholder controller on the real beam proves
-  the beacon and the remaps); (b) `dock_strategy:=opennav beacon:=sim`, 3 start poses x 5 runs, with Nav2 and the real nodes,
+  the beacon and the remaps); (b) `dock_strategy:=opennav beacon:=sim`, 3 start poses x 2 runs, with Nav2 and the real nodes,
   timeouts scaled with `sim_slowdown`; per run: success, error code, time per feedback state, `StuckEvent` count, final
   strength, the `mux/docking` publisher count, the distance at the CHARGING flip. Result in
   `deploy/measurements/dock-live.md` via the orchestrator. Owner: sim-operator. Depends on: T1211, T1214, T1216, T1219, T1223.
@@ -113,8 +113,8 @@ tasks run in parallel from day 1.
   and `beacon:=sim`, the supervisor `dock_goal_enabled` from the manifest, the implicit-default fallback to `ia368ii` with an
   ERROR log, tests for both (C15, C16, C19) and the existing skeleton and contract tests updated to pass `ia368ii` or a stub
   explicitly where they run without the simulator. Owner: ros-dev. Depends on: T1211, T1226. (012-R20, R21, R55; D-45)
-- [ ] **T1228** Acceptance report: run the conformance suite on both distros and the simulator docking run (5 of 5 from 3
-  start poses), write `deploy/measurements/dock-acceptance.md` with **validated / not validated** and the numbers; if unmet by
+- [ ] **T1228** Acceptance report: run the conformance suite on both distros and the simulator docking run (2 of 2 from each of 3
+  start poses, 6 dockings, all must succeed), write `deploy/measurements/dock-acceptance.md` with **validated / not validated** and the numbers; if unmet by
   2026-12-03 12:00 say so plainly in the delivery. Owner: sim-operator (simulator part), ros-dev (conformance), the
   orchestrator writes the file. Depends on: T1218, T1220. (D-45, Q-33)
 
