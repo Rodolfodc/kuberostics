@@ -54,8 +54,8 @@ class SupervisorNode(LifecycleNode):
         self.declare_parameter('mode_topic', '/myRobot/behaviour/mode')
         self.declare_parameter('cover_room_action', '/myRobot/cover_room')
         self.declare_parameter('escape_action', '/myRobot/escape')
-        # 005-R30: rows of the plan "Supervisor: new rows"; off until amendment A2 of spec 001 is applied.
-        self.declare_parameter('dock_after_coverage', False)
+        # 005-R30 and dock-when-idle (owner decision 2026-11-29): on by default, an idle robot must be on the dock.
+        self.declare_parameter('dock_after_coverage', True)
         self.declare_parameter('dock_request_timeout_s', 30.0)
         # 005-R30: in CLEANING the IA368II behaviour_server answers "stop" with AUTODOCKING (and sets
         # stop_requested, so after charging it ends in CHARGED instead of resuming CLEANING).

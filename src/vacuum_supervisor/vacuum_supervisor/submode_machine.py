@@ -28,14 +28,17 @@ class Effect:
 
 
 class SubmodeMachine:
-    def __init__(self, logger: Optional[Any] = None, dock_after_coverage: bool = False,
+    def __init__(self, logger: Optional[Any] = None, dock_after_coverage: bool = True,
                  explore_on_start: bool = False):
         # explore_on_start enables the EXPLORING rows of spec 003-R14. Default false: spec 001 holds unchanged.
         self.explore_on_start = explore_on_start
         self.explored = False           # latched /myRobot/map/explored; only recorded
         self.exploration_done = False   # set when an Explore goal ends; stops a loop on failure (003-R14)
-        # dock_after_coverage enables the rows of spec 005-R30 (cover_room result -> docking request). While
-        # amendment A2 of spec 001 is not applied it stays false and the 001 behaviour holds unchanged.
+        # dock_after_coverage enables the rows of spec 005-R30 and the dock-when-idle rule (project owner,
+        # 2026-11-29): an idle robot off the charger still drains the battery, so when no goal runs and the
+        # mode is CLEANING without stop lock, the robot asks for AUTODOCKING (once per idle episode). Idle
+        # episodes: cover_room result (any), escape ended and robot movable again (reset of the lock).
+        # An Explore result is followed by cover_room, whose result docks.
         self.dock_after_coverage = dock_after_coverage
         self.coverage_blocked = False   # true after the cover_room result until the mode leaves CLEANING
         self._dock_timer_active = False
@@ -121,14 +124,34 @@ class SubmodeMachine:
             self._log.debug(f'cover_room result ignored (submode {self.submode}, mode {self.mode or "<empty>"})')
             return []
         self._metrics['coverage_results'] += 1
+        notify = (Effect('notify', ('INFO', 'COVERAGE_DONE')) if success
+                  else Effect('notify', ('WARN', 'COVERAGE_FAILED')))
+        self._go(NONE, 'cover_room succeeded' if success else 'cover_room failed')
+        self.resume_submode = NONE
+        return [notify] + self._dock_when_idle('cover_room ' + ('succeeded' if success else 'failed'))
+
+    def _dock_when_idle(self, why: str) -> List[Effect]:
+        """Dock-when-idle rule: ask for docking once per idle episode; logs why it did or did not."""
+        if not self.dock_after_coverage:
+            self._log.info(f'not docking after {why}: dock_after_coverage is off')
+            return []
+        if self.locked:
+            self._log.info(f'not docking after {why}: stop lock is on (001-R22)')
+            return []
+        if self.mode != 'CLEANING':
+            self._log.info(f'not docking after {why}: mode is {self.mode or "<empty>"}, not CLEANING')
+            return []
+        if self.submode != NONE:
+            self._log.info(f'not docking after {why}: a goal is running (submode {self.submode})')
+            return []
+        if self.coverage_blocked:
+            self._log.info(f'not docking after {why}: docking already requested in this idle episode')
+            return []
         self._metrics['dock_requests'] += 1
         self.coverage_blocked = True
         self._dock_timer_active = True
-        self._go(NONE, 'cover_room succeeded' if success else 'cover_room failed')
-        self.resume_submode = NONE
-        notify = (Effect('notify', ('INFO', 'COVERAGE_DONE')) if success
-                  else Effect('notify', ('WARN', 'COVERAGE_FAILED')))
-        return [notify, Effect('request_dock'), Effect('start_dock_timer')]
+        self._log.info(f'docking after {why}: robot idle in CLEANING, requesting AUTODOCKING')
+        return [Effect('request_dock'), Effect('start_dock_timer')]
 
     def on_dock_timeout(self) -> List[Effect]:
         """`dock_request_timeout_s` elapsed and the mode is still CLEANING (005-R30, Art. VI.3)."""
@@ -178,7 +201,7 @@ class SubmodeMachine:
                 return [Effect('send_cover_room')]
             if self.submode == EXPLORING:
                 return [Effect('send_explore')]
-            return []
+            return self._dock_when_idle('escape succeeded')
         return self._fail('escape failed')
 
     def on_escape_timeout(self) -> List[Effect]:
@@ -202,7 +225,7 @@ class SubmodeMachine:
         else:
             self.reason = 'user reset'
             self._log.info(f'stop lock released by user reset (submode {self.submode})')
-        return [Effect('lock_stop', False)]
+        return [Effect('lock_stop', False)] + self._dock_when_idle('stop lock reset')
 
     def _fail(self, reason: str) -> List[Effect]:
         self._metrics['escapes_failed'] += 1
