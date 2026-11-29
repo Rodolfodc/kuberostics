@@ -2,48 +2,49 @@ sequenceDiagram
   autonumber
   participant BEH as behaviour_server (IA368II)
   participant SUP as supervisor
-  participant DOCK as dock_server (strategy, D-38)
+  participant DS as docking_server (stock opennav_docking, D-40)
+  participant EST as dock_pose_estimator
   participant NAV as Nav2 (bt_navigator, controller_server)
   participant MUX as twist_mux
   participant BCN as my_robot_charging_base_node
   participant SIM as dock object in the scene copy
 
-  Note over SUP,DOCK: spec 012, proposed. dock_strategy:=navigator, beacon:=sim
+  Note over SUP,DS: spec 012 revision 2, proposed. dock_strategy:=opennav, beacon:=sim
   SUP->>BEH: start_stop "stop" (dock when idle, 005-R30)
   BEH-->>SUP: mode = AUTODOCKING
   SUP->>SUP: cancels cover_room if running, submode = DOCKING
-  SUP->>DOCK: Dock goal (DOCK, timeout_s)
+  SUP->>DS: DockRobot goal on /myRobot/dock (dock_id home_dock)
   loop every step of the simulator
     SIM->>BCN: float signals StrengthSignal, RelativeAngle (0.0 outside the beam)
   end
   loop 10 Hz, always
-    BCN->>DOCK: charging_base/strengthSignal, relativeAngle
+    BCN->>EST: charging_base/strengthSignal, relativeAngle
     BCN->>BEH: same topics (myrobot_server outputs remapped to sinks)
+    EST->>DS: PoseStamped on /myRobot/dock/detected_pose (beam pose, or the profile prior without a beam)
   end
   rect rgb(235, 245, 255)
-    Note over DOCK,NAV: phase 1, APPROACH_NAV
-    DOCK->>NAV: NavigateToPose to the approach pose, 1.2 m in front of the beam
+    Note over DS,NAV: feedback NAV_TO_STAGING_POSE
+    DS->>NAV: NavigateToPose to the staging pose, 1.0 m in front of the docked pose
     NAV->>MUX: Twist on mux/nav (60)
-    NAV-->>DOCK: result (or cancel confirmed)
+    NAV-->>DS: result
   end
   rect rgb(240, 255, 240)
-    Note over DOCK,MUX: phase 2, ALIGN, BEACON (never together with phase 1)
-    DOCK->>MUX: Twist on mux/docking (40), BeamApproach on angle and strength
-    DOCK-->>SUP: feedback phase, strength (1 Hz or faster)
+    Note over DS,MUX: INITIAL_PERCEPTION, then CONTROLLING (never together with the staging phase)
+    DS->>MUX: Twist on mux/docking (40), unstamped, graceful controller
+    DS-->>SUP: feedback state
   end
   BEH->>BEH: strength > 0.8 (about 0.4 m from the dock): mode = CHARGING
-  Note over SUP,DOCK: the supervisor does NOT cancel, DOCKING continues, also through CHARGED (D-39)
-  DOCK->>MUX: creep to contact (strength >= contact_strength for contact_hold_s)
-  DOCK->>DOCK: SETTLE: zero Twist, then silence
-  DOCK-->>SUP: result success = true, strategy = navigator
+  Note over SUP,DS: the supervisor does NOT cancel, DOCKING continues, also through CHARGED (D-39)
+  DS->>DS: isDocked, then WAIT_FOR_CHARGE (battery status from IA368II)
+  DS-->>SUP: result success = true
   SUP->>SUP: Notification DOCKED, submode = NONE
-  alt failure (NO_BEAM, BLOCKED, NAV_FAILED, TIMEOUT)
-    DOCK-->>SUP: result success = false, reason
-    SUP->>DOCK: new Dock goal (up to dock_max_attempts), then DOCK_FAILED
+  alt failure (error code 903 to 906, 907 on Lyrical)
+    DS-->>SUP: result success = false, error_code
+    SUP->>DS: new goal (up to dock_max_attempts), then DOCK_FAILED
   else StuckEvent while DOCKING
-    SUP->>DOCK: cancel (silence within 0.5 s)
+    SUP->>DS: cancel (silence within 0.5 s)
     SUP->>SUP: escape (001-R07), then DOCKING again, counted as an attempt
   else user start while DOCKING (mode CLEANING, IDLE or unknown)
-    SUP->>DOCK: cancel, submode = NONE
+    SUP->>DS: cancel, submode = NONE
   end
   Note over BEH,SUP: IA368II ends CHARGING at battery 0.999 (CHARGED if the stop latch is set), an external start is needed to clean again
