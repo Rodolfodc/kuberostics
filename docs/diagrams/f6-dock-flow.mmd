@@ -32,7 +32,7 @@ sequenceDiagram
     DOCK-->>SUP: feedback phase, strength (1 Hz or faster)
   end
   BEH->>BEH: strength > 0.8 (about 0.4 m from the dock): mode = CHARGING
-  Note over SUP,DOCK: the supervisor does NOT cancel, DOCKING continues (D-39)
+  Note over SUP,DOCK: the supervisor does NOT cancel, DOCKING continues, also through CHARGED (D-39)
   DOCK->>MUX: creep to contact (strength >= contact_strength for contact_hold_s)
   DOCK->>DOCK: SETTLE: zero Twist, then silence
   DOCK-->>SUP: result success = true, strategy = navigator
@@ -43,7 +43,7 @@ sequenceDiagram
   else StuckEvent while DOCKING
     SUP->>DOCK: cancel (silence within 0.5 s)
     SUP->>SUP: escape (001-R07), then DOCKING again, counted as an attempt
-  else user start while DOCKING (mode CLEANING)
+  else user start while DOCKING (mode CLEANING, IDLE or unknown)
     SUP->>DOCK: cancel, submode = NONE
   end
   Note over BEH,SUP: IA368II ends CHARGING at battery 0.999 (CHARGED if the stop latch is set), an external start is needed to clean again

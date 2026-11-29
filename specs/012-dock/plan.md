@@ -108,18 +108,18 @@ Added to plan 001 and 005 (applied by the architect after approval; ros-dev impl
 
 | State | Event | Action | New state |
 |---|---|---|---|
-| NONE / COVERING | mode becomes AUTODOCKING, lock off, `dock_goal_enabled` | cancels `cover_room` (001-R21), sends DOCK goal | DOCKING |
-| DOCKING | mode AUTODOCKING to CHARGING | nothing (D-39) | DOCKING |
+| NONE / COVERING | mode AUTODOCKING, submode NONE (level-triggered, 012-R50), lock off, attempts left, `dock_goal_enabled` | cancels `cover_room` (001-R21), sends DOCK goal | DOCKING |
+| DOCKING | mode AUTODOCKING to CHARGING, or CHARGING to CHARGED | nothing (D-39) | DOCKING |
 | DOCKING | Dock result `success` | INFO `DOCKED` | NONE |
 | DOCKING | Dock result failure, attempts left | waits `dock_retry_delay_s`, sends a new DOCK goal | DOCKING |
 | DOCKING | Dock result failure, attempts exhausted | ERROR `DOCK_FAILED`; no further goal in this episode | NONE |
-| DOCKING | mode not in {AUTODOCKING, CHARGING} | cancels the goal | NONE |
+| DOCKING | mode CLEANING, IDLE or unknown | cancels the goal | NONE |
 | DOCKING | `StuckEvent` | cancels the goal, sends `escape` | ESCAPING (resume DOCKING) |
-| ESCAPING | escape succeeded, resume DOCKING, mode in {AUTODOCKING, CHARGING} | new DOCK goal, one attempt counted | DOCKING |
+| ESCAPING | escape succeeded; mode AUTODOCKING, CHARGING or CHARGED and resume is DOCKING, or the mode became AUTODOCKING during an escape that began in CLEANING | new DOCK goal, one attempt counted | DOCKING |
 | DOCKING | Dock feedback older than `dock_feedback_stale_s` | cancels the goal, one failed attempt | DOCKING or NONE |
 | any | `dock_goal_enabled` false | rows as before this spec (012-R57) | - |
 
-The attempt counter resets when the mode leaves {AUTODOCKING, CHARGING} (a new episode). The `stop` request of 005-R30 is
+The attempt counter resets when the mode leaves {AUTODOCKING, CHARGING, CHARGED} (a new episode). The `stop` request of 005-R30 is
 unchanged (Q-27).
 
 ## Wiring in `skeleton.launch.py` (012-R20 to R23)
@@ -132,11 +132,15 @@ unchanged (Q-27).
   that remap), add `dock_server` to `lifecycle_core.yaml` (the list stays static: with `ia368ii` the manager cannot
   list a node that is not launched, so the launch writes the list with and without it, as the sequencer already does
   for `managers`), set `dock_goal_enabled` true.
-- `beacon:=sim`: start `my_robot_charging_base_node`; remap `myrobot_server` `strengthSignal` and `relativeAngle`
-  outputs to the legacy sinks. These remaps apply to a node of the IA368II launch, so the skeleton passes them to its
-  include of `bringup.launch.py` the same way it passes the D-04 and D-05 remaps today (T1211 reads that mechanism first;
-  if the upstream launch exposes no remap hook, the fallback is Art. II adaptation 3, a same-name `myrobot_server`
-  replacement, to be decided by the owner: **not assumed here**).
+- `beacon:=sim`: start `my_robot_charging_base_node`; remap the `strengthSignal` and `relativeAngle` outputs of
+  `myrobot_server` to the legacy sinks. `skeleton.launch.py` starts each IA368II node by itself and already gives each
+  executable its own remaps in the dict `IA368II_REMAPS` (`cleaning_server` to the D-04 sink, `autodocking_server` to
+  `mux/docking`, D-05; read on 2026-11-29). The new remaps are added to the `myrobot` entry (and the `autodocking_server`
+  entry changes to the `legacy/docking_cmd_vel` sink when the strategy is not `ia368ii`). They must stay **node-scoped**:
+  a group-wide `SetRemap` would also point `behaviour_server` at the sink, which defeats D-41. The IA368II names are
+  absolute topic names, so the remap applies on the publisher only. Whether `myrobot_server` uses those names without a
+  namespace trick was read in the code (absolute names, `myrobot_server.py` lines 63-65); the remap itself is unverified
+  until T1211 runs it.
 - The `dock.*` block is read by the helper and passed to `dock_server` as parameters.
 
 ## Scene dock (012-R40 to R42)
