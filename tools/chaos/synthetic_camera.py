@@ -2,7 +2,7 @@
 """Synthetic robot sensors for the local offload run (009a chaos test): no simulator needed.
 
 Publishes a fixed JPEG as `rgb8` /camera (stamped with the robot clock), a constant-depth /camera_depth (32FC1) at the same
-stamp, an all-free /topologic_map, and a static TF map -> camera_link, so that detector -> detection_selector -> projector
+stamp, a one-room /topologic_map (cell value 1), and a static TF map -> camera_link, so that detector -> detection_selector -> projector
 runs for real. Usage: synthetic_camera.py <image.jpg> [--rate 10] [--depth 3.0] [--mode CLEANING]
 Also a STAND-IN for the orchestrator mode: publishes the constant --mode string on /myRobot/behaviour/mode every 0.2 s (the rate of
 behaviour_server; ia368ii QoS). With it the recorded bag holds mode data, so 009a-R15 "the mode shall not change" is checked against
@@ -53,7 +53,7 @@ class SyntheticCamera(Node):
         grid.info.resolution, grid.info.width, grid.info.height = 0.5, 200, 200
         grid.info.origin.position.x = grid.info.origin.position.y = -50.0
         grid.info.origin.orientation.w = 1.0
-        grid.data = [0] * (200 * 200)
+        grid.data = [1] * (200 * 200)   # topologic map: cell value > 0 is a mapped room (GridArea of the projector), so one room everywhere
         self._grid = grid
         self._frames = 0
         self._mode = String(data=mode)

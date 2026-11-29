@@ -11,7 +11,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CMD="${1:-}"; shift || true
 DISTRO=jazzy LOCAL_MODEL=yolo11n.pt
-PROJECTOR=0   # --with-projector: off by default, the projector node hangs on its activate transition (see the PR notes)
+PROJECTOR=0   # --with-projector: needs the vacuum_detection of PR #68 (projector activate fix, autostart); the launch then drives the lifecycle
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --distro) DISTRO="$2"; shift 2;;
@@ -38,19 +38,29 @@ case "$CMD" in
       -e ROS_DOMAIN_ID="$DOMAIN" -e CYCLONEDDS_URI="$DDS_URI" -v "$W":/w:ro -v "$REPO/tools/chaos":/chaos:ro \
       --entrypoint /opt/detector/entrypoint.sh "$IMG" bash -c '
         python3 /chaos/synthetic_camera.py /w/sample.jpg --rate 2 >/tmp/camera.log 2>&1 &
-        ros2 launch vacuum_detection detection.launch.py offload:=true with_manager:=false local_weights:=/w/'"$LOCAL_MODEL"' \
-          >/tmp/detection.log 2>&1 &
-        if [ '"$PROJECTOR"' = 1 ]; then
-          ros2 run vacuum_detection projector --ros-args -p check_mapped_area:=false >/tmp/projector.log 2>&1 &
+        if [ '"$PROJECTOR"' = 1 ]; then   # the launch configures and activates every node itself (autostart)
+          ros2 launch vacuum_detection detection.launch.py offload:=true with_manager:=false with_projector:=true autostart:=true \
+            local_weights:=/w/'"$LOCAL_MODEL"' >/tmp/detection.log 2>&1 &
+        else
+          ros2 launch vacuum_detection detection.launch.py offload:=true with_manager:=false local_weights:=/w/'"$LOCAL_MODEL"' \
+            >/tmp/detection.log 2>&1 &
         fi
         wait' >/dev/null
     # Nobody manages these nodes here (with_manager:=false), so configure, then activate them. Retried until each node exists.
+    if [[ $PROJECTOR -eq 1 ]]; then
+      docker exec "$NAME" /opt/detector/entrypoint.sh bash -c '
+        for _ in $(seq 1 120); do
+          n=0; for x in detector_local detection_selector image_throttle projector; do
+            ros2 lifecycle get /$x --no-daemon 2>/dev/null | grep -q "active \[3\]" && n=$((n+1)); done
+          [ "$n" = 4 ] && exit 0; sleep 1; done; echo "nodes not all active" >&2; exit 1'
+    else
     docker exec "$NAME" /opt/detector/entrypoint.sh bash -c '
       lc() { for _ in $(seq 1 90); do ros2 lifecycle set "$1" "$2" --no-daemon >/dev/null 2>&1 && return 0; sleep 1; done
              echo "lifecycle $2 failed for $1" >&2; return 1; }
       nodes="detector_local detection_selector image_throttle"; [ '"$PROJECTOR"' = 1 ] && nodes="$nodes projector"
       for n in $nodes; do lc /$n configure & done; wait
       for n in $nodes; do lc /$n activate; done'
+    fi
     # The bridge starts only after every node exists: started earlier, it did not discover them and created no routes.
     docker run -d --name "$BR" --network "container:$NAME" -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DISTRO="$DISTRO" \
       -e ROS_DOMAIN_ID="$DOMAIN" -e CYCLONEDDS_URI="$DDS_URI" -v "$REPO/deploy/bridge/robot.json5":/cfg/bridge.json5:ro --read-only --cap-drop ALL \

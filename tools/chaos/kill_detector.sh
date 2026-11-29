@@ -51,7 +51,8 @@ docker run -d --name "$REC" --network "$NET" --user "$(id -u):$(id -g)" -e HOME=
   -e CYCLONEDDS_URI="$(tr -d '\n' <"$REPO/deploy/bridge/cyclonedds-loopback.xml")" -v "$OUT":/out \
   --entrypoint /opt/detector/entrypoint.sh "$IMG" \
   ros2 bag record -o /out/bag --topics /myRobot/perception/offload_status /myRobot/perception/detections \
-    /myRobot/perception/detections/cloud /myRobot/perception/detections/local /myRobot/notifications /myRobot/behaviour/mode >/dev/null
+    /myRobot/perception/detections/cloud /myRobot/perception/detections/local /myRobot/notifications /myRobot/behaviour/mode \
+    /detections_markers >/dev/null
 sleep 5
 echo "index,kill_epoch,ready_epoch" >"$OUT/kills.csv"
 
@@ -70,6 +71,8 @@ done
 
 docker stop -t 10 "$REC" >/dev/null
 docker logs "$REC" >"$OUT/recorder.log" 2>&1 || true
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$OUT":/out --entrypoint /opt/detector/entrypoint.sh "$IMG" \
+  ros2 bag info /out/bag >"$OUT/bag-info.txt" 2>&1 || true   # message count per topic (markers of the projector included)
 echo ">> analysis"
 docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$OUT":/out -v "$REPO/tools/chaos":/chaos:ro \
   --entrypoint /opt/detector/entrypoint.sh "$IMG" python3 /chaos/analyze_offload_bag.py /out/bag /out/kills.csv
