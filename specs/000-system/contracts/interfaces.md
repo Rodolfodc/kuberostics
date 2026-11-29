@@ -60,6 +60,8 @@ Codes in use (checked against the code on `main`; the registry is documentation,
 | `COVERAGE_DONE` | INFO | `supervisor` | `cover_room` ended with success while the mode is CLEANING; docking requested when the dock-when-idle rule allows it (`dock_after_coverage`, default true, 005-R30) | `vacuum_supervisor/submode_machine.py` |
 | `COVERAGE_FAILED` | WARN | `supervisor` | `cover_room` ended with failure while the mode is CLEANING; docking requested when the dock-when-idle rule allows it (`dock_after_coverage`, default true, 005-R30) | `vacuum_supervisor/submode_machine.py` |
 | `DOCK_REQUEST_FAILED` | ERROR | `supervisor` | mode still CLEANING after the request, `dock_request_timeout_s` later; stays in NONE and does not resend in that idle episode (005-R30) | `vacuum_supervisor/submode_machine.py` |
+| `CLOUD_SYNC_FAILED` | WARN | `cloud_sync` | a dock sync attempt failed (broker or weights store unreachable, timeout); at most once per CHARGED episode; the spool is kept (009b-R09) | planned, `vacuum_cloud_sync` (spec 009b) |
+| `POLICY_DOWNLOADED` | INFO | `cloud_sync` | new approved weights written at `policy_path`; `escape_server` loads them by its own gate (009b-R09, D-32) | planned, `vacuum_cloud_sync` (spec 009b) |
 
 ## msg/OffloadStatus.msg (spec 009a)
 
@@ -191,3 +193,25 @@ Rules:
   `angle_max = scan_angle_min + (n - 1) * scan_angle_increment`. Fewer than 2 values publish nothing.
 - Wheel speed per side follows the model: right = v + (L/2) w, left = v - (L/2) w, with L = `wheel_separation` (0.2 m),
   capped by `max_linear` / `max_angular`, zeroed after `cmd_timeout` without a command.
+
+## Cloud interfaces (non-ROS, specs 009b and 009c)
+
+Not ROS types. JSON payloads validated by the committed schemas (D-34); the machine-readable list is the `cloud` block of
+`topics.yaml`. No `.msg` type was added for them.
+
+| Direction | Name | Kind | Content | Written / read by |
+|---|---|---|---|---|
+| robot -> cloud | `vacuum/<robot_id>/stuck/v1` | MQTT topic, QoS 1 | one `vacuum-stuck-event/1` record (`schemas/stuck_event.v1.schema.json`) per message, UTF-8 JSON | published by `cloud_sync` only while the mode is CHARGED (009b-R04, R05); consumed by `ingestion` (009b-R11) |
+| cloud -> robot | `policies/approved/escape_policy.json` and `.sha256` | HTTP GET (S3 object, anonymous read of this prefix only) | weights `vacuum-escape-policy/1` (008-R12) and the sidecar | written by `approval` (009b-R16); read by `cloud_sync` with `If-None-Match` (009b-R06) |
+| robot (file) | `<policy_path>`, `<policy_path>.sha256`, `<policy_path>.etag` | files, renamed atomically (weights, then sidecar) | the downloaded pair and the stored ETag | written by `cloud_sync`; the pair read by `escape_server` under its CHARGED load gate (008-R16, D-32) |
+| cloud internal | `traps/{stuck,llm}/<trap_id>.json` | S3 object | one `vacuum-trap/1` trap (`schemas/trap.v1.schema.json`) | written by `trap_generator` (009b-R12) and `llm_agent` (009c-R04); read by the training and twin Jobs (009b-R13 split) |
+| user -> cloud | `POST /complaints` | HTTP, JSON `{text, robot?}` | 201 `{trap_id}` or 422 `{errors}` | served by `llm_agent` (009c-R01) |
+
+Rules:
+
+- Non-finite ranges are `null` in JSON (JSON has no `inf`); `scan.angle_min`, `angle_increment` and `range_max` come
+  from the last `/scan` seen by `cloud_sync` and are `null` when none was seen (009b-R03).
+- MQTT QoS 1 is at least once: `event_id` (uuid4 hex) is made once at spool time and the cloud de-duplicates on it.
+- A record leaves the robot spool only after its PUBACK (009b-R05).
+- The held-out split of traps is fixed: first hex digit of `sha256(trap_id)` in `d`..`f` is held out (009b-R13).
+- Trap frame `robot`: the robot at the origin facing +x; obstacles within +-3 m; discs or segments; at most 200.
