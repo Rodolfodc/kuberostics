@@ -171,7 +171,8 @@ scripted escape stays the default.
   Neither implements the *Deadline* and *Liveliness* QoS events the way we need. Spec 009a therefore implements age, heartbeat and thresholds in the application, independently of the transport.
   Decide after measuring both in week 3.
 
-  **Status: recommendation recorded, awaiting the project owner** (not closed). Source:
+  **Status: recommendation recorded, awaiting the project owner** (not closed; on 2026-11-29 the owner leans to the bridge,
+  `zenoh-bridge-ros2dds`, but has not decided). Source:
   `deploy/measurements/robot-cloud-transport-benchmark.md` (T902), measured 2026-11-13 on **Lyrical only**, same host
   (local k3d cluster, robot in a container on the same Docker network), `rmw_zenoh` 0.10.6 and `zenoh-bridge-ros2dds`
   1.10.2 (the versions in the options above were not re-verified). 640x480 JPEG at 2 Hz, 607 replies per cell, all rows
@@ -246,3 +247,13 @@ Linux (port base 7400 + 250 x domain must stay below 65535; ROS 2 concept page "
 not verified for our vendors, see plan 001). A new package that brings up a graph shall therefore **share** an existing
 range and serialize with its owner (run in the same `colcon test` invocation, never concurrently), or take the spare
 232, and shall add its row here in the same change.
+
+## 8. Future work (not scheduled)
+
+- **Plan cleaning from the dock with the map already built.** Reuse the saved map so that each cleaning cycle plans its
+  coverage with the dock as origin. Needs a stable frame anchored at the dock: today `map -> my_robot_odom` is an identity
+  static transform (`map_tf.launch.py map_source:=static`, dead reckoning) and `map_source:=slam` is a placeholder, so the
+  map frame moves with the odometry; the odometry drift between cycles must be bounded or corrected (localization on the
+  saved map, or re-anchoring at the dock) before a stored plan can be trusted. Related: 003-R06 and 003-R30 (static
+  `map -> my_robot_odom` from the recorded start pose), D-23 (ground-truth odometry has no drift in the simulator, so a
+  simulator test would not show the problem).

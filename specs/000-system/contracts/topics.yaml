@@ -242,10 +242,10 @@ parameters:
     mode_topic: {type: string, default: /myRobot/behaviour/mode}
     cover_room_action: {type: string, default: /myRobot/cover_room}
     escape_action: {type: string, default: /myRobot/escape}
-    dock_after_coverage: {type: bool, default: false, requirement: 005-R30, note: "true needs amendment A2 of spec 001"}
+    dock_after_coverage: {type: bool, default: true, requirement: 005-R30, note: "dock when idle (owner decision 2026-11-29, T520 option B, PR #74): request docking once per idle episode after a cover_room result (success or failure) and after a user reset of the stop lock in CLEANING; never with the lock on, a goal running or the mode not CLEANING; false keeps the 001 behaviour"}
     dock_request_timeout_s: {type: double, default: 30.0, requirement: 005-R30}
-    start_stop_service: {type: string, default: /myRobot/start_stop, requirement: 005-R30, note: "docking request mechanism; T520 read the pinned IA368II code: stop in CLEANING switches to AUTODOCKING; the side effects (stop latch, scheduler start forcing CLEANING) await the project owner, so dock_after_coverage stays false"}
-    dock_command: {type: string, default: stop, requirement: 005-R30, note: "command sent on start_stop_service to request docking; effect read in the IA368II code (T520), not run in the simulator; docking itself is not validated in the simulator"}
+    start_stop_service: {type: string, default: /myRobot/start_stop, requirement: 005-R30, note: "docking request mechanism (T520, decided option B): stop in CLEANING switches to AUTODOCKING; it also latches stop_requested, so after charging the robot stays in CHARGED until an external start (smart dock job, cloud request or a person)"}
+    dock_command: {type: string, default: stop, requirement: 005-R30, note: "command sent on start_stop_service to request docking; effect read in the IA368II code (T520); docking itself (IA368II autodocking_server) is not validated in the simulator yet"}
     feedback_stale_s: {type: double, default: 2.5, requirement: 005-R34}
     nav_cancel_s: {type: double, default: 1.0, requirement: 005-R34}
     nav_action: {type: string, default: /navigate_to_pose, requirement: 005-R34, note: "the watchdog sends a CancelGoal request (zero goal id and stamp: cancel all) to <nav_action>/_action/cancel_goal (action_msgs/srv/CancelGoal, Nav2 interface, client of the supervisor)"}

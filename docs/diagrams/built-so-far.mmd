@@ -35,7 +35,7 @@ flowchart TB
       direction LR
       BEH["behaviour_server<br/>mode every 0.2 s"]:::third
       IAO["IA368II servers<br/>myrobot (battery, base signal), cleaning,<br/>autodocking, charging, charged"]:::third
-      SUP["supervisor<br/>COVERING, ESCAPING, ESCAPE_FAILED, EXPLORING (opt-in)<br/>cover_room watchdog, dock rows (off)"]:::built
+      SUP["supervisor<br/>COVERING, ESCAPING, ESCAPE_FAILED, EXPLORING (opt-in)<br/>cover_room watchdog, dock when idle (PR #74)"]:::built
     end
 
     subgraph C_SAFE["Component: safety and motion chain"]

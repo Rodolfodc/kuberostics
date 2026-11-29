@@ -31,7 +31,8 @@ sequenceDiagram
   end
   C-->>S: result success and covered_ratio
   S-->>S: Notification COVERAGE_DONE, submode NONE
-  opt dock_after_coverage true (default false, T520 decision pending)
+  opt dock when idle: dock_after_coverage true (default true with PR #74, T520 option B), lock off, once per idle episode
     S->>B: /myRobot/start_stop "stop" (CLEANING -> AUTODOCKING, sets the stop latch)
+    Note over B: after charging: CHARGED until an external start (dock job, cloud request or a person)
   end
   Note over B: IA368II battery drains 0.01 per s of wall time: AUTODOCKING after about 75 s of CLEANING

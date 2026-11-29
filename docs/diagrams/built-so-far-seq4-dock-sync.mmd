@@ -1,4 +1,4 @@
-%% Sequence 4: end of cleaning, docking, sync at the base. Return mechanism (Q-12): T520 read the pinned IA368II code (stop in CLEANING gives AUTODOCKING, with a latch only start clears); the rows are behind dock_after_coverage (default false) until the project owner decides; docking is not validated in the simulator. Cloud side is spec 009b, planned; sync diagram f5-dock-sync.mmd.
+%% Sequence 4: end of cleaning, docking, sync at the base. Return mechanism (Q-12): T520 read the pinned IA368II code (stop in CLEANING gives AUTODOCKING, with a latch only start clears); decided 2026-11-29 (option B, dock when idle, PR #74, dock_after_coverage default true); docking is not validated in the simulator. Cloud side is spec 009b, planned; sync diagram f5-dock-sync.mmd.
 sequenceDiagram
   autonumber
   participant S as supervisor (built)
@@ -11,7 +11,7 @@ sequenceDiagram
   participant P as escape_server strategy policy (PLANNED, spec 008, D-31 proposed)
 
   S-->>S: cover_room result arrives, Notification COVERAGE_DONE or COVERAGE_FAILED, submode NONE (005-R30)
-  S->>B: /myRobot/start_stop "stop" only with dock_after_coverage true (default false, owner decision pending)
+  S->>B: /myRobot/start_stop "stop" (dock when idle: once per idle episode, not while locked or a goal runs)
   B-->>S: /myRobot/behaviour/mode = AUTODOCKING
   Y-->>A: /myRobot/charging_base/strengthSignal and relativeAngle
   A->>M: /myRobot/mux/docking Twist (priority 40)
