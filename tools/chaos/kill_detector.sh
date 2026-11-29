@@ -50,7 +50,7 @@ docker run -d --name "$REC" --network "$NET" --user "$(id -u):$(id -g)" -e HOME=
   -e RMW_IMPLEMENTATION="$RMW" -e ROS_DOMAIN_ID="$DOMAIN" -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
   -e CYCLONEDDS_URI="$(tr -d '\n' <"$REPO/deploy/bridge/cyclonedds-loopback.xml")" -v "$OUT":/out \
   --entrypoint /opt/detector/entrypoint.sh "$IMG" \
-  ros2 bag record -o /out/bag /myRobot/perception/offload_status /myRobot/perception/detections \
+  ros2 bag record -o /out/bag --topics /myRobot/perception/offload_status /myRobot/perception/detections \
     /myRobot/perception/detections/cloud /myRobot/perception/detections/local /myRobot/notifications /myRobot/behaviour/mode >/dev/null
 sleep 5
 echo "index,kill_epoch,ready_epoch" >"$OUT/kills.csv"
