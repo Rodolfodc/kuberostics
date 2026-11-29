@@ -18,7 +18,7 @@ tasks run in parallel from day 1.
 - [ ] **T1201** Contract batch for spec 012: every item of "Contract needs" into `contracts/topics.yaml` and `interfaces.md`
   (the two Nav2 actions as third-party types, `Submode` `DOCKING`, topics and sinks, owners of `mux/docking` and
   charging-base, lifecycle lists, parameter groups), with the contract-test expectations in the same change. Owner:
-  architect. Depends on: the owner approving D-37 to D-45 and Q-27; no other contract change in flight.
+  architect. Depends on: the owner approving D-37 to D-45; no other contract change in flight.
   (Art. I, 012-R01 to R03, R20 to R23, R34)
 - [ ] **T1202** Follow-ups to other specs: record D-37 to D-42 in spec 000 and its map; amendment A3 to 001 and 005; amend
   011-R02 and D-36; domain-range row in spec 000 section 7; `docs/lifecycle-managers.md`; `docs/architecture.md`. Owner:
@@ -63,7 +63,7 @@ tasks run in parallel from day 1.
   Docker; logs, explicit errors, error fields in the telemetry and the readable check report are part of this task (C21 to C24). Owner: ros-dev. Depends on: T1206, T1226. (012-R01 to R10, R13, R14, R26, R60, R72 to R78)
 - [ ] **T1208** Supervisor rows, tests first (`SubmodeMachine` tables with a fake dock client: every row of the plan, attempt
   counter, stale feedback, regression with `dock_goal_enabled` false), then the action clients and parameters. Owner:
-  ros-dev. Depends on: T1201. (012-R50 to R58, R79; C25)
+  ros-dev. Depends on: T1201. (012-R50 to R58, R64, R79; C25); the dock-request retry of R64 is implemented in the supervisor (the area of PR #86)
 - [ ] **T1211** Launch wiring: first read how `skeleton.launch.py` builds `IA368II_REMAPS` and report whether the `myrobot`
   outputs can be remapped per node (if not, escalate, Art. II item 3). Then, using the T1226 helpers (the manager node-name append is a list append in the launch), the `dock_strategy` and `beacon` arguments, the
   remaps, `dock_goal_enabled`, `lifecycle_core.yaml`, `lifecycle_nav.yaml`, `node_classification.yaml`, `sim_slowdown`
