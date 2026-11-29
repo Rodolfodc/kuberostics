@@ -95,6 +95,10 @@ spec:
             requests: {cpu: "${detector_cpu_request}", memory: ${detector_memory_request}}
             limits: {cpu: "${detector_cpu_limit}", memory: ${detector_memory_limit}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe:   # run-cloud.sh creates the marker after configure (model loaded) and activate succeeded
+            exec: {command: ["test", "-f", "/tmp/detector_active"]}
+            periodSeconds: 1
+            failureThreshold: 1
           livenessProbe:   # node present in the ROS graph (docker/detector/liveness.sh)
             exec: {command: ["/opt/detector/liveness.sh"]}
             initialDelaySeconds: 60
@@ -112,7 +116,7 @@ spec:
             - {name: ROS_AUTOMATIC_DISCOVERY_RANGE, value: LOCALHOST}
             - {name: ROS_DISTRO, value: ${ros_distro}}
             # Re-announce the DDS participant every second: with the default interval a node that starts after the bridge
-            # (the detector needs tens of seconds to load its model) is not discovered and no route is created.
+            # (the Pod needs about 30 s to start, the model itself loads in about 2 s) is not discovered and no route is created.
             - name: CYCLONEDDS_URI
               value: "<CycloneDDS><Domain><Discovery><SPDPInterval>1s</SPDPInterval></Discovery></Domain></CycloneDDS>"
           args: ["-l", "tcp/0.0.0.0:7447", "--no-multicast-scouting", "--rest-http-port", "8000", "-c", "/cfg/bridge.json5"]
