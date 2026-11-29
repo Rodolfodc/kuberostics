@@ -11,8 +11,11 @@ data:
     listener 1883
     allow_anonymous false
     password_file /mosquitto/secret/passwd
+    acl_file /mosquitto/config/acl
     persistence true
     persistence_location /mosquitto/data/
+  acl: |
+    ${indent(4, mosquitto_acl)}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -92,6 +95,7 @@ spec:
       containers:
         - name: minio   # versioned bucket with ETag: the robot downloads with If-None-Match (200 or 304)
           image: ${minio_image}
+          command: ["minio"]   # the image entrypoint of the Bitnami image is not used
           args: ["server", "/data", "--console-address", ":9001", "--config-dir", "/tmp/minio-config"]
           env:
             - name: MINIO_ROOT_USER

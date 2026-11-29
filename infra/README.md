@@ -72,8 +72,32 @@ tools/k3s.sh -n vacuum-cloud create secret generic mosquitto-passwd --from-file=
 - `livenessProbe` is `docker/detector/liveness.sh`: the node is in the ROS graph. A heartbeat from the detector would be a better probe.
 - Until the detector node lands the image builds and the Pod would crash-loop: that is expected, not a deployment defect.
 
+## Cloud cycle storage and ingestion (spec 009b, `enable_cloud_sync`)
+
+Declared by `deploy/k8s/cloud-sync.yaml.tpl` (Mosquitto with ACL, MinIO) and `deploy/k8s/cloud-cycle.yaml.tpl` (DynamoDB Local on a PVC,
+bucket init Job, ingestion Deployment, trap generator CronJob (suspended), NodePorts). Extra Secret and local images:
+
+```bash
+tools/k3s.sh -n vacuum-cloud create secret generic ingestion-credentials \
+  --from-literal=mqtt-user=ingestion --from-literal=mqtt-password=<password in the mosquitto passwd file> \
+  --from-literal=aws-access-key-id=local --from-literal=aws-secret-access-key=local     # the last two: DynamoDB Local ignores them
+docker build -f deploy/cloud/ingestion/Dockerfile -t vacuum-cloud-ingestion:local .
+docker build -f deploy/cloud/trap_generator/Dockerfile -t vacuum-cloud-trap-generator:local .
+k3d image import -c kuberostics vacuum-cloud-ingestion:local vacuum-cloud-trap-generator:local
+tools/k3s.sh -n vacuum-cloud create job --from=cronjob/trap-generator trap-generator-manual      # run the trap generator once
+```
+
+- The mosquitto passwd file needs the user `ingestion` and one user per robot **named like its `robot_id`**: the ACL
+  (`deploy/cloud/init/mosquitto-acl.conf`) lets a user publish only under `vacuum/<username>/`. Verified live: with MQTT 3.1.1 the broker
+  still returns a PUBACK for a publish to another robot's prefix (the message is dropped); only MQTT 5 returns "Not authorized".
+- NodePorts: MQTT 31883, MinIO S3 30900 (`mqtt_node_port`, `s3_node_port`), reachable at `<k3d node IP>:<port>`.
+- Anonymous read: only `policies/approved/*` (`deploy/cloud/init/policies-anonymous.json`); the approval step copies a candidate there.
+- MinIO images: `minio/minio` and `minio/mc` are no longer pullable. The defaults are the frozen `bitnamilegacy` builds pinned by digest;
+  they get no security updates. Replace by a self-built image before using this outside a local cluster.
+- The ingestion service uses the MinIO root credentials of this local cluster (a scoped service account is future work).
+- Tests: `scripts/test-cloud-services.sh` (unit, Docker), `scripts/check-cloud-live.sh` (plain Docker, no cluster).
+
 ## Not built (blocked)
 
-Ingestion, training Job, digital twin, dashboard, DynamoDB Local, trap generator, LLM agent and the `aws` module are not scaffolded:
-spec 009b does not exist, and training depends on spec 008 and on D-11 (steps per second, not settled for in-sim RL). Only the broker
-(Mosquitto) and the weights store (MinIO, versioned bucket to be created with the `mc` client by the cloud cycle) are declared, behind `enable_cloud_sync`.
+Training Job, digital twin, approval dashboard, LLM agent and the `aws` module are not scaffolded (spec 009b T935, T936, 009c).
+Training depends on spec 008 and on D-11 (steps per second, not settled for in-sim RL).

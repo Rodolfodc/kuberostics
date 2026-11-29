@@ -103,8 +103,10 @@ variable "mosquitto_image" {
 }
 
 variable "minio_image" {
-  type    = string
-  default = "minio/minio:RELEASE.2025-04-22T22-12-26Z"
+  type = string
+  # minio/minio and quay.io/minio/minio are no longer pullable (MinIO stopped publishing community images, checked 2025-11-29).
+  # bitnamilegacy is frozen (no security updates): acceptable for a local cluster; replace by a self-built image if this goes beyond it.
+  default = "bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20"
 }
 
 variable "mosquitto_secret_name" {
@@ -122,4 +124,50 @@ variable "minio_secret_name" {
 variable "policy_weights_volume_size" {
   type    = string
   default = "2Gi"
+}
+
+variable "mc_image" {
+  description = "MinIO client for the bucket init Job (same frozen Bitnami legacy source as minio_image; minio/mc is not pullable)."
+  type        = string
+  default     = "bitnamilegacy/minio-client:2025.7.21-debian-12-r3@sha256:73bd39f7899a0cef12b8dd5df13aa93a3ed1aaa44236542442e9ac76819ac158"
+}
+
+variable "dynamodb_image" {
+  type    = string
+  default = "amazon/dynamodb-local:3.3.2@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86"
+}
+
+variable "ingestion_image" {
+  description = "Built locally (docker build -f deploy/cloud/ingestion/Dockerfile .) and imported with k3d image import."
+  type        = string
+  default     = "vacuum-cloud-ingestion:local"
+}
+
+variable "trap_generator_image" {
+  description = "Built locally (docker build -f deploy/cloud/trap_generator/Dockerfile .) and imported with k3d image import."
+  type        = string
+  default     = "vacuum-cloud-trap-generator:local"
+}
+
+variable "ingestion_secret_name" {
+  description = "Secret created out of band with keys mqtt-user, mqtt-password, aws-access-key-id, aws-secret-access-key (the last two: any value, DynamoDB Local does not check)."
+  type        = string
+  default     = "ingestion-credentials"
+}
+
+variable "dynamodb_volume_size" {
+  type    = string
+  default = "1Gi"
+}
+
+variable "mqtt_node_port" {
+  description = "NodePort of Mosquitto for a robot on the host network (cloud_sync mqtt_port)."
+  type        = number
+  default     = 31883
+}
+
+variable "s3_node_port" {
+  description = "NodePort of MinIO (cloud_sync weights_url)."
+  type        = number
+  default     = 30900
 }
