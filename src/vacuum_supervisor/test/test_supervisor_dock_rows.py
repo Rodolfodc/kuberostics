@@ -182,6 +182,7 @@ def test_005_R30_dock_timer_expiry_notifies_error_and_sends_no_goal(system):
     assert peer.cover_goals == 1
     assert peer.submode.submode == 'NONE'
     assert peer.codes().count((Notification.ERROR, 'DOCK_REQUEST_FAILED')) == 1
+    assert peer.dock_requests == 3                      # T520: first request plus two resends, then give up
 
 
 def test_005_R30_autodocking_before_the_timer_cancels_it(system):
