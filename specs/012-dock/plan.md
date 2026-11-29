@@ -1,6 +1,6 @@
 # 012: Plan (revision 2: Nav2 `opennav_docking` as the default strategy)
 
-Requirements are in `spec.md` (IDs `012-Rxx`, decisions D-37 to D-42, questions Q-27 to Q-42). Diagram:
+Requirements are in `spec.md` (IDs `012-Rxx`, decisions D-37 to D-45, questions Q-27 to Q-45). Diagram:
 `docs/diagrams/f6-dock-flow.mmd` (rendered in `docs/diagrams/render/`). The verified facts about `opennav_docking` on both
 distros are in the spec; this plan does not repeat them.
 
@@ -149,13 +149,13 @@ approach with the real server are validated (T1223); a failure changes parameter
 ## Schedule and cut line (today 2026-11-29, deadline 2026-12-04 23:59)
 
 1. **Day 1 to 2:** contract batch, conformance suite red, `vacuum_dock_example`, manifests and discovery, supervisor rows, launch selector with `ia368ii`
-   default, packaging of `opennav_docking` in the images (devops). Nothing changes while `dock_strategy:=ia368ii`.
+   packaging of `opennav_docking` in the images (devops); the default is `opennav` from the first merge (T1220), `ia368ii` selectable.
 2. **Day 2 to 3 (parallel):** beacon bridge, profile, scene setup; first live check `dock_strategy:=ia368ii beacon:=sim` (the
    placeholder controller on the real beam proves the beacon and the remaps).
 3. **Day 3 to 4:** estimator and the stock server in the fake world (T1216), then in the simulator (T1223, T1218).
-4. **Day 4 to 5:** live docking run, then the default switch (Q-33) or the documented fallback.
+4. **Day 4 to 5:** live docking run and the acceptance report (T1228): validated or not validated, with numbers; unmet at 2026-12-03 12:00 is stated plainly.
 
-Cut line, in order: (1) none of the undock step: it is mandatory (D-43), but its Nav2-free reverse can fall back to a fixed-distance reverse (Q-43); (2) the `opennav` default (keep `ia368ii`); (3) staging by
+Cut line, in order: (1) none of the undock step: it is mandatory (D-43), but its Nav2-free reverse can fall back to a fixed-distance reverse (Q-43); (2) nothing about the default: `opennav` is the default, a failure degrades as D-45 says; (3) staging by
 Nav2 (`navigate_to_staging_pose: false`, robot placed in front of the pocket); (4) the real beacon and scene dock stay, because
 nothing about docking can be validated without them. The contract, the stub and the conformance suite are never cut.
 
@@ -171,4 +171,4 @@ nothing about docking can be validated without them. The contract, the stub and 
 | `opennav_docking` not installed in the images | devops task T1225 first |
 | Wheel gain 0.94 and 0.92 shifts the approach | closed loop; measured (Q-28) |
 | Spec 011 not merged | the block lives in `vacuum_dock/config/dock.yaml` with the same keys (D-37) |
-| Five days left | the cut line above; `ia368ii` stays the default |
+| Five days left, strategy unvalidated | `opennav` stays the default; if it cannot start or dock, D-45: bounded retries, `DOCK_FAILED`, the robot stays where it is (same practical outcome as today), and the report says not validated |

@@ -10,7 +10,7 @@ Dropped from revision 1 because `opennav_docking` provides them: the approach co
 `dock_server` wrapper and the `Dock.action`. Estimate: 14 ros-dev tasks become 9; the new work is packaging, configuration
 generation, the estimator and the stock-server integration (T1216).
 
-Critical path: T1201 -> T1206 -> T1226 -> T1207 -> T1208 -> T1211 -> T1216 -> T1219 -> T1218 -> T1220. The undock step (T1219) is on the path because coverage cannot start from the dock (D-43). T1225 (images) and the sim-operator
+Critical path: T1201 -> T1206 -> T1226 -> T1207 -> T1208 -> T1211 -> T1216 -> T1219 -> T1218 -> T1228; T1220 (default now) needs only T1211 and T1226. The undock step (T1219) is on the path because coverage cannot start from the dock (D-43). T1225 (images) and the sim-operator
 tasks run in parallel from day 1.
 
 ## Phase 0: decisions and contract (architect)
@@ -18,7 +18,7 @@ tasks run in parallel from day 1.
 - [ ] **T1201** Contract batch for spec 012: every item of "Contract needs" into `contracts/topics.yaml` and `interfaces.md`
   (the two Nav2 actions as third-party types, `Submode` `DOCKING`, topics and sinks, owners of `mux/docking` and
   charging-base, lifecycle lists, parameter groups), with the contract-test expectations in the same change. Owner:
-  architect. Depends on: the owner approving D-37 to D-44 and Q-27, Q-42, Q-44, Q-45; no other contract change in flight.
+  architect. Depends on: the owner approving D-37 to D-44 and Q-27, Q-44, Q-45; no other contract change in flight.
   (Art. I, 012-R01 to R03, R20 to R23, R34)
 - [ ] **T1202** Follow-ups to other specs: record D-37 to D-42 in spec 000 and its map; amendment A3 to 001 and 005; amend
   011-R02 and D-36; domain-range row in spec 000 section 7; `docs/lifecycle-managers.md`; `docs/architecture.md`. Owner:
@@ -109,9 +109,14 @@ tasks run in parallel from day 1.
   of the 0.59 m pocket (about 0.11 m margin per side, blind reverse): record the result, tune tolerances and speeds or
   collision detection (Q-43), never move the dock. Owner: ros-dev; validation: sim-operator. Depends on: T1208, T1216 (the
   rows and tests can start at once, only the validation waits). (012-R12, R58, R59, R62, R63)
-- [ ] **T1220** Switch the default `dock_strategy` to `opennav` and `beacon` to `sim` (skeleton and docs) only when Q-33 is met
-  (conformance green on both distros and T1218 passes); otherwise record `opennav` as experimental. Owner: ros-dev; decision:
-  the owner. Depends on: T1218. (012-R20; Art. IV.2)
+- [ ] **T1220** Make `opennav` the default now (D-45): `skeleton.launch.py` and `dock.launch.py` default `dock_strategy:=opennav`
+  and `beacon:=sim`, the supervisor `dock_goal_enabled` from the manifest, the implicit-default fallback to `ia368ii` with an
+  ERROR log, tests for both (C15, C16, C19) and the existing skeleton and contract tests updated to pass `ia368ii` or a stub
+  explicitly where they run without the simulator. Owner: ros-dev. Depends on: T1211, T1226. (012-R20, R21, R55; D-45)
+- [ ] **T1228** Acceptance report: run the conformance suite on both distros and the simulator docking run (5 of 5 from 3
+  start poses), write `deploy/measurements/dock-acceptance.md` with **validated / not validated** and the numbers; if unmet by
+  2026-12-03 12:00 say so plainly in the delivery. Owner: sim-operator (simulator part), ros-dev (conformance), the
+  orchestrator writes the file. Depends on: T1218, T1220. (D-45, Q-33)
 
 ## Phase 5: closing
 
@@ -119,4 +124,4 @@ tasks run in parallel from day 1.
   simulator and respects the ROS domain range. Owner: devops. Depends on: T1207, T1225. (012-R60; Art. V, X)
 - [ ] **T1222** Update `docs/STATUS.md`, `docs/architecture.md`, `docs/lifecycle-managers.md`, `docs/diagrams/f6-dock-flow.mmd`
   (and its render) to what runs; the `CLAUDE.md` state paragraph is updated by the orchestrator (outside the architect
-  paths). Owner: architect. Depends on: T1220 (or the documented fallback). (Art. VIII)
+  paths). Owner: architect. Depends on: T1228. (Art. VIII)
