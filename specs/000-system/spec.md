@@ -38,6 +38,7 @@ RGB-D camera and bumper. The system covers the six modules of the course assignm
 | 009b-cloud | Dock sync over MQTT (`cloud_sync`), ingestion, traps, retraining Job, 2D twin, approval, weights download (lowest priority, not cut) | innovation |
 | 009c-llm-agent | User complaint → training trap, as validated JSON (no ROS interface; lowest priority, first cut candidate, not cut) | optional |
 | 010 | Retired: was `010-llm-agent`, moved to `009c-llm-agent` on 2026-11-29 (part of the cloud cycle). References to "the LLM agent (010)", e.g. in spec 008, mean 009c. | - |
+| 011-robot-descriptor | `robot:=<name>` profile files for myRobot (primary) and the Pioneer P3-DX (smoke test only); what is configuration and what is code (lowest priority, not cut) | infrastructure |
 
 ## 4. Inherited contract (frozen)
 
@@ -104,6 +105,7 @@ The complete machine-readable list is in `contracts/topics.yaml`.
 | D-33 (**proposed**, spec 009b) | The digital twin is the 2D evaluation of spec 008 on held-out traps, run as a Kubernetes Job; its pass flag (008-R23 rule) gates approval. A CoppeliaSim twin is future work. | D-11, D-29: no laser robot runs headless in CoppeliaSim at a useful rate. |
 | D-34 (**proposed**, spec 009b) | Stuck events and traps cross the robot/cloud boundary as JSON validated by committed JSON Schemas (`contracts/schemas/`); the trap generator and the LLM agent emit the same trap schema. | Art. I for non-ROS interfaces; one validator for both producers. |
 | D-35 (**proposed**, spec 009c) | The LLM agent has no ROS interface: a cloud-side service with a pure `TrapParser` and an injected backend (`bedrock`, `openai_compatible` for a local model, `fixture` for CI); its only output is a trap validated against the shared schema (D-34). | Out of the safety path by construction (Art. VI); CI needs no model or network. |
+| D-36 (**proposed**, spec 011) | A robot profile is `vacuum_sim_bridge/config/robots/<name>.yaml` (every `sim_bridge` key plus `robot_radius_m`), selected by `robot:=<name>`; the launch hands `robot_radius_m` explicitly to `coverage_server` and the Nav2 costmaps. Two code changes make the P3-DX pure configuration: `drive_mode` (signals or joint velocities) and `forward_yaw_offset` (replaces the hard-coded +90 deg). | Model differences stay in configuration (owner request, 2026-11-24); reuses the existing `params_file` mechanism of D-27. |
 
 D-23, D-24 and D-25 are copied from specs 003 and 005 (contract batch 2). D-09 is amended above (Q-09). D-29 to D-31 are
 recorded here as proposals only; spec 008 itself is not on the integration branch.

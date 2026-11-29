@@ -461,6 +461,9 @@ parameters:
     rgb_sensor_path: {type: string, default: /myRobot/kinect/rgb}
     depth_sensor_path: {type: string, default: /myRobot/kinect/depth}
     scan_signal: {type: string, default: signal.distSignal, requirement: 001-R23, note: "float-array property on robot_path"}
+    drive_mode: {type: string, default: signals, values: [signals, joints], requirement: 011-R03, note: "signals: <h>leftVel/<h>rightVel read by the model's python_controler (myRobot); joints: sim.setJointTargetVelocity on left/right_motor_path = joint_sign * v_wheel / wheel_radius (P3-DX, whose model has no python_controler)"}
+    forward_yaw_offset: {type: double, default: 1.5707963267948966, requirement: 011-R04, note: "rad; ROS heading = model yaw + this (ground_truth odometry); pi/2 for myRobot (drives along local +Y), 0.0 for the P3-DX (+X)"}
+    robot_radius_m: {type: double, default: 0.18, requirement: 011-R06, note: "PROFILE-ONLY key (spec 011): in robots/<name>.yaml, not declared by the bridges; the launch hands it to coverage_server robot_radius_m and to the Nav2 costmap robot_radius"}
   my_robot_scan_node:
     rate_hz: {type: double, default: 10.0}
   my_robot_vision_node:
@@ -502,7 +505,8 @@ parameters:
   # detection_launch defaults to false because its own with_manager (default true) already drives the transitions.
   sim_bridges_launch:               # vacuum_sim_bridge/launch/sim_bridges.launch.py
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], note: "passed to my_robot_odometry_node"}
-    params_file: {type: string, default: "<share>/vacuum_sim_bridge/config/sim_bridge.yaml", note: "robot profile; start this launch or the stock 2025S2 bridges, never both"}
+    robot: {type: string, default: myrobot, requirement: 011-R01, note: "profile <share>/vacuum_sim_bridge/config/robots/<robot>.yaml (myrobot, p3dx); unknown name fails at startup with the list"}
+    params_file: {type: string, default: "", requirement: 011-R01, note: "empty = the profile of robot; non-empty overrides it (robot then only names the robot); config/sim_bridge.yaml stays equal to robots/myrobot.yaml minus the spec 011 keys (test); start this launch or the stock 2025S2 bridges, never both"}
   detection_launch:                 # vacuum_detection/launch/detection.launch.py (009a-R01)
     offload: {type: bool, default: false, requirement: 009a-R01, note: "true adds image_throttle (cloud path); false: no image leaves the robot"}
     local_weights: {type: string, default: yolo11n.pt, requirement: 009a-R04}
@@ -517,11 +521,13 @@ parameters:
   coverage_launch:                  # vacuum_coverage/launch/coverage.launch.py
     autostart: {type: bool, default: true, note: "configure and activate coverage_server without a lifecycle manager (stand-alone use)"}
     sim_slowdown: {type: double, default: 1.0, requirement: 005-R20, note: "factor > 0 for a slow simulator (about 0.09x real time): multiplies waypoint_timeout_s, coverage_timeout_s and resume_window_s; 1.0 overrides nothing; use the same value as nav_launch (through skeleton.launch.py the factor must be >= 1.0)"}
+    robot_radius_m: {type: double, default: 0.0, requirement: 011-R06, note: "0.0 = keep the coverage_server default; > 0 overrides coverage_server robot_radius_m (skeleton passes the profile value)"}
   nav_launch:                       # vacuum_bringup/launch/nav.launch.py (005-R19)
     autostart: {type: bool, default: true, note: "autostart of the lifecycle_manager_nav of this launch (only when with_manager is true); skeleton.launch.py always passes true, so without the sequencer Nav2 starts by itself; with with_sequencer:=true the skeleton passes with_manager:=false, this argument has no effect, and its own lifecycle_manager_nav (config/lifecycle_nav.yaml, autostart false) is started by the sequencer"}
     with_manager: {type: bool, default: true, note: "the manager of this launch has bond_timeout 0.0 and node_names [controller_server, planner_server, bt_navigator]"}
     params_file: {type: string, default: "<share>/vacuum_bringup/config/nav2_params.yaml"}
     bt_xml: {type: string, default: "<share>/vacuum_bringup/config/nav_bt.xml", requirement: 005-R34}
+    robot_radius_m: {type: double, default: 0.0, requirement: 011-R06, note: "0.0 = params file unchanged; > 0 rewrites local_costmap and global_costmap robot_radius (same rewrite as sim_slowdown)"}
     sim_slowdown: {type: double, default: 1.0, requirement: 005-R34, note: "factor > 0 for a slow simulator: multiplies progress_checker.movement_time_allowance, costmap_update_timeout (controller and planner) and the BT Timeout (nav_goal_timeout_s); 1.0 uses the files untouched; use_sim_time stays false; through skeleton.launch.py the factor must be >= 1.0"}
   skeleton_launch:                  # vacuum_bringup/launch/skeleton.launch.py
     with_ia368ii: {type: bool, default: true, requirement: 001-R01}
@@ -535,6 +541,7 @@ parameters:
     sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
     real_nodes: {type: bool, default: false, requirement: 005-R26, note: "real escape_server and stuck_detector of vacuum_coverage (stuck_escape_launch with autostart false, same node names under lifecycle_manager_core) instead of the stubs; implies real_coverage"}
     with_sequencer: {type: bool, default: false, requirement: 005-R35, note: "start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true); the sequencer, not autostart, starts the managers"}
+    robot: {type: string, default: myrobot, requirement: 011-R01, note: "robot profile (spec 011): forwarded to sim_bridges_launch (wheel_bridge vacuum), its robot_radius_m to coverage_launch and nav_launch, the name to cloud_sync robot; ignored by the stock bridges"}
     cloud: {type: bool, default: false, requirement: 009b-R01, note: "include cloud_sync.launch.py with with_manager:=false and start lifecycle_manager_optional with node_names [cloud_sync] (autostart true; with with_sequencer:=true autostart false and the sequencer managers list gains lifecycle_manager_optional)"}
     cloud_params_file: {type: string, default: "", requirement: 009b-R01, note: "forwarded to cloud_sync_launch params_file"}
     policy_path: {type: string, default: "", requirement: 009b-R07, note: "one value passed to cloud_sync and, once spec 008 T812 adds the parameter, to escape_server"}
