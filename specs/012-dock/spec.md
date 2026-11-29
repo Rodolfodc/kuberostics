@@ -6,7 +6,7 @@ Status: draft for review (revision 2, 2026-11-29: the owner chose `opennav_docki
 (CHARGED is the sync window), 006 (the dock job that sends `start`)
 
 Numbering: spec 012 (009b, 009c and 011 exist only on `origin/docs/spec-009b-and-agents`). Decisions **D-37 to D-45**
-(D-32 to D-36 are taken by proposals of 009b, 009c and 011 on that branch) and open questions **Q-27 to Q-45** (Q-25 and
+(D-32 to D-36 are taken by proposals of 009b, 009c and 011 on that branch) and open questions **Q-27 to Q-43** (Q-25 and
 Q-26 are the highest on that branch). Tasks are T12xx.
 
 Position in the cut order (Art. IX.3): docking is **not** one of the six core modules and is not in the cut list, but it
@@ -105,7 +105,7 @@ on both distros.
 | D-41 | Proposed (owner decision b; remaps are Art. II adaptation 2) | The beacon is **real in the simulator**: a script on the dock object answers with the course formula, and a new `vacuum_sim_bridge` node `my_robot_charging_base_node` publishes `/myRobot/charging_base/strengthSignal` and `relativeAngle` **continuously** (10 Hz) with **0.0 meaning "no beam"**. The launch remaps the two charging-base outputs of `myrobot_server` to sinks (`/myRobot/legacy/strengthSignal`, `/myRobot/legacy/relativeAngle`) when `beacon:=sim`, node-scoped, and the `autodocking_server` output to `/myRobot/legacy/docking_cmd_vel` when `dock_strategy` is not `ia368ii` (as D-04 does for `cleaning_server`). The battery stays simulated by IA368II (D-08). `my_robot_charging_base_node` is one more plain node under the **D-26 exception that D-27 proposes and the owner has not yet decided**. | Two publishers on the frozen topics would mix the random fake with the real beam. Publishing only inside the beam would leave `behaviour_server._near_base` True after a dock, so the next AUTODOCKING would flip to CHARGING at once. |
 | D-43 | Decided by the owner (option A, 2026-11-29; measured by the sim-operator, `tools/sim_bench/BATTERY_50_RUN.md` on `origin/chore/dock-scene-inspection`: coverage failed 22 s after start) | **Coverage never plans from the docked pose.** The robot starts docked and the pocket centre puts the docked robot 0.17 to 0.19 m from the wall, inside the Nav2 `robot_radius` 0.18 and `inflation_radius` 0.35, so the global planner cannot plan from there. Every cycle therefore starts with `UndockRobot` (the stock server backs out a fixed distance to the staging pose **without the global planner**) and only then `CoverRoom`: the supervisor sequence on a `start` from CHARGED, CHARGING or AUTODOCKING while docked is undock, then cover. The same applies after a charge, when the robot leaves CHARGED. Undocking is mandatory, no longer optional (`undock_on_start` is removed; 012-R58 and R59). If undock fails, the robot stays docked and notifies; it never plans from the dock. | The measured failure; the planner is the wrong tool inside the pocket, the dock controller is the right one. The dock is not moved (owner: the backing-out is a validation task, not a reason to relocate). |
 | D-42 | Decided by the owner (Q-40 = A, 2026-11-29; replaces the `dock_server` wrapper of revision 1) | `docking_server` is a **Nav2 node**: it lives in `lifecycle_manager_nav`, not in `lifecycle_manager_core`. It was verified to run under a manager named `lifecycle_manager_core` with `bond_timeout: 0.0`, so either works; nav is recommended because the server needs `NavigateToPose` and the local costmap topics, and a Nav2 failure already stops automatic motion (005-R36). `dock_pose_estimator` is ours and lives in `lifecycle_manager_core`. | Same family as `controller_server`; the core manager keeps the nodes that work without Nav2 (stop guard, supervisor, stubs). The owner may prefer core (Q-40). |
-| D-44 | Proposed (owner design requirement, 2026-11-29: as plug and play as possible) | A dock strategy is a **self-contained package** that declares itself in one small manifest, `dock_strategy.yaml`, installed in its share directory and registered in the ament index under the resource type `vacuum_dock_strategies`. The manifest says which nodes the strategy runs, which lifecycle manager owns them (`nav`, `core` or `own`), what it requires, which parameter files and timeouts it has, and which private topics it uses. Selecting it is **one launch argument**, `dock_strategy:=<name>`; no edit of our launch files, the supervisor, the mux configuration or `topics.yaml` is needed. Discovery, the error for an unknown name and the argument style copy the robot descriptor of spec 011 (`robot:=<name>`: `available_*()`, `*Error` listing the available names, `resolve_*()`, optional `*_params_file` override). A single command, `ros2 run vacuum_dock dock_strategy_check <name>`, runs the conformance suite against any installed strategy. The built-in `ia368ii` (legacy) strategy is itself a manifest with no nodes. The host, not the strategy, publishes the common telemetry (`dock_monitor`, 012-R72). | One mechanism for the legacy path, the default and a third-party strategy; the owner can swap the dock node by installing a package and changing one argument. |
+| D-44 | Proposed (owner design requirement, simplified 2026-11-29: only what the owner's own use needs) | The dock strategy is selected by **one launch argument**, `dock_strategy:=<name>`, and described by **one small manifest** per strategy, `dock_strategy.yaml`, kept in `vacuum_dock/strategies/` (the way `robots/<name>.yaml` is kept for spec 011). The manifest names the nodes the launch starts, the manager that owns them (**`nav` or `core` only**), the parameter files, the timeout parameters that `sim_slowdown` scales, and an optional profile adapter. Discovery lists the manifests and an unknown name fails with the list (the style of spec 011 `robot:=<name>`). `dock_strategy_check <name>` runs the conformance suite against a strategy. The stub is one of the strategies (the worked example). The host publishes the common telemetry (`dock_monitor`). The owner adds a strategy by writing its package, a manifest, and any new topics in `topics.yaml` in the same change (Art. I as it stands). **Not done, out of scope (D-44a):** an `own` lifecycle manager (a strategy hosted by `core` that fails to activate makes the sequencer declare FAILED_CORE, and whoever plugs one accepts that; `own` is future work), discovery through the ament index, wildcard or manifest-declared topics, a parameter-file override argument, third-party packaging, README and examples for outsiders. | The only person who will add strategies is the owner, who edits `topics.yaml`, launch files and the manifest without trouble; engineering for hypothetical third parties costs days that are not there. |
 | D-45 | Decided by the owner (Q-33 = `opennav` is the default now; Q-42 = A, 2026-11-29) | `skeleton.launch.py`, `dock.launch.py` and the supervisor default to `dock_strategy:=opennav` and `beacon:=sim` (`dock_goal_enabled` true); `ia368ii` stays selectable (`dock_strategy:=ia368ii`, `beacon:=ia368ii`) as the synthetic baseline. The 5-of-5 dockings from 3 start poses and the conformance runs on both distros are **acceptance measurements** recorded in the delivery (`validated` or `not validated`, with the numbers), not a gate. **Reporting rule:** if by 2026-12-03 12:00 they are not met, the delivery states so plainly, with what was measured. **No beam:** the dock approach uses the profile dock pose as the prior; the beam only refines when the robot is inside the wedge; there is no silent error-904 failure by default, only failure after bounded retries with `DOCK_FAILED` / `UNDOCK_FAILED`. **If the strategy cannot start:** (a) at launch, a missing package or an invalid manifest of the **implicit** default makes the launch log an ERROR and fall back to `ia368ii` (the robot must still run, Art. IV); an explicitly named strategy fails the launch with the list of names; (b) at run time, when the action server is absent or its manager failed, the supervisor waits `dock_server_wait_s` (10 s, times `sim_slowdown`), counts a failed attempt, retries up to `dock_max_attempts`, publishes ERROR `DOCK_FAILED` and the robot **stays where it is** with the orchestrator mode untouched (AUTODOCKING). That is the same practical outcome as today (the robot does not reach the dock; today the IA368II placeholder drives on a random signal and does not dock either), except that it stands still and says so. | The owner rejected a default that moves nothing; Art. VI.3 keeps every failure bounded and notified. |
 
 Constitution: **no amendment is needed.** Art. II adaptations 1 and 2 (submode, launch remap) are used; Art. III.2, III.3 and
@@ -233,26 +233,25 @@ explicitly (as for `robot_radius_m`, D-36).
 | 012-R12 | An UNDOCK goal started at the docked pose shall drive the robot back to the staging pose within `max_undocking_time` and end with `success = true`; the final speed is zero. | conformance C13 |
 | 012-R13 | Configure, activate, deactivate and cleanup shall be repeatable (three cycles). | conformance C01 |
 | 012-R14 | The strategy shall not own policy: it does not request AUTODOCKING and does not publish the mode or the stop lock. | conformance C14 |
-| 012-R15 | The conformance suite shall pass for `example` (the stub) and for `opennav` on Jazzy and Lyrical; a third-party strategy passes the same suite before it is selected (Art. IV.2). | CI + local |
+| 012-R15 | The conformance suite shall pass for `stub` and for `opennav` on Jazzy and Lyrical; a third-party strategy passes the same suite before it is selected (Art. IV.2). | CI + local |
 | 012-R16 | With `use_battery_status: true` the plugin reads `/myRobot/battery_state`; because IA368II reports CHARGING from the early flip, charging looks true about 0.4 m before contact. This is accepted for the charge confirmation (it is the IA368II charging, D-08) and shall not be the arrival criterion (012-R09). | conformance C10 |
 
 ### Selection and launch
 
 | ID | Requirement | Verification |
 |---|---|---|
-| 012-R20 | `skeleton.launch.py` and `vacuum_dock/launch/dock.launch.py` shall accept `dock_strategy:=<name>` (D-38, D-44; **default `opennav`**, D-45), `beacon:=sim` or `beacon:=ia368ii` (**default `sim`**) and `dock_params_file` (default empty = the strategy's own files; non-empty replaces them). The name resolves through the strategy manifests found in the ament index (012-R70). An explicitly named unknown strategy fails the launch at startup with the list of available names; an unresolvable **implicit** default (package missing, invalid manifest) logs an ERROR and starts `ia368ii` with `beacon:=ia368ii` instead (D-45). | launch_testing |
+| 012-R20 | `skeleton.launch.py` and `vacuum_dock/launch/dock.launch.py` shall accept `dock_strategy:=<name>` (D-38, D-44; **default `opennav`**, D-45), `beacon:=sim` or `beacon:=ia368ii` (**default `sim`**) The name resolves through the manifests in `vacuum_dock/strategies/` (012-R70). An explicitly named unknown strategy fails the launch at startup with the list of available names; an unresolvable **implicit** default (package missing, invalid manifest) logs an ERROR and starts `ia368ii` with `beacon:=ia368ii` instead (D-45). | launch_testing |
 | 012-R21 | With `ia368ii` (a manifest with no nodes) the launch starts no `docking_server`, keeps D-05, and the supervisor `dock_goal_enabled` is false. With any other strategy the launch starts the nodes of its manifest, remaps the `autodocking_server` output to `/myRobot/legacy/docking_cmd_vel` and sets `dock_goal_enabled` true. Exactly one node publishes on `mux/docking` in each case. | contract (live graph) |
 | 012-R22 | With `beacon:=sim` the launch shall start `my_robot_charging_base_node` and add to the `myrobot` entry of `IA368II_REMAPS` the remaps of its `strengthSignal` and `relativeAngle` outputs to the legacy sinks, **node-scoped** (`behaviour_server` must keep reading the real topics). `dock_strategy:=opennav` shall refuse `beacon:=ia368ii`. | launch_testing + contract |
-| 012-R23 | The nodes of a strategy shall be added to the node list of the manager its manifest names (`nav`: `lifecycle_manager_nav`; `core`: `lifecycle_manager_core`; `own`: a manager the strategy declares), by the launch at startup, never by editing `lifecycle_*.yaml`; the host nodes `dock_pose_estimator` (opennav only) and `dock_monitor` are in `lifecycle_manager_core`. Every node is in `node_classification.yaml` with its reason (D-26). | config test |
+| 012-R23 | `docking_server` shall be appended by the launch to `lifecycle_manager_nav` (the `opennav` manifest, D-42) or `lifecycle_manager_core` (a manifest that says `core`); `dock_pose_estimator` (opennav only) and `dock_monitor` are in `lifecycle_manager_core`; every node is in `node_classification.yaml` with its reason (D-26). | config test |
 | 012-R24 | `sim_slowdown` shall scale the wall-clock bounds of the server (`dock_approach_timeout`, `initial_perception_timeout`, `wait_charge_timeout`, `rotate_to_dock_timeout`, goal `max_staging_time`), through the params-file rewrite already used for Nav2, and not `silence_s` or the estimator timeouts. At the measured 0.125x the 30 s approach bound becomes 240 s. | config test |
 | 012-R25 | The launch shall write the dock database and `staging_x_offset` from the profile (pure helper, no hand-copied numbers) and set `enable_stamped_cmd_vel`, `odom_topic` and `fixed_frame` explicitly (Art. X.3). | unit + launch test |
 | 012-R26 | `vacuum_dock` shall bring up alone (Art. III.1): `dock.launch.py` starts the strategy with a fake beacon and mux, without the simulator. | launch_testing |
-| 012-R70 | `vacuum_dock` shall provide `available_strategies()`, `resolve_strategy(name)` and `StrategyError` (pure), reading the manifests registered in the ament index resource type `vacuum_dock_strategies`; `StrategyError` shall name the available strategies and, for an invalid manifest, the file and the field; the manifest schema is the one in "Plug and play" and is validated at startup. | unit |
-| 012-R71 | Selecting a strategy shall need **only** `dock_strategy:=<name>` (and, optionally, `dock_params_file`): installing the package and setting the argument shall start its nodes under the manager of its manifest with the remaps, the `dock.*` block (when `receives_profile`), the `sim_slowdown` scaling of its `timeout_params` and the profile adapter, without editing our launch files, the supervisor, the mux configuration or `topics.yaml`. | launch_testing with the example package |
-| 012-R72 | The host node `dock_monitor` (`lifecycle_manager_core`) shall observe the action interface (`/myRobot/dock/_action/status` and `feedback`, `/myRobot/undock/_action/status`) and publish the common telemetry `/myRobot/telemetry/docking_server` at 1 Hz with the keys `active`, `state`, `goals_total`, `goals_succeeded`, `goals_failed`, `last_error_code`, `last_error_msg`, `strategy`, so that no strategy has to publish telemetry itself (D-20). | unit + node |
-| 012-R73 | `ros2 run vacuum_dock dock_strategy_check <name>` shall run the conformance suite against the named strategy with the fake world and exit non-zero on any failure (section "The acceptance command"). | launch_testing |
-| 012-R74 | The package `vacuum_dock_example` shall be a complete strategy that passes `dock_strategy_check` on both distros and serves as the worked example and the stub (Art. IV). | CI matrix |
-| 012-R75 | A strategy that requires Nav2 shall declare `requires: {nav: true}` and the host shall refuse to start it with `nav:=false`, with a message naming the strategy. | launch_testing |
+| 012-R70 | `vacuum_dock` shall provide `available_strategies()`, `resolve_strategy(name)` and `StrategyError` (pure), reading the manifests in `vacuum_dock/strategies/*.yaml`; an unknown name shall fail with the list of available names, and an invalid manifest with the file and the field; the manager in a manifest shall be `nav` or `core` (any other value is a `StrategyError`). | unit |
+| 012-R71 | Selecting a strategy shall need only `dock_strategy:=<name>`: the launch shall start the nodes of the manifest with the remaps (`cmd_vel`, `dock_robot`, `undock_robot`, `battery_state`), append `docking_server` to the `node_names` of the manager the manifest names, apply the profile adapter and the `sim_slowdown` scaling of the manifest's timeout parameters, without editing our launch files, the supervisor, the mux configuration or `topics.yaml` for the strategies that exist. The launch appends the name in the parameter override of the manager (a list append, no generated files). | launch_testing |
+| 012-R72 | The host node `dock_monitor` (`lifecycle_manager_core`) shall observe the action interface (`/myRobot/dock/_action/status` and `feedback`, `/myRobot/undock/_action/status`) and publish the common telemetry `/myRobot/telemetry/docking_server` at 1 Hz with the keys `active`, `state`, `goals_total`, `goals_succeeded`, `goals_failed`, `last_error_code`, `last_error_msg`, `strategy`, so no strategy has to publish telemetry (D-20). | unit + node |
+| 012-R73 | `ros2 run vacuum_dock dock_strategy_check <name>` shall run the conformance suite against the named strategy with the fake world, print one line per test and exit non-zero on any failure; it shall also verify that every topic the strategy's nodes publish or subscribe, other than the Nav2 and mux interfaces, is declared in `topics.yaml` (Art. I). | launch_testing |
+| 012-R74 | The strategy `stub` (executable `dock_stub` in `vacuum_dock`, manifest `stub`) shall pass `dock_strategy_check` on both distros and is the worked example of the minimum a strategy implements (the node name, the two actions, `mux/docking` only, the manifest). | CI matrix |
 
 ### Pose estimator (`dock_pose_estimator`, ours)
 
@@ -304,7 +303,7 @@ explicitly (as for `robot_radius_m`, D-36).
 
 ## Conformance tests for any dock strategy
 
-`test_dock_conformance.py` in `vacuum_contract_tests`, parametrized by strategy (`example`, `opennav`, and any
+`test_dock_conformance.py` in `vacuum_contract_tests`, parametrized by strategy (`stub`, `opennav`, and any
 installed strategy name through `DOCK_STRATEGY_UNDER_TEST`, which is what `dock_strategy_check <name>` sets). The world is a **fake harness** (not the simulator): a 2D
 kinematic robot driven by the `Twist` on `mux/docking`, a beam model with the course law, TF `map -> my_robot_odom ->
 base_link`, `/myrobot/odom`, a `BatteryState` and mode publisher, a fake `NavigateToPose` server that moves the robot on a
@@ -334,94 +333,57 @@ Nav2 package).
 | C15 | Launch: unknown `dock_strategy` fails with the list; `ia368ii` starts no `docking_server`; others start it; `mux/docking` has exactly one publisher in each case; the `autodocking_server` sink has no subscriber | R20, R21 |
 | C16 | Launch: `beacon:=sim` leaves one publisher per charging-base topic and the remaps are node-scoped (`behaviour_server` subscribes to the real topic); `opennav` with `beacon:=ia368ii` fails | R22 |
 | C17 | `enable_stamped_cmd_vel`, `odom_topic`, `fixed_frame` set explicitly; on Lyrical the `cmd_vel` type is `Twist` | R25, Art. X.3 |
-| C18 | Manifest: valid against the schema; exactly one node named `docking_server`; every node a lifecycle node; the named manager exists or is declared; unknown name gives `StrategyError` with the list | R70 |
-| C19 | Plug and play: the strategy starts with **only** `dock_strategy:=<name>`, with no edit of our files (the test runs from a clean copy of the launch configuration); its nodes appear in the node list of its manager | R71, R23 |
-| C20 | Telemetry: `/myRobot/telemetry/docking_server` at 1 Hz with the keys, and `goals_total` follows the goals sent | R72 |
-| C21 | Private topics: every topic published by the strategy nodes other than `mux/docking`, `/navigate_to_pose` and the two action interfaces is under `/myRobot/dock/` and listed in the manifest | R70, Q-45 |
-| C22 | A strategy with `requires: {nav: true}` is refused with `nav:=false`; a strategy hosted by `own` has its manager started and stopped with it | R75, R23 |
+| C18 | Manifest: valid; exactly one node named `docking_server`; every node a lifecycle node; the manager is `nav` or `core`; an unknown name gives `StrategyError` with the list | R70 |
+| C19 | Selection: the strategy starts with **only** `dock_strategy:=<name>`; `docking_server` appears in the node list of its manager | R71, R23 |
+| C20 | Telemetry (host): `/myRobot/telemetry/docking_server` at 1 Hz with the keys, and `goals_total` follows the goals sent | R72 |
 
 Pure tests (no graph): estimator core (R31, R32), `dock_block`, database generation, `check_dock_site`, `sim_slowdown`
 scaling, `resolve_dock_strategy`, the supervisor rows.
 
-## Plug and play (D-44)
+## Plug and play (D-44, simplified)
 
-### The manifest
+Only what the owner's own use needs.
 
-`dock_strategy.yaml`, installed at `<share>/<package>/dock_strategy.yaml`; the package registers it by installing an empty
-marker file at `share/ament_index/resource_index/vacuum_dock_strategies/<package>` (CMake `ament_index_register_resource`, or
-a `data_files` entry for `ament_python`). One file may declare several strategies.
+**The manifest** `vacuum_dock/strategies/<name>.yaml`:
 
 ```yaml
-schema_version: 1
-strategies:
-  - name: example                      # the value of dock_strategy:=
-    description: "does not move; the minimum a third party must implement"
-    nodes:                             # started by our launch, in this order
-      - {package: vacuum_dock_example, executable: dock_example, name: docking_server,
-         params: [config/example.yaml], lifecycle: true, receives_profile: true}
-    remaps: {}                         # extra remaps; cmd_vel, dock_robot, undock_robot are added by the host
-    lifecycle_manager: own             # nav | core | own
-    requires: {nav: false, beacon: any, ros_packages: []}
-    timeout_params: []                 # parameters of the nodes that sim_slowdown multiplies (012-R24)
-    private_topics: []                 # topics under /myRobot/dock/, checked by dock_strategy_check
-    profile_adapter: null              # optional "module:function": DockProfile -> parameter dict
-    supports: {undock: true}
+name: opennav                        # the value of dock_strategy:=
+nodes:                               # started by our launch
+  - {package: opennav_docking, executable: opennav_docking, name: docking_server, params: [vacuum_dock/config/opennav_docking.yaml]}
+  - {package: vacuum_dock, executable: dock_pose_estimator, name: dock_pose_estimator, manager: core}
+manager: nav                         # nav | core, the manager that owns docking_server
+timeout_params: [dock_approach_timeout, initial_perception_timeout, wait_charge_timeout, rotate_to_dock_timeout]
+profile_adapter: vacuum_dock.core.dock_config:opennav_params   # optional: DockProfile -> parameter dict
 ```
 
-Rules: exactly one node is named `docking_server` and it serves the two actions; every node is a lifecycle node (Art. III.2;
-a plain node needs an entry in `node_classification.yaml` with its reason, D-26); `receives_profile: true` hands the
-`dock.*` block to the node as parameters; `profile_adapter` lets a strategy derive its own configuration from the profile
-(for `opennav` it writes the dock database and `staging_x_offset`), so the launch holds no strategy-specific code. The
-built-in manifests are in `vacuum_dock`: `ia368ii` (`nodes: []`, `supports: {action: false}`, which sets
-`dock_goal_enabled` false) and `opennav` (the stock server in `nav`, plus `dock_pose_estimator` in `core`, `requires: {nav:
-true, beacon: sim}`).
+Built-in manifests: `ia368ii` (no nodes; `dock_goal_enabled` false), `stub` (`dock_stub`, `core`), `opennav`.
 
-### Hosting by manifest
+**Hosting.** The manifest names `nav` or `core`; the launch appends the node name to that manager's `node_names`. **Known
+limit (stated plainly):** a strategy hosted by `core` that fails to activate makes the sequencer declare FAILED_CORE and
+start nothing else (005-R36). Whoever plugs a core-hosted strategy accepts that. An `own` lifecycle manager, discovery
+through the ament index, manifest-declared topics, a parameter-file override and third-party packaging are **future work**,
+not designed here.
 
-The launch reads the manifest and adds each node to the node list of the manager the manifest names. `nav` suits a Nav2
-consumer (D-42, the default). `core` suits a strategy with no Nav2 dependency, with the risk of Q-44. `own` starts a
-`nav2_lifecycle_manager` named `lifecycle_manager_dock_<name>` with `bond_timeout: 0.0` for the strategy's nodes; the launch
-appends it to the sequencer's `managers` after `nav`, and it is **optional-class**: a failure to activate it degrades docking
-(the supervisor ends in `DOCK_FAILED`) and is not fatal (005-R36 amendment, Q-44). A strategy that needs Nav2 and is hosted
-by `core` or `own` must declare `requires: {nav: true}`; the host refuses to start it with `nav:=false`.
+**Topics (Art. I as it stands).** A strategy with private topics adds them to `topics.yaml` in the same change;
+`dock_strategy_check` only verifies that the topics a strategy uses are declared there (012-R73). `dock_pose_estimator`'s
+`/myRobot/dock/detected_pose` is declared that way (Contract needs).
 
-### Discovery and errors
+**Discovery and errors** copy spec 011 (`robot_profile.py`: `available_robots`, `ProfileError`, `resolve_*`; branch
+`feat/robot-descriptor`, PR #81, not on `main`): `available_strategies()`, `StrategyError`, `resolve_strategy(name)`.
 
-`available_strategies()` (pure; lists `get_resources('vacuum_dock_strategies')` and reads each manifest), `StrategyError`
-(names the available strategies and the offending manifest field), `resolve_strategy(name)`; the same style and the same
-test shape as `robot_profile.py` (`available_robots`, `ProfileError`, `resolve_params_file`) of spec 011 (branch
-`feat/robot-descriptor`, PR #81, not on `main`). `ros2 run vacuum_dock dock_strategy_check --list` prints the names.
+**The acceptance command.** `ros2 run vacuum_dock dock_strategy_check <name>` (012-R73). In CI it runs for `stub` and
+`opennav`.
 
-### The acceptance command
+**The stub** (`dock_stub`) is the minimum a strategy implements and the stub of Art. IV: one lifecycle node
+`docking_server` serving the two actions without moving, `mux/docking` only, plus the manifest.
 
-`ros2 run vacuum_dock dock_strategy_check <name> [--report file]` starts the conformance harness (the fake world, 012 C-tests)
-against the strategy, prints one line per test, writes the report, and exits 0 only when every test passes; the same suite
-runs in CI for the built-in strategies (`stub`/`example`, `opennav`). A strategy is *accepted* when the command passes on
-both distros; the default is already `opennav` (D-45), so the simulator run is an acceptance measurement.
+**Not plug and play** (by design): the profile `dock` values, the scene dock and beacon script, the supervisor policy
+(`dock_max_attempts`, the undock rules, the `DOCKING` submode, D-39, D-43), the action contract, `mux/docking` and its
+priority, the common telemetry.
 
-### The worked example
-
-`vacuum_dock_example` is a separate package (what a third party copies): one manifest, one lifecycle node `docking_server`
-(about 80 lines) serving `DockRobot` and `UndockRobot` without moving the robot, publishing only a zero `Twist` on
-`mux/docking`, and a README listing the minimum: the node name, the two actions, the error codes, `mux/docking` only,
-unstamped `Twist`, the manifest. It passes `dock_strategy_check` and is the stub of Art. IV.
-
-### Deliberately not plug and play
-
-The profile `dock` block values (dock pose, beam, staging distance); the scene dock object and its beacon script
-(012-R35, R40); the supervisor policy (`dock_max_attempts`, undock rules, the DOCKING submode, D-39, D-43); the action
-contract itself, the mux input `mux/docking` and its priority 40; the common telemetry topic; the `topics.yaml` entries for
-the contract. A strategy cannot change these: it adapts to them.
-
-### Conflicts with the constitution and the sequencer (for the owner)
-
-- **Art. I:** strategy-private topics need the namespace reading of Q-45.
-- **Art. II:** no conflict; a strategy is not IA368II code. The `ia368ii` strategy keeps the legacy remaps (D-05).
-- **Art. III.2, III.3:** held by the checker (lifecycle nodes only, `mux/docking` only); a plain-node strategy needs a D-26
-  entry.
-- **Sequencer (005-R35, R36):** the static node lists in `lifecycle_core.yaml` and `lifecycle_nav.yaml` become generated at
-  launch; core hosting can make a third-party failure fatal (Q-44); the `own` manager is new to the sequencer and is
-  treated as optional-class.
+**Conflicts with the constitution and the sequencer:** none beyond the limit above. Art. I holds (topics declared, no
+wildcard); Art. II holds; Art. III.2 and III.3 are checked by `dock_strategy_check` (lifecycle nodes only, `mux/docking`
+only).
 
 ## The undock step and the existing requirements (D-43)
 
@@ -461,10 +423,10 @@ flight (T1201). Everything is `since: "012"`. **No `.action` of ours is needed**
   D-05); `max_publishers: 1`.
 - `/myRobot/charging_base/strengthSignal` and `relativeAngle` (**frozen**): owner `my_robot_charging_base_node` with
   `beacon:=sim`; type, QoS and meaning unchanged; note "published continuously, 0.0 = no beam" (D-41); `max_publishers: 1`.
-- `topics`: `/myRobot/telemetry/docking_server` (`DiagnosticArray`, owner `dock_monitor`, 1 Hz; keys `active`, `state`, `goals_total`, `goals_succeeded`, `goals_failed`, `last_error_code`, `last_error_msg`, `strategy`), replacing the per-strategy telemetry; the wildcard namespace `/myRobot/dock/**` (Q-45).
-- Resource type `vacuum_dock_strategies` of the ament index and the manifest schema (section "Plug and play"); launch arguments `dock_strategy` and `dock_params_file`.
-- `lifecycle`: `lifecycle_manager_core` gains `dock_pose_estimator` (opennav only) and `dock_monitor`; `lifecycle_manager_nav` gains `docking_server` (only when
-  the strategy is not `ia368ii`).
+- `topics`: `/myRobot/telemetry/docking_server` (`DiagnosticArray`, owner `dock_monitor`, 1 Hz; keys `active`, `state`, `goals_total`, `goals_succeeded`, `goals_failed`, `last_error_code`, `last_error_msg`, `strategy`), replacing the per-strategy telemetry.
+- Launch arguments `dock_strategy` and `beacon` (no `dock_params_file`); the manifests live in `vacuum_dock/strategies/`, not in the contract.
+- `lifecycle`: `lifecycle_manager_core` gains `dock_pose_estimator` (opennav only) and `dock_monitor`; `lifecycle_manager_nav` gains `docking_server` (appended by the
+  launch, only when the strategy is not `ia368ii`).
 - `parameters.docking_server` (the stock node's parameters we set, values above: `enable_stamped_cmd_vel`, `odom_topic`,
   `fixed_frame`, `base_frame`, `controller.*` caps, timeouts, `max_retries`, `dock_plugins`, `simple_charging_dock.*`,
   `docks`), marked "third-party, set by `opennav_docking.yaml`".
@@ -475,7 +437,7 @@ flight (T1201). Everything is `since: "012"`. **No `.action` of ours is needed**
 - `parameters.supervisor`: `dock_goal_enabled` (true, set by the launch from the strategy manifest; false only for `ia368ii`), `dock_server_wait_s` (10.0), `dock_id` (`home_dock`), `dock_max_attempts` (2),
   `dock_retry_delay_s` (3.0), `dock_feedback_stale_s` (10.0), `dock_action` (`/myRobot/dock`), `undock_action`
   (`/myRobot/undock`), `start_docked` (false; true in the simulator launch), `undock_max_attempts` (2), `undock_retry_delay_s` (3.0), `undock_timeout_s` (60.0 times `sim_slowdown`).
-- `parameters.skeleton_launch` and `parameters.dock_launch`: `dock_strategy` (`opennav`), `beacon` (`sim`), `dock_params_file` (empty).
+- `parameters.skeleton_launch` and `parameters.dock_launch`: `dock_strategy` (`opennav`), `beacon` (`sim`).
 - `parameters.sim_bridge`: node `my_robot_charging_base_node` with `rate_hz` and the `dock.*` signal keys;
   `parameters.sim_bridges_launch` starts it only with `beacon:=sim`.
 
@@ -527,11 +489,11 @@ with the real server in the pocket (T1223).
   reaction to the last approach (`v_linear_min` 0.1 is above its 0.05 floor, but the server stops at the dock).
 - **Q-32 (ros-dev):** sign convention: our bridge gives positive angle = dock on the left (R35); the IA368II placeholder
   steers with `-0.5 * angle` (a sink in non-`ia368ii` runs).
-- **Q-33 (resolved, D-45):** `opennav` is the default now. Acceptance measurements, recorded in the delivery as validated or not validated with numbers: conformance C01 to C22 green on both distros; 2 of 2 dockings from each of 3 start poses (6 dockings, all must succeed) in the simulator (with the undock before each coverage start; all 6 must succeed). Reporting rule: unmet at 2026-12-03 12:00 means the delivery says so plainly.
+- **Q-33 (resolved, D-45):** `opennav` is the default now. Acceptance measurements, recorded in the delivery as validated or not validated with numbers: conformance C01 to C20 green on both distros; 2 of 2 dockings from each of 3 start poses (6 dockings, all must succeed) in the simulator (with the undock before each coverage start; all 6 must succeed). Reporting rule: unmet at 2026-12-03 12:00 means the delivery says so plainly.
   green and 2 of 2 simulator dockings from each of 3 start poses (6 dockings, all must succeed).
 - **Q-34 (settled by D-43):** the global planner cannot plan from the docked pose (measured, the pocket is inside the inflation), so every cycle starts with `UndockRobot`; the open part is Q-43.
 - **Q-43 (open risk, validation task T1219, not a reason to move the dock):** the dock controller must back the robot out of a pocket 0.59 m wide with about 0.11 m margin per side, driving blind (rear bumper only, no rear sensor), possibly inside the costmap inflation where `use_collision_detection` may refuse. If the real controller cannot do it, tune `undock` tolerances and speeds, turn collision detection off for the undock, or use a fixed-distance reverse (`BackUp`/`DriveOnHeading`-style) behind the same action contract; the dock stays where it is.
-- **Q-35 (settled by D-44):** out-of-tree strategies are packages with a manifest, found through the ament index; no plugin registry.
+- **Q-35 (settled by D-44):** no plugin registry; manifests in `vacuum_dock/strategies/`.
   only (Art. IX.1).
 - **Q-36 (sim-operator):** beacon rate at the 0.125 real-time factor; `signal_timeout_s` is wall time.
 - **Q-37 (sim-operator):** the dock and cabinets are not respondable: does the laser see them? If not, the costmap lacks the
@@ -540,19 +502,17 @@ with the real server in the pocket (T1223).
 - **Q-39 (ros-dev):** is the external-detection route enough? If the stock `isDocked` and `isCharging` cannot use the
   beacon contact, the fallback is a C++ `ChargingDock` plugin (two builds, 1.3 and 1.5 APIs, Art. X.4 justification).
 - **Q-40 (resolved, option A):** the default `opennav` `docking_server` runs under `lifecycle_manager_nav` (D-42).
-- **Q-44 (owner, conflict with the sequencer):** a strategy whose manifest says `core` joins `lifecycle_manager_core`; a failure of any core node makes the sequencer declare FAILED_CORE and start nothing else (005-R36). A third-party strategy could therefore stop the whole robot from starting. Proposal: allow `core`, but the host logs a WARN and the sequencer treats a strategy that fails to activate as degraded, not fatal (needs an amendment of 005-R36); recommended hosting for a non-Nav2 strategy is `own`.
-- **Q-45 (owner, Art. I reading):** strategy-private topics (for example `/myRobot/dock/detected_pose`) are not in `topics.yaml`. Proposal: one wildcard entry for the namespace `/myRobot/dock/` ("private to the selected strategy, declared in its manifest, checked by `dock_strategy_check`") instead of one contract change per strategy. Needs the owner to accept that reading of Art. I.1.
 - **Q-41 (sim-operator):** whether the measured docked position (4.100, 5.216) is the TF `base_link` origin or the model
   origin; fixes `dock.sensor_forward_m` and the docked base pose.
 - **Q-42 (resolved, A):** no beam means the profile pose is the prior; the beam refines inside the wedge (D-45).
 
 ## Definition of done
 
-- 012-R01 to R26, R30 to R35, R70 to R75, R41, R50 to R61 tested; conformance C01 to C22 green for `example` and `opennav` on Jazzy and
+- 012-R01 to R26, R30 to R35, R70 to R74, R41, R50 to R61 tested; conformance C01 to C20 green for `stub` and `opennav` on Jazzy and
   Lyrical in Docker.
 - The simulator run (R35, R40, R61): dock scene prepared, strength-versus-distance table recorded, the docking result in
   `deploy/measurements/dock-live.md`.
 - `opennav` is the default (D-45). The delivery reports, for the conformance run and the simulator docking run, **validated**
-  or **not validated** with the numbers (2 of 2 from each of 3 start poses, 6 dockings in all, and C01 to C22 on both distros). If they are not met by
+  or **not validated** with the numbers (2 of 2 from each of 3 start poses, 6 dockings in all, and C01 to C20 on both distros). If they are not met by
   2026-12-03 12:00, the delivery says so plainly; the default does not change and the failure path of D-45 (bounded
   retries, `DOCK_FAILED`, the robot stays where it is) applies.
