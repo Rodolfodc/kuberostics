@@ -252,6 +252,11 @@ explicitly (as for `robot_radius_m`, D-36).
 | 012-R72 | The host node `dock_monitor` (`lifecycle_manager_core`) shall observe the action interface (`/myRobot/dock/_action/status` and `feedback`, `/myRobot/undock/_action/status`) and publish the common telemetry `/myRobot/telemetry/docking_server` at 1 Hz with the keys `active`, `state`, `goals_total`, `goals_succeeded`, `goals_failed`, `last_error_code`, `last_error_msg`, `strategy`, so no strategy has to publish telemetry (D-20). | unit + node |
 | 012-R73 | `ros2 run vacuum_dock dock_strategy_check <name>` shall run the conformance suite against the named strategy with the fake world, print one line per test and exit non-zero on any failure; it shall also verify that every topic the strategy's nodes publish or subscribe, other than the Nav2 and mux interfaces, is declared in `topics.yaml` (Art. I). | launch_testing |
 | 012-R74 | The strategy `stub` (executable `dock_stub` in `vacuum_dock`, manifest `stub`) shall pass `dock_strategy_check` on both distros and is the worked example of the minimum a strategy implements (the node name, the two actions, `mux/docking` only, the manifest). | CI matrix |
+| 012-R75 | **Logs.** Every strategy node and `dock_monitor` shall log at INFO each state transition and each action goal event, each with its reason: goal accepted (with the goal fields), feedback milestones (each change of `state`), result (success, error code, error message, duration), cancel (who asked), retry `n of N`, deactivation with a goal running. `dock_monitor` derives the goal events from the action status and feedback topics, so a stock server that logs little is still covered; the host never logs a bare "failed". | conformance C21 |
+| 012-R76 | **Explicit errors.** Every error shall say what failed, in which component, which parameter or topic is involved, what was expected and what was seen, with a named code (for `DockRobot` the code of its constants, for host errors a named string code such as `DOCK_SERVER_ABSENT`, `NO_BEACON`, `NO_TF`, `NO_ODOM`). An unknown strategy lists the available names (R70). A missing dependency shall be reported by name together with the timeout used: `docking_server` absent (the action `/myRobot/dock` not available within `dock_server_wait_s`), no beacon (no `strengthSignal` within `signal_timeout_s`), no TF (`map -> base_link` not found within its timeout), no odometry (no message on the odometry topic within its timeout). No silent failure: an error that ends a goal reaches the log, the telemetry and, for the supervisor, the notification. | conformance C22 |
+| 012-R77 | **Telemetry carries the error.** `/myRobot/telemetry/docking_server` shall carry `last_error_code`, `last_error_msg` (the explicit text of R76), `last_error_component`, the counters `goals_total`, `goals_succeeded`, `goals_failed`, `retries`, and `missing_dependency` (the name, or empty); it extends the keys of 012-R72. | conformance C20, C23 |
+| 012-R78 | **Readable check report.** `dock_strategy_check <name>` shall print per test one line `PASS` or `FAIL` with the test id, the requirement IDs it verifies, what was checked, the expected value and the measured value; at the end a summary, and on failure a list of the failing requirement IDs, with a non-zero exit code. | conformance C24 |
+| 012-R79 | **Supervisor notifications.** The supervisor shall log at the matching level, and publish in the `Notification` text, the same explicit message for `DOCK_FAILED`, `UNDOCK_FAILED` and `DOCK_REQUEST_FAILED`: the error code and name, the component (`docking_server` or the strategy), the attempt `n of N`, and the missing dependency when there is one, so the user sees what failed and why. | unit (supervisor) + C25 |
 
 ### Pose estimator (`dock_pose_estimator`, ours)
 
@@ -336,6 +341,11 @@ Nav2 package).
 | C18 | Manifest: valid; exactly one node named `docking_server`; every node a lifecycle node; the manager is `nav` or `core`; an unknown name gives `StrategyError` with the list | R70 |
 | C19 | Selection: the strategy starts with **only** `dock_strategy:=<name>`; `docking_server` appears in the node list of its manager | R71, R23 |
 | C20 | Telemetry (host): `/myRobot/telemetry/docking_server` at 1 Hz with the keys, and `goals_total` follows the goals sent | R72 |
+| C21 | Logs: over a full run (success, then a cancelled goal, then a failed goal with a retry) the log has an INFO line for the acceptance with the goal fields, each feedback `state` change, the result with code, message and duration, the cancel with who asked, and `retry n of N` | R75 |
+| C22 | Errors: with no `docking_server`, no beacon, no TF and no odometry in turn, the error text names the component, the topic or parameter, the expected and the seen, and the timeout used; the code is a named code; an unknown strategy lists the names | R76, R70 |
+| C23 | Telemetry error fields: after each failure of C22 `last_error_code`, `last_error_msg`, `last_error_component` and `missing_dependency` are set and the counters follow the goals and retries | R77 |
+| C24 | The `dock_strategy_check` report: one line per test with id, requirement IDs, checked, expected and measured; a seeded failure gives a non-zero exit and lists the failing requirement IDs | R78 |
+| C25 | Supervisor (fake dock server that fails): the `DOCK_FAILED`, `UNDOCK_FAILED` and `DOCK_REQUEST_FAILED` notifications and log lines carry the code and name, the component, `n of N` and the missing dependency | R79 |
 
 Pure tests (no graph): estimator core (R31, R32), `dock_block`, database generation, `check_dock_site`, `sim_slowdown`
 scaling, `resolve_dock_strategy`, the supervisor rows.
@@ -489,7 +499,7 @@ with the real server in the pocket (T1223).
   reaction to the last approach (`v_linear_min` 0.1 is above its 0.05 floor, but the server stops at the dock).
 - **Q-32 (ros-dev):** sign convention: our bridge gives positive angle = dock on the left (R35); the IA368II placeholder
   steers with `-0.5 * angle` (a sink in non-`ia368ii` runs).
-- **Q-33 (resolved, D-45):** `opennav` is the default now. Acceptance measurements, recorded in the delivery as validated or not validated with numbers: conformance C01 to C20 green on both distros; 2 of 2 dockings from each of 3 start poses (6 dockings, all must succeed) in the simulator (with the undock before each coverage start; all 6 must succeed). Reporting rule: unmet at 2026-12-03 12:00 means the delivery says so plainly.
+- **Q-33 (resolved, D-45):** `opennav` is the default now. Acceptance measurements, recorded in the delivery as validated or not validated with numbers: conformance C01 to C25 green on both distros; 2 of 2 dockings from each of 3 start poses (6 dockings, all must succeed) in the simulator (with the undock before each coverage start; all 6 must succeed). Reporting rule: unmet at 2026-12-03 12:00 means the delivery says so plainly.
   green and 2 of 2 simulator dockings from each of 3 start poses (6 dockings, all must succeed).
 - **Q-34 (settled by D-43):** the global planner cannot plan from the docked pose (measured, the pocket is inside the inflation), so every cycle starts with `UndockRobot`; the open part is Q-43.
 - **Q-43 (open risk, validation task T1219, not a reason to move the dock):** the dock controller must back the robot out of a pocket 0.59 m wide with about 0.11 m margin per side, driving blind (rear bumper only, no rear sensor), possibly inside the costmap inflation where `use_collision_detection` may refuse. If the real controller cannot do it, tune `undock` tolerances and speeds, turn collision detection off for the undock, or use a fixed-distance reverse (`BackUp`/`DriveOnHeading`-style) behind the same action contract; the dock stays where it is.
@@ -508,11 +518,11 @@ with the real server in the pocket (T1223).
 
 ## Definition of done
 
-- 012-R01 to R26, R30 to R35, R70 to R74, R41, R50 to R61 tested; conformance C01 to C20 green for `stub` and `opennav` on Jazzy and
+- 012-R01 to R26, R30 to R35, R70 to R74, R41, R50 to R61 tested; conformance C01 to C25 green for `stub` and `opennav` on Jazzy and
   Lyrical in Docker.
 - The simulator run (R35, R40, R61): dock scene prepared, strength-versus-distance table recorded, the docking result in
   `deploy/measurements/dock-live.md`.
 - `opennav` is the default (D-45). The delivery reports, for the conformance run and the simulator docking run, **validated**
-  or **not validated** with the numbers (2 of 2 from each of 3 start poses, 6 dockings in all, and C01 to C20 on both distros). If they are not met by
+  or **not validated** with the numbers (2 of 2 from each of 3 start poses, 6 dockings in all, and C01 to C25 on both distros). If they are not met by
   2026-12-03 12:00, the delivery says so plainly; the default does not change and the failure path of D-45 (bounded
   retries, `DOCK_FAILED`, the robot stays where it is) applies.

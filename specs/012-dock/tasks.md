@@ -42,7 +42,7 @@ tasks run in parallel from day 1.
   (012-R25, R40 to R42; D-37)
 - [ ] **T1206** Conformance suite written against the contract before any strategy: `dock_world.py` (2D kinematic robot,
   course beam law, TF, odometry, battery and mode publisher, fake `NavigateToPose` that can fail or hang) and
-  `test_dock_conformance.py` C01 to C17 parametrized by strategy. It must be red without a strategy. ROS domain: range
+  `test_dock_conformance.py` C01 to C25 parametrized by strategy. It must be red without a strategy. ROS domain: range
   190-219 of `vacuum_contract_tests`, serialized with its owner. Owner: ros-dev. Depends on: T1201. (012-R01 to R16, R20 to
   R22, R25; Art. IV.2, V)
 - [ ] **T1210** [P] Beacon bridge: `beacon_core.py` tests first (fake `SimClient`: continuous publication, 0.0 outside the
@@ -60,10 +60,10 @@ tasks run in parallel from day 1.
   checks that the topics used are in `topics.yaml`), and `dock_stub` (the stub strategy: a lifecycle node `docking_server`
   serving `DockRobot` and `UndockRobot` without moving; succeeds when the fake beam shows contact strength, else error 904);
   `dock.launch.py` starting any strategy with the fake world; `dock_strategy_check stub` green on Jazzy and Lyrical in
-  Docker. Owner: ros-dev. Depends on: T1206, T1226. (012-R01 to R10, R13, R14, R26, R60, R72 to R74)
+  Docker; logs, explicit errors, error fields in the telemetry and the readable check report are part of this task (C21 to C24). Owner: ros-dev. Depends on: T1206, T1226. (012-R01 to R10, R13, R14, R26, R60, R72 to R78)
 - [ ] **T1208** Supervisor rows, tests first (`SubmodeMachine` tables with a fake dock client: every row of the plan, attempt
   counter, stale feedback, regression with `dock_goal_enabled` false), then the action clients and parameters. Owner:
-  ros-dev. Depends on: T1201. (012-R50 to R58)
+  ros-dev. Depends on: T1201. (012-R50 to R58, R79; C25)
 - [ ] **T1211** Launch wiring: first read how `skeleton.launch.py` builds `IA368II_REMAPS` and report whether the `myrobot`
   outputs can be remapped per node (if not, escalate, Art. II item 3). Then, using the T1226 helpers (the manager node-name append is a list append in the launch), the `dock_strategy` and `beacon` arguments, the
   remaps, `dock_goal_enabled`, `lifecycle_core.yaml`, `lifecycle_nav.yaml`, `node_classification.yaml`, `sim_slowdown`
