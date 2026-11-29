@@ -26,6 +26,8 @@ class RobotProfile:
     joint_sign: float = -1.0              # wheel travel = joint_sign * joint angle * radius (forward = negative)
     drive_mode: str = 'signals'           # 'signals': <h>leftVel/<h>rightVel read by python_controler (myRobot);
     #                                       'joints': sim.setJointTargetVelocity on the motors (011-R03)
+    forward_yaw_offset: float = math.pi / 2  # rad, ROS heading = model yaw + this (ground_truth odometry, 011-R04):
+    #                                       pi/2 = model drives along local +Y (myRobot), 0.0 = local +X (P3-DX)
     # --- laser (model: distSignal on /myRobot, 452 beams) ---
     scan_num_beams: int = 452             # expected; the real count is taken from the data (warning on mismatch)
     scan_angle_min: float = -math.pi / 2  # rad, beam 0 = right side
