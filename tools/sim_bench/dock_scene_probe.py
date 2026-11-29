@@ -80,4 +80,15 @@ for d, lat, rel in cases:
     if s is not None:
         note = 'dist=%.3f' % ((1 - s) * 2.0)
     print('%6.2f %6.2f %7.1f | %9.3f | %9s %9s | %s' % (d, lat, rel, 1 - d / 2, None if s is None else round(s, 3), None if ang is None else round(ang, 3), note))
+# a non-robot object in the beam must give no signal: park the robot away and put a detectable cuboid on the beam axis
+temps = []
+for d in (0.5, 1.2):
+    cub = sim.createPrimitiveShape(sim.primitiveshape_cuboid, [0.1, 0.1, 0.1])
+    sim.setObjectPosition(cub, sim.handle_world, [dp[0] + ax[0] * d, dp[1] + ax[1] * d, 0.13])
+    sim.setObjectInt32Param(cub, sim.shapeintparam_static, 1)
+    temps.append(cub)
+sim.setObjectPosition(robot, sim.handle_world, [dp[0] + ax[0] * 1.8 + nx[0] * 1.0, dp[1] + ax[1] * 1.8 + nx[1] * 1.0, 0.08])   # robot well outside the beam
+s, ang = read()
+print('non-robot cuboids on the beam axis at 0.5 m and 1.2 m, robot outside the beam: strength %s relAngle %s (expected None None)' % (s, ang))
+sim.removeObjects(temps)
 sim.stopSimulation()

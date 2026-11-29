@@ -1,7 +1,7 @@
 # Battery low threshold 50 %: run on the integrated stack
 
 Local-only measurements (Art. V), CoppeliaSim 4.10.0, display ON (GUI), House scene copy with the dock at base (4.100, 5.386) yaw -180 and the combined model
-`myRobotLaserFixed.ttm` docked at (4.100, 5.216) yaw 0 (docking sensor made the only detectable robot shape, see DOCK_SCENE_FACTS.md). Stack: `full_live_up.sh`
+`myRobotLaserFixed.ttm` docked at (4.100, 5.216) yaw 0 (that run used the earlier Kinect-hidden workaround; since then the dock script itself accepts any robot object, see DOCK_SCENE_FACTS.md). Stack: `full_live_up.sh`
 container (jazzy), vacuum sim bridges, Nav2, real coverage/escape/stuck nodes, supervisor with dock-when-idle, sequencer; the IA368II nodes started by
 `battery50_launch.sh`. Map from `dock_scene_map.py` (kitchen box, coverage rectangle x 0.8..4.38, y 2.0..5.35, 8.8 m2 free). Raw logs stay in the ignored `.sim/run50/`.
 

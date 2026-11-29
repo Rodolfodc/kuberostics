@@ -14,7 +14,9 @@ nothing here ever saves a scene.
 
 Pose: x, y in metres in the simulator world frame (the map frame of the bridges); yaw in degrees is the direction of
 the beam, counter-clockwise from +x (default -90: toward world -y; the course scene has the beam along +y, yaw 90; the pose 0,0 is inside a House wall).
-`unocclude` clears the 'detectable' flag of every robot shape except /myRobot/dockingSensor: a proximity sensor reports only the NEAREST
+`add` also installs the relaxed beacon rule (patch_beacon), so the stock model with a detectable Kinect works: `unocclude` is NOT needed any more and is
+kept only as an optional experiment (it hides the Kinect from every proximity sensor, which the owner decided not to do).
+`unocclude` (optional, not used) clears the 'detectable' flag of every robot shape except /myRobot/dockingSensor: a proximity sensor reports only the NEAREST
 detectable object, and the Kinect (body, base, glass) sits 1 cm in front of the docking sensor, so with it detectable the beam
 never reports the docking sensor and the beacon stays silent. It changes the working copy only (not the .ttm).
 `dock-robot` places /myRobot on the dock (needs a stopped simulation): robot origin `--robot-offset` metres from the dock origin along
@@ -26,6 +28,7 @@ moving an existing dock works in any state.
 import argparse
 import math
 import os
+import re
 import sys
 
 from coppeliasim_zmqremoteapi_client import RemoteAPIClient
@@ -41,6 +44,70 @@ def require_working_copy(sim, port):
     want = os.path.realpath(os.path.join(REPO, '.sim', f'scene-{port}.ttt'))
     if path != want:
         raise SystemExit(f'refusing: the open scene is {path}, not the working copy {want}')
+
+
+MARKER = '-- bench: relaxed robot rule'
+OLD_STRENGTH = """    state,distance, detectPoint,detectedObjectHandle=sim.readProximitySensor(beaconHandle)
+    signalStrength= 1 - distance / maxSignalDistance
+    if detectedObjectHandle== dockingSensorHandle then
+        return signalStrength, relativeAngle
+"""
+NEW_STRENGTH = """    state,distance, detectPoint,detectedObjectHandle=sim.readProximitySensor(beaconHandle)
+    -- bench: relaxed robot rule. Any object of the robot hit by the beam (the Kinect sits 1 cm in front of the docking sensor) counts; the
+    -- strength is measured from the poses to the docking sensor front face (half thickness 0.005), so it does not depend on what the beam hit.
+    local owner=sim.getObjectParent(dockingSensorHandle)
+    local mine=false
+    local h=detectedObjectHandle
+    while state==1 and h~=nil and h~=-1 do
+        if h==owner then mine=true break end
+        h=sim.getObjectParent(h)
+    end
+    if mine then
+        local bp=sim.getObjectPosition(beaconHandle, -1)
+        local dd=math.sqrt((roombaPos[1]-bp[1])^2+(roombaPos[2]-bp[2])^2+(roombaPos[3]-bp[3])^2)-0.005
+        local sgn=1 - dd / maxSignalDistance
+        if sgn<0 then return nil,nil end
+        return sgn, relativeAngle
+"""
+OLD_CHARGE = r"        res,dist,dp,detectedHandle=sim\.readProximitySensor\(sensorHandle\)\n.*?print\(\"beacon: \",res, sim\.getObjectAlias\(detectedHandle\),checkIfRobot\(detectedHandle\) \)\n"
+NEW_CHARGE = """        res,dist,dp,detectedHandle=sim.readProximitySensor(sensorHandle)
+        -- bench: relaxed robot rule. The robot is the ancestor model whose alias starts with myRobot; the distance is the one of its docking sensor.
+        local robotBase=nil
+        local hh=detectedHandle
+        while res==1 and hh~=nil and hh~=-1 do
+            if sim.getBoolProperty(hh,'modelBase') and string.sub(sim.getObjectAlias(hh),1,7)=="myRobot" then robotBase=hh break end
+            hh=sim.getObjectParent(hh)
+        end
+        detectedHandle=robotBase
+        if robotBase~=nil then
+            local dsh=sim.getObject("/"..sim.getObjectAlias(robotBase).."/dockingSensor")
+            local bp=sim.getObjectPosition(sensorHandle,-1)
+            local dpp=sim.getObjectPosition(dsh,-1)
+            dist=math.sqrt((dpp[1]-bp[1])^2+(dpp[2]-bp[2])^2+(dpp[3]-bp[3])^2)-0.005
+        end
+        print("beacon: ",res, robotBase and sim.getObjectAlias(robotBase) or "-", dist)
+"""
+
+
+def patch_beacon(sim):
+    """Installs the relaxed robot rule in /chargingBase/beacon (text patch of the loaded script; idempotent, working copy only).
+    Approach signals and the Charging rule accept any object of the robot, not only /myRobot/dockingSensor, and the distance is taken to the
+    docking sensor front face from the poses, so the strength stays 1 - d/2 with d to the docking sensor. Non-robot objects still give nothing."""
+    sc = sim.getObject('/chargingBase/beacon')
+    code = sim.getStringProperty(sc, 'code').replace('\r\n', '\n')
+    if MARKER in code:
+        print('beacon script: relaxed rule already installed')
+        return
+    # the course text has trailing spaces on some lines: match ignoring trailing whitespace
+    code = '\n'.join(l.rstrip() for l in code.split('\n'))
+    old_norm = '\n'.join(l.rstrip() for l in OLD_STRENGTH.split('\n'))
+    code2, n1 = code.replace(old_norm, NEW_STRENGTH), code.count(old_norm)
+    code3, n2 = re.subn(OLD_CHARGE, lambda m: NEW_CHARGE, code2, flags=re.S)
+    if n1 != 1 or n2 != 1:
+        raise SystemExit('beacon script differs from the course text (%d, %d matches): patch not applied, nothing changed' % (n1, n2))
+    code = code3
+    sim.setStringProperty(sc, 'code', MARKER + '\n' + code)
+    print('beacon script: relaxed robot rule installed')
 
 
 def find(sim, path):
@@ -129,6 +196,7 @@ def main():
         print('/chargingBase already in the scene: only moving it')
     # the course dock: beam sensor 8 cm above the base origin, sensing axis (local z) along the base +y. After a simulation stop the
     # simulator restored a stale pose of this child once (observed: beam 7.5 m away from the base), so it is re-asserted here and read back.
+    patch_beacon(sim)
     beam = sim.getObject('/chargingBase/ir_beam')
     sim.setObjectPosition(beam, base, [0.0, 0.0, 0.08])
     sim.setObjectOrientation(beam, base, [-math.pi / 2, 0.0, 0.0])

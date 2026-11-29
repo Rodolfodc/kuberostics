@@ -39,12 +39,22 @@ Beam (`ir_beam`): pyramid volume, near face 5 x 5 cm, far face 50 cm wide x 5 cm
 
 ## Measured on the House scene copy (stock `models/myRobot.ttm` loaded, dock added by `dock_scene_setup.py`)
 
-- Beam against the full model: the Kinect (body 28 x 6 x 4 cm, base and glass) sits 1 cm IN FRONT of the docking sensor and inside the beam's height
-  band, so the beam reports the Kinect, never the docking sensor, and no signal appears (all 18 probe poses silent). Setting `detectable` false on the
-  Kinect shapes (`dock_scene_setup.py unocclude`, working copy only) fixes it: every pose inside the beam then gives signals.
-- Probe (`dock_scene_probe.py`, docking sensor at distance d along the beam axis, lateral l): strength = 1 - d/2 within +0.002 (0.977 at d 0.05,
-  0.502 at 1.0, 0.052 at 1.9); None at d 2.2; lateral 0.10 m at d 1.0 seen, 0.20 m not; relative angle sign: robot turned counter-clockwise by 30 deg
-  gives -0.524 (dock on the right), clockwise +0.523; 180 deg gives 3.141.
+- RESOLVED (owner decision, Q-38): the Kinect (body 28 x 6 x 4 cm, base and glass) sits 1 cm in front of the docking sensor inside the beam's height band, so with the
+  course rule (the beam must hit exactly `/myRobot/dockingSensor`) and the stock model the beam reports the Kinect and no signal appears (all 18 probe poses silent; the beam read
+  `/myRobot/kinect` at 0.072 m in the docked pose). The model is NOT changed and the Kinect stays detectable. Instead `dock_scene_setup.py add` installs a relaxed rule in the
+  working-copy beacon script (`patch_beacon`, marker `-- bench: relaxed robot rule`): the approach signals are published when the beam hits ANY object of the robot (the detected object is `/myRobot`
+  or a descendant), and the Charging rule uses the same test (the original rule looked at the detected object's parent, which is `kinect` for a Kinect hit and fails). The strength no longer
+  comes from the beam reading (which would be measured to the Kinect glass, about 1 to 2 cm short): it is `1 - d / 2` with d = distance from the beam sensor to the docking sensor
+  centre from the poses minus 0.005 (the front face), so the contract is unchanged (strength = 1 - d/2, d to the docking sensor front face; RelativeAngle from the docking sensor pose,
+  positive = dock on the left; a strength below 0 is not published). Objects that are not part of the robot are still ignored.
+  Side effect to know: the Kinect is 28 cm wide, so the beam can now see the robot when the docking sensor is just outside the wedge: lateral 0.20 m at d = 1.0 m now gives signals
+  (strength 0.493, angle 0.197; before: silent), lateral 0.10 m unchanged. `dock_scene_setup.py unocclude` is kept only as an optional experiment and is not used.
+- Probe (`dock_scene_probe.py`, stock model with the Kinect detectable and the relaxed rule; docking sensor centre at distance d along the beam axis, lateral l): strength = 1 - (d - 0.005)/2, i.e. within +0.002 of 1 - d/2
+  (0.977 at d 0.05, 0.502 at 1.0, 0.052 at 1.9; identical to the numbers measured with the Kinect hidden); None at d 2.2; lateral 0.10 m at d 1.0 seen (0.500, angle 0.099), 0.20 m seen (0.493, 0.197, see above); relative angle sign: robot turned counter-clockwise by 30 deg
+  gives -0.524 (dock on the right), clockwise +0.523; 180 deg gives -3.142 here (+3.141 with the Kinect hidden: the wrap at pi).
+  Two cuboids on the beam axis (0.5 m and 1.2 m) with the robot outside the beam: no signal. Docked pose (4.100, 5.216) with the stock model: 0.961 (0.9608 over 4 s, -0.0016 rad).
+- Charging flag, caught live (`dock_scene_charge_probe.py`: battery script switched off for the test, flag polled each step, Beacon set): `<handle>Charging` = 1 at simulation time 1.00 s with the stock model docked at
+  (4.100, 5.216); without the relaxed Charging rule that path would not fire (parent of the Kinect hit is `kinect`).
 - Live on the ROS topics (course `charging_base_node` in a jazzy container, robot driven by our `my_robot_cmd_vel_node` at 0.15 m/s from d = 1.2 m,
   slow simulator): 154 strength messages, each within about +-0.006 of 1 - d/2 against the logged pose (0.403 at d 1.197, 0.914 at 0.170, 0.963 at 0.087); relative
   angle 0.000 on the axis and growing quickly (-0.25, -0.54) in the last centimetres as the sensor passes the dock origin. The `Charging` flag and a CHARGING
@@ -84,4 +94,4 @@ Beam (`ir_beam`): pyramid volume, near face 5 x 5 cm, far face 50 cm wide x 5 cm
 ## Local-only helpers (all need a simulator; Art. V)
 
 `dock_scene_inspect.py` (object and script dump), `dock_scene_setup.py` (`export`, `add`, `unocclude`, `dock-robot`; works only on `.sim/scene-<port>.ttt`),
-`dock_scene_probe.py`, `dock_scene_wheel_scale.py`, `dock_scene_reach.py`, `dock_scene_drive_log.py`, `dock_scene_topics_probe.py`, `dock_scene_live_check.sh`, `dock_scene_shots.py`.
+`dock_scene_probe.py`, `dock_scene_wheel_scale.py`, `dock_scene_reach.py`, `dock_scene_drive_log.py`, `dock_scene_topics_probe.py`, `dock_scene_live_check.sh`, `dock_scene_shots.py`, `dock_scene_charge_probe.py`.
