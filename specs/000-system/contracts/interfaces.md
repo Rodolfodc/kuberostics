@@ -57,9 +57,9 @@ Codes in use (checked against the code on `main`; the registry is documentation,
 | `NAV_UNAVAILABLE` | WARN | `lifecycle_sequencer` | `lifecycle_manager_nav` did not become active; no automatic motion (005-R36) | `vacuum_bringup/manager_sequencer.py` |
 | `OPTIONAL_UNAVAILABLE` | WARN | `lifecycle_sequencer` | `lifecycle_manager_optional` did not become active; running without it, Art. VII (005-R36) | `vacuum_bringup/manager_sequencer.py` |
 | `STOP_GUARD_LOST` | ERROR | `lifecycle_sequencer` | `stop_guard` left `active` while running; nav deactivated (005-R36) | `vacuum_bringup/manager_sequencer.py` |
-| `COVERAGE_DONE` | INFO | `supervisor` | `cover_room` ended with success while the mode is CLEANING; docking requested. Only with `dock_after_coverage` true (005-R30) | `vacuum_supervisor/submode_machine.py` (branch `feat/supervisor-coverage-rows`, not on `main` yet) |
-| `COVERAGE_FAILED` | WARN | `supervisor` | `cover_room` ended with failure while the mode is CLEANING; docking requested. Only with `dock_after_coverage` true (005-R30) | `vacuum_supervisor/submode_machine.py` (branch `feat/supervisor-coverage-rows`, not on `main` yet) |
-| `DOCK_REQUEST_FAILED` | ERROR | `supervisor` | mode still CLEANING after the request, `dock_request_timeout_s` later; stays in NONE. Only with `dock_after_coverage` true (005-R30) | `vacuum_supervisor/submode_machine.py` (branch `feat/supervisor-coverage-rows`, not on `main` yet) |
+| `COVERAGE_DONE` | INFO | `supervisor` | `cover_room` ended with success while the mode is CLEANING; docking requested when the dock-when-idle rule allows it (`dock_after_coverage`, default true, 005-R30) | `vacuum_supervisor/submode_machine.py` |
+| `COVERAGE_FAILED` | WARN | `supervisor` | `cover_room` ended with failure while the mode is CLEANING; docking requested when the dock-when-idle rule allows it (`dock_after_coverage`, default true, 005-R30) | `vacuum_supervisor/submode_machine.py` |
+| `DOCK_REQUEST_FAILED` | ERROR | `supervisor` | mode still CLEANING after the request, `dock_request_timeout_s` later; stays in NONE and does not resend in that idle episode (005-R30) | `vacuum_supervisor/submode_machine.py` |
 
 ## msg/OffloadStatus.msg (spec 009a)
 

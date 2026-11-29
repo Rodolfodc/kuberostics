@@ -27,6 +27,7 @@ import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import SetParametersResult
 # RCLError is not re-exported by a public rclpy module on Jazzy; this path works on Jazzy and Lyrical.
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
@@ -52,6 +53,8 @@ ODOM_MAX_AGE_S = 1.0       # odometry older than this is "lost": the escape fail
 DEACTIVATE_WAIT_S = 1.0     # deactivation waits this long for a running goal to brake and end
 ODOM_GRACE_S = 1.0         # a goal waits this long for the first odometry before failing without moving
 SCAN_MAX_AGE_S = 1.0       # a laser older than this gives no clearance (None = not clear)
+# Not scaled by sim_slowdown: they are constants, not contract parameters (Art. I). Odometry and laser arrive every
+# 0.52 s wall at a real time factor of 0.19, so 1.0 s still holds; below about 0.1 they would need parameters.
 
 CONFIG_PARAMS = ('reverse_m', 'rear_clearance_m', 'turn_deg_base', 'turn_deg_step', 'front_clearance_m',
                  'max_attempts', 'fallback_forward_m', 'reverse_speed_m_s', 'turn_speed_rad_s',
@@ -79,6 +82,7 @@ class EscapeServerNode(LifecycleNode):
         self.declare_parameter('policy_check_period_s', 10.0)
         self.declare_parameter('policy_range_cap_m', 2.0)
         self.declare_parameter('mode_topic', '/myRobot/behaviour/mode')
+        self.add_on_set_parameters_callback(self._on_set_parameters)
         self._lock = threading.Lock()
         self._active = False
         self._generation = 0      # bumped on every activate/deactivate: goals of an old generation abort
@@ -128,6 +132,25 @@ class EscapeServerNode(LifecycleNode):
         values = {name: self.get_parameter(name).value for name in CONFIG_PARAMS}
         values['max_attempts'] = int(values['max_attempts'])
         return EscapeConfig(**values)
+
+    def _on_set_parameters(self, params) -> SetParametersResult:
+        """Refuses a runtime change that would make the configuration invalid (005-R11 c): without this the error
+        would surface inside the goal callback and the goal would end "Goal state not set, assuming aborted".
+        Change several budgets together with set_parameters_atomically."""
+        values = {name: self.get_parameter(name).value for name in CONFIG_PARAMS}
+        for param in params:
+            if param.name in values:
+                values[param.name] = param.value
+        try:
+            values['max_attempts'] = int(values['max_attempts'])
+            problems = EscapeConfig(**values).validate()
+        except (TypeError, ValueError) as exc:
+            problems = [str(exc)]
+        if problems:
+            reason = '; '.join(problems)
+            self.get_logger().error(f'parameter change refused: {reason}')
+            return SetParametersResult(successful=False, reason=reason)
+        return SetParametersResult(successful=True)
 
     def _stub(self) -> OutcomeStub:
         p = self.get_parameter

@@ -1,45 +1,50 @@
+%% Lifecycle managers as built on the integration branch (main_local 14e05f7, 2026-11-29). Text: docs/lifecycle-managers.md.
 flowchart TB
   classDef plain fill:#fff3cd,stroke:#b58900,color:#000
   classDef life fill:#d4edda,stroke:#2e7d32,color:#000
   classDef planned fill:#eeeeee,stroke:#777,color:#555
   classDef third fill:#eeeeee,stroke:#777,color:#000,stroke-dasharray: 4 3
 
-  LAUNCH(["skeleton.launch.py<br/>starts everything, then the sequencer takes over"])
+  LAUNCH(["skeleton.launch.py<br/>with_sequencer:=true: the sequencer starts the managers<br/>default false: core autostarts, nav (nav:=true) autostarts on its own, no order"])
 
-  subgraph PLAIN["Plain nodes (no state for a manager to control)"]
-    SEQ["lifecycle_sequencer<br/>orchestrates the managers (merged, #25)<br/>opt-in: with_sequencer, default false"]:::plain
-    MUX["twist_mux · wheel bridge · teleop<br/>third-party, Art. II"]:::third
+  subgraph PLAIN["Plain nodes (no state for a manager to control, D-26)"]
+    SEQ["lifecycle_sequencer<br/>opt-in: with_sequencer (default false)<br/>skips managers without nodes, grace poll 5 s,<br/>resends once only if no node is in transition,<br/>worst case 2 x (30 + 5) = 70 s per manager"]:::plain
+    MUX["twist_mux · wheel bridge (stock or vacuum_sim_bridge) · teleop<br/>map_tf_static (map_tf:=true)"]:::third
   end
 
   subgraph IA["IA368II lifecycle_manager (unchanged, own config)"]
     BEH["behaviour_server · myrobot · servers"]:::life
   end
 
-  subgraph CORE["1. lifecycle_manager_core · autostart"]
+  subgraph CORE["1. lifecycle_manager_core · bond_timeout 0.0"]
     SG["stop_guard (first)"]:::life
-    ACT["coverage_server · escape_server · stuck_detector"]:::life
+    ACT["coverage_server · escape_server · stuck_detector<br/>stub or real (real_coverage, real_nodes), same names"]:::life
     SUP["supervisor (last)"]:::life
-    MAPN["room_segmenter · odom_tf_bridge · exploration_server<br/>planned, not yet in lifecycle_core.yaml"]:::planned
   end
 
-  subgraph NAV["2. lifecycle_manager_nav · autostart false · node list empty today"]
-    PL["planner_server<br/>planned"]:::planned
-    CT["controller_server<br/>planned"]:::planned
-    BT["bt_navigator<br/>planned"]:::planned
+  subgraph NAV["2. lifecycle_manager_nav · autostart false · bond_timeout 0.0 · only with nav:=true"]
+    PL["planner_server"]:::life
+    CT["controller_server<br/>publishes on mux/nav"]:::life
+    BT["bt_navigator"]:::life
   end
 
-  subgraph OPT["3. lifecycle_manager_optional · autostart false"]
-    MQ["MQTT bridge etc. (spec 009b, planned, list empty for now)"]:::planned
+  subgraph OPT["3. lifecycle_manager_optional · not launched by the skeleton (an empty node list aborts)"]
+    MQ["MQTT bridge, cloud sync (spec 009b, planned)"]:::planned
+  end
+
+  subgraph NOMGR["Lifecycle nodes outside the skeleton managers"]
+    MAPN["room_segmenter · exploration_server<br/>own launch with autostart, not yet in lifecycle_core.yaml (T316)"]:::life
+    DET["detection chain (detection.launch.py)<br/>its own lifecycle_manager_optional, autostart true<br/>(same name as 3: never both with nodes)"]:::life
   end
 
   LAUNCH --> MUX
   LAUNCH --> IA
   LAUNCH --> SEQ
-  SEQ -- "start, wait is_active" --> CORE
-  CORE -- "then, wait is_active" --> NAV
-  NAV -- "then (when present)" --> OPT
+  SEQ -- "1. startup, wait is_active" --> CORE
+  CORE -- "2. then (nav:=true), wait is_active" --> NAV
+  NAV -. "3. then, when it has nodes" .-> OPT
   SG --> ACT --> SUP
   PL --> CT
   BT --> CT
 
-  SEQ -. "shutdown, reverse: optional, nav, core<br/>stop_guard is the last to go down" .-> OPT
+  SEQ -. "shutdown: reverse order of the started managers<br/>nav, then core; stop_guard is the last to go down" .-> CORE

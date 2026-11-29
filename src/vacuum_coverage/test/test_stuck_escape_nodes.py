@@ -347,3 +347,23 @@ def test_005_R26_declared_parameters_cover_the_contract_block(rig):
         assert not missing, f'{block} does not declare {missing}'
         undeclared = sorted(n for n in declared - set(params[block]) if n not in IGNORED)
         assert not undeclared, f'{block} declares parameters missing from the contract: {undeclared}'
+
+
+def test_005_R11_configure_fails_when_the_budgets_do_not_fit_the_timeout(rig):
+    """primary + fallback must stay below default_timeout_s; refused at configure with a log, not in a goal."""
+    r = rig(escape=[('primary_budget_s', 50.0), ('fallback_budget_s', 50.0), ('default_timeout_s', 100.0)],
+            world={}, up=False)
+    assert r.escape.trigger_configure() == TransitionCallbackReturn.FAILURE
+
+
+def test_005_R11_a_runtime_change_that_breaks_the_configuration_is_refused(rig):
+    r = rig(escape=[], world={})
+    results = r.escape.set_parameters([Parameter('default_timeout_s', value=10.0)])
+    assert not results[0].successful
+    assert 'default_timeout_s' in results[0].reason
+    assert r.escape.get_parameter('default_timeout_s').value == 17.0
+    # a valid change together is accepted atomically (what a rescale does)
+    result = r.escape.set_parameters_atomically([Parameter('primary_budget_s', value=30.0),
+                                                 Parameter('fallback_budget_s', value=69.0),
+                                                 Parameter('default_timeout_s', value=102.0)])
+    assert result.successful

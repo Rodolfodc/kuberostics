@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Live checks of the vacuum_sim_bridge nodes against ground truth from the simulator (local-only, Art. V).
-Runs inside the ROS container (rclpy + coppeliasim_zmqremoteapi_client), ROS_DOMAIN_ID 77, with the four bridges and
+Runs inside the ROS container (rclpy + coppeliasim_zmqremoteapi_client), ROS_DOMAIN_ID 231, with the four bridges and
 twist_mux running (tools/sim_bench/bridge_live_start.sh) and the simulator loaded by bridge_live_setup.py.
 Usage: bridge_live_checks.py [scan] [camera] [drive] [turn] [tf]   (default: all, in that order)
 Ground truth: a probe ray sensor created in the scene (removed at the end) and the world pose of the model."""
