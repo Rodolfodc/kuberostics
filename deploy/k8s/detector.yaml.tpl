@@ -1,5 +1,7 @@
 # Rendered by infra/modules/workloads (templatefile) and by scripts/check-cloud.sh; one source of truth for kubeconform and Terraform.
-# Transport: ${transport} (Q-06, not yet confirmed by the project owner; see infra/README.md).
+# Transport: ${transport} (Q-06: zenoh-bridge-ros2dds confirmed by the project owner; see infra/README.md).
+# DDS isolation (deploy/bridge/README.md): the DDS graph of this Pod lives on its own domain (232, the spare of the table in
+# specs/000-system/spec.md section 7) and on the loopback interface only, so no DDS traffic leaves the Pod except through the bridge.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -90,6 +92,9 @@ spec:
           env:
             - {name: HOME, value: /tmp}
             - {name: ROS_LOG_DIR, value: /tmp/ros-log}
+            - {name: ROS_DOMAIN_ID, value: "232"}
+            - {name: ROS_AUTOMATIC_DISCOVERY_RANGE, value: LOCALHOST}
+            - {name: CYCLONEDDS_URI, value: '${dds_loopback_uri}'}   # loopback interface only, no multicast (deploy/bridge/README.md)
 %{ endif ~}
           resources:
             requests: {cpu: "${detector_cpu_request}", memory: ${detector_memory_request}}
@@ -114,11 +119,12 @@ spec:
           image: ${bridge_image}
           env:
             - {name: ROS_AUTOMATIC_DISCOVERY_RANGE, value: LOCALHOST}
+            - {name: ROS_DOMAIN_ID, value: "232"}
             - {name: ROS_DISTRO, value: ${ros_distro}}
-            # Re-announce the DDS participant every second: with the default interval a node that starts after the bridge
-            # (the Pod needs about 30 s to start, the model itself loads in about 2 s) is not discovered and no route is created.
+            # Loopback-only DDS with unicast discovery on localhost, re-announced every second: with the default interval a node
+            # that starts after the bridge (the Pod needs about 30 s to start) is not discovered and no route is created.
             - name: CYCLONEDDS_URI
-              value: "<CycloneDDS><Domain><Discovery><SPDPInterval>1s</SPDPInterval></Discovery></Domain></CycloneDDS>"
+              value: '${dds_loopback_uri}'
           args: ["-l", "tcp/0.0.0.0:7447", "--no-multicast-scouting", "--rest-http-port", "8000", "-c", "/cfg/bridge.json5"]
           ports: [{containerPort: 7447}]
           resources:

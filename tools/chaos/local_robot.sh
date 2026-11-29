@@ -23,6 +23,8 @@ done
 IMG="vacuum-detector:$DISTRO" NAME=chaos-robot BR=chaos-robot-bridge
 DOMAIN="${CHAOS_DOMAIN_ID:-50}"
 W="$REPO/tools/chaos/local-logs/weights"
+# DDS isolation (deploy/bridge/README.md): loopback interface only, no multicast, so the only way out of this graph is the bridge.
+DDS_URI="$(tr -d '\n' <"$REPO/deploy/bridge/cyclonedds-loopback.xml")"
 BRIDGE_IMG="eclipse/zenoh-bridge-ros2dds:1.10.2@sha256:0183b7e83790a8c57a069743776c2d913041760eb19e64d8cc4fbf7374269034"
 
 case "$CMD" in
@@ -33,7 +35,7 @@ case "$CMD" in
     # Resource caps: the host is shared. Unprivileged, read-only root filesystem, /tmp is a tmpfs.
     docker run -d --name "$NAME" --network k3d-kuberostics --cpus 2 --memory 4g --read-only --tmpfs /tmp:exec \
       --cap-drop ALL --security-opt no-new-privileges:true -e HOME=/tmp -e ROS_LOG_DIR=/tmp/ros-log -e YOLO_CONFIG_DIR=/tmp/ultralytics \
-      -e ROS_DOMAIN_ID="$DOMAIN" -v "$W":/w:ro -v "$REPO/tools/chaos":/chaos:ro \
+      -e ROS_DOMAIN_ID="$DOMAIN" -e CYCLONEDDS_URI="$DDS_URI" -v "$W":/w:ro -v "$REPO/tools/chaos":/chaos:ro \
       --entrypoint /opt/detector/entrypoint.sh "$IMG" bash -c '
         python3 /chaos/synthetic_camera.py /w/sample.jpg --rate 2 >/tmp/camera.log 2>&1 &
         ros2 launch vacuum_detection detection.launch.py offload:=true with_manager:=false local_weights:=/w/'"$LOCAL_MODEL"' \
@@ -51,8 +53,9 @@ case "$CMD" in
       for n in $nodes; do lc /$n activate; done'
     # The bridge starts only after every node exists: started earlier, it did not discover them and created no routes.
     docker run -d --name "$BR" --network "container:$NAME" -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DISTRO="$DISTRO" \
-      -e ROS_DOMAIN_ID="$DOMAIN" -e CYCLONEDDS_URI="<CycloneDDS><Domain><Discovery><SPDPInterval>1s</SPDPInterval></Discovery></Domain></CycloneDDS>" -v "$REPO/deploy/bridge/robot.json5":/cfg/bridge.json5:ro --read-only --cap-drop ALL \
-      --security-opt no-new-privileges:true "$BRIDGE_IMG" -e "tcp/$NODE_IP:30448" --no-multicast-scouting -c /cfg/bridge.json5 >/dev/null
+      -e ROS_DOMAIN_ID="$DOMAIN" -e CYCLONEDDS_URI="$DDS_URI" -v "$REPO/deploy/bridge/robot.json5":/cfg/bridge.json5:ro --read-only --cap-drop ALL \
+      --security-opt no-new-privileges:true "$BRIDGE_IMG" client -e "tcp/$NODE_IP:30448" --no-multicast-scouting \
+      --rest-http-port 127.0.0.1:18000 -c /cfg/bridge.json5 >/dev/null
     echo "robot side up: container $NAME (domain $DOMAIN), bridge $BR -> tcp/$NODE_IP:30448";;
   stop)   docker rm -f "$BR" "$NAME" >/dev/null 2>&1 || true; echo "robot side stopped";;
   status) docker ps --filter name='^chaos-robot' --format '{{.Names}} {{.Status}}'

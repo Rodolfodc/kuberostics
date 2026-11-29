@@ -3,7 +3,11 @@
 
 Publishes a fixed JPEG as `rgb8` /camera (stamped with the robot clock), a constant-depth /camera_depth (32FC1) at the same
 stamp, an all-free /topologic_map, and a static TF map -> camera_link, so that detector -> detection_selector -> projector
-runs for real. Usage: synthetic_camera.py <image.jpg> [--rate 10] [--depth 3.0]
+runs for real. Usage: synthetic_camera.py <image.jpg> [--rate 10] [--depth 3.0] [--mode CLEANING]
+Also a STAND-IN for the orchestrator mode: publishes the constant --mode string on /myRobot/behaviour/mode every 0.2 s (the rate of
+behaviour_server; ia368ii QoS). With it the recorded bag holds mode data, so 009a-R15 "the mode shall not change" is checked against
+real samples instead of being UNVERIFIED. It proves only that nothing in the offload chain changes the mode; it says nothing about
+the real behaviour_server (use '' to publish no mode).
 Runs inside the detector image (rclpy, OpenCV, numpy); ROS_DOMAIN_ID and RMW come from the environment.
 """
 import argparse
@@ -16,16 +20,18 @@ from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image
+from std_msgs.msg import String
 from tf2_ros import StaticTransformBroadcaster
 
 # Same QoS as the real publishers (vacuum_sim_bridge vision_node and the 2025S2 nodes): reliable, depth 10. image_throttle and
 # the projector subscribe reliable, so a best-effort camera would not match them.
 SENSOR = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
+MODE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)   # profile `ia368ii` of topics.yaml
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 class SyntheticCamera(Node):
-    def __init__(self, path: str, rate: float, depth_m: float):
+    def __init__(self, path: str, rate: float, depth_m: float, mode: str = ''):
         super().__init__('synthetic_camera')
         bgr = cv2.imread(path)
         if bgr is None:
@@ -50,6 +56,10 @@ class SyntheticCamera(Node):
         grid.data = [0] * (200 * 200)
         self._grid = grid
         self._frames = 0
+        self._mode = String(data=mode)
+        if mode:
+            self._mode_pub = self.create_publisher(String, '/myRobot/behaviour/mode', MODE_QOS)
+            self.create_timer(0.2, lambda: self._mode_pub.publish(self._mode))
         self.create_timer(1.0 / rate, self._tick)
         self.create_timer(2.0, self._publish_map)
 
@@ -75,9 +85,10 @@ def main():
     ap.add_argument('image')
     ap.add_argument('--rate', type=float, default=10.0)
     ap.add_argument('--depth', type=float, default=3.0)
+    ap.add_argument('--mode', default='CLEANING', help="stand-in value of /myRobot/behaviour/mode ('' = do not publish)")
     args, ros_args = ap.parse_known_args()
     rclpy.init(args=ros_args)
-    node = SyntheticCamera(args.image, args.rate, args.depth)
+    node = SyntheticCamera(args.image, args.rate, args.depth, args.mode)
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
