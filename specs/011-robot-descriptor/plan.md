@@ -4,7 +4,7 @@
 
 | Path | Change | Owner |
 |---|---|---|
-| `src/vacuum_sim_bridge/config/robots/myrobot.yaml` | copy of `config/sim_bridge.yaml` plus `drive_mode: signals`, `forward_yaw_offset: 1.5707963267948966`, `robot_radius_m: 0.18` | ros-dev |
+| `src/vacuum_sim_bridge/config/robots/myrobot.yaml` | copy of `config/sim_bridge.yaml` (which gains `drive_mode: signals` and `forward_yaw_offset: 1.5707963267948966` with T1101/T1102) plus `robot_radius_m: 0.18` | ros-dev |
 | `src/vacuum_sim_bridge/config/robots/p3dx.yaml` | values of 011-R07, placeholders marked | ros-dev |
 | `src/vacuum_sim_bridge/vacuum_sim_bridge/profile.py` | two new fields with defaults (`drive_mode`, `forward_yaw_offset`) | ros-dev |
 | `src/vacuum_sim_bridge/vacuum_sim_bridge/robot_profile.py` | pure loader and validator (011-R05); reads the allowed keys from `profile_fields()` plus `robot_radius_m`, so the validator and the nodes cannot drift; the contract test compares the same list with `topics.yaml` | ros-dev |
@@ -12,7 +12,7 @@
 | `src/vacuum_sim_bridge/vacuum_sim_bridge/cmd_vel_node.py` | branch on `drive_mode` at configure time (resolve motor handles once in `joints` mode) | ros-dev |
 | `src/vacuum_sim_bridge/vacuum_sim_bridge/odometry_core.py` | `GroundTruthOdometry` uses `profile.forward_yaw_offset` | ros-dev |
 | `src/vacuum_sim_bridge/launch/sim_bridges.launch.py` | `robot` argument, resolution and error (011-R01) in an `OpaqueFunction` | ros-dev |
-| `src/vacuum_bringup/launch/skeleton.launch.py`, `nav.launch.py`, `vacuum_coverage/launch/coverage.launch.py` | `robot` / `robot_radius_m` pass-through (011-R06); `nav.launch.py` extends its existing rewrite function | ros-dev |
+| `src/vacuum_bringup/launch/skeleton.launch.py`, `nav.launch.py`, `vacuum_coverage/launch/coverage.launch.py` | `robot` / `robot_radius_m` pass-through (011-R06); the skeleton's `vacuum_wheel_bridge_node` gets the resolved profile instead of `sim_bridge.yaml`; `nav.launch.py` extends its existing rewrite function | ros-dev |
 | `tools/sim_bench/build_p3_model.py` | 011-R08 (reuses the steps of `build_robot_model.py`) | sim-operator |
 | `tools/sim_bench/robot_smoke.py` | 011-R09; uses `tools/sim.sh` and the `bridge_live_*` helpers for bring-up; ROS domain 231 (the sim-bridge live tools row of spec 000 §7) | sim-operator |
 

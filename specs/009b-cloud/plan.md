@@ -47,9 +47,11 @@ gets `cloud:=false|true`; with `true` it includes `cloud_sync.launch.py` with `w
 `with_sequencer:=true` the sequencer's `managers` list gains `lifecycle_manager_optional` and autostart is false).
 `config/lifecycle_optional.yaml` keeps `node_names: []`; the launch overrides it.
 
-Paths: `spool_dir` default `""` = `$ROS_HOME/vacuum/cloud_sync` or `~/.ros/vacuum/cloud_sync`; `policy_path` default
-`""` = `$ROS_HOME/vacuum/escape_policy.json` (same rule). The skeleton passes one `policy_path` argument to both nodes
-once spec 008 T812 adds the parameter to `escape_server`.
+Paths: `spool_dir` default `""` = `$ROS_HOME/vacuum/cloud_sync` or `~/.ros/vacuum/cloud_sync` (resolved by the node).
+`policy_path`: the **node** default `""` means "no download" (009b-R06), because `escape_server`'s `""` means "no policy"
+(spec 008) and the two must never disagree. The **launches** resolve their `policy_path` argument once to an absolute
+path (empty = `$ROS_HOME/vacuum/escape_policy.json`, else `~/.ros/vacuum/escape_policy.json`) and pass the same string to
+`cloud_sync` and, once spec 008 T812 adds the parameter, to `escape_server` (009b-R07).
 
 ROS domain: `vacuum_cloud_sync` tests use domain **232** (the spare of spec 000 §7, taken here).
 

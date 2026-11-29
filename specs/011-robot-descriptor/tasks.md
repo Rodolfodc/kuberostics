@@ -22,7 +22,7 @@ stays with its placeholders.
 
 ## Tier B
 
-- [ ] **T1104** `robot` in `skeleton.launch.py`; `robot_radius_m` pass-through to `coverage_server` (via
+- [ ] **T1104** `robot` in `skeleton.launch.py` (the skeleton starts the vacuum `my_robot_cmd_vel_node` directly, not through `sim_bridges.launch.py`: pass it the resolved profile instead of `config/sim_bridge.yaml`); `robot_radius_m` pass-through to `coverage_server` (via
   `coverage.launch.py`) and to `nav.launch.py` (costmap rewrite); launch tests. Owner: ros-dev. Depends on: T1103.
   (011-R01, R06, R10)
 - [ ] **T1107** Replace the placeholders of `robots/p3dx.yaml` with the T1105 measurements. Owner: ros-dev. Depends on:
