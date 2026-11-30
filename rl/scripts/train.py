@@ -1,6 +1,11 @@
 """Trains the escape policy with Stable-Baselines3 PPO in EscapeEnv2D and records the run (008-R11).
 
     rl/run.sh python scripts/train.py --config configs/ppo_short.yaml [--seed N] [--total-timesteps N] [--name X]
+                                  [--render [--render-every N] [--fps F]]
+
+`--render` (off by default) opens a window and, after every N finished training episodes, plays one episode of the
+current policy on a train seed, so you can watch it learn. It only reads the policy: the training numbers are the
+same with and without it (tests/test_render.py). Needs pygame and a display (rl/README.md, "Watching the robot").
 
 Writes rl/runs/<run_id>/ (see escape_rl/runlog.py) and appends a line to rl/runs/index.csv, also when the run fails or
 is interrupted (status says which). The best checkpoint on the validation seeds is exported to weights.json.
@@ -32,6 +37,8 @@ from escape_rl.robot import load_robot  # noqa: E402
 from escape_rl.evaluation import CLASS_ORDER, by_class  # noqa: E402
 from escape_rl.export import collect_observations, export_weights, parity, raw_logits, write_golden  # noqa: E402
 from escape_rl.agents import run_policy  # noqa: E402
+from escape_rl.render import require_window  # noqa: E402
+from escape_rl.viewer import EpisodeGate, play_episode  # noqa: E402
 
 EPISODE_COLUMNS = ['timesteps', 'episode', 'env_index', 'episode_seed', 'cls', 'return', 'length', 'success',
                    'contacts', 'time_to_success_s', 'truncated', 'start_retries']
@@ -125,6 +132,32 @@ class ValidationEval(BaseCallback):
             allr['time_median_s'], ' *best*' if is_best else ''), flush=True)
 
 
+class WatchTraining(BaseCallback):
+    """Optional window: every `every` finished training episodes, plays one episode of the current policy (deterministic,
+    on the next train seed) in the main process. It consumes no training random numbers and changes no training state."""
+
+    def __init__(self, env_cfg, robot, every, fps):
+        super().__init__()
+        self.gate = EpisodeGate(every)
+        self.env = EscapeEnv2D('train', env_cfg, robot, render_mode='human', render_fps=fps)   # fails here, before training, if no GUI
+        self.first_seed = env_cfg['seeds']['train'][0]
+        self.shown = 0
+
+    def _on_step(self) -> bool:
+        finished = sum(1 for done, info in zip(self.locals['dones'], self.locals['infos']) if done and 'episode' in info)
+        if finished and self.gate.update(finished) and not self.env.render_closed:
+            act = lambda obs: int(self.model.predict(obs, deterministic=True)[0])
+            seed = self.first_seed + self.shown
+            self.shown += 1
+            play_episode(self.env, act, seed, 'training step %d' % self.num_timesteps)
+            if self.env.render_closed:
+                print('[render] window closed, training goes on without it', flush=True)
+        return True
+
+    def _on_training_end(self) -> None:
+        self.env.close()
+
+
 class CheckpointEvery(BaseCallback):
     def __init__(self, run, every):
         super().__init__()
@@ -151,7 +184,12 @@ def main(argv=None) -> int:
     ap.add_argument('--seed', type=int)
     ap.add_argument('--total-timesteps', type=int)
     ap.add_argument('--name')
+    ap.add_argument('--render', action='store_true', help='show the current policy in a window (off by default)')
+    ap.add_argument('--render-every', type=int, default=50, help='with --render: show one episode every N training episodes')
+    ap.add_argument('--fps', type=float, default=30.0, help='with --render: frame-rate cap (10 is real time, 0 is uncapped)')
     args = ap.parse_args(argv)
+    if args.render:
+        require_window()          # before any run directory exists
 
     cfg_path = Path(args.config).resolve()
     cfg = yaml.safe_load(cfg_path.read_text())
@@ -195,7 +233,10 @@ def main(argv=None) -> int:
         model.set_logger(configure(str(run.path / 'tensorboard' / 'PPO'), ['tensorboard', 'stdout']))
         ev = cfg['evaluation']
         evaluator = ValidationEval(run, env_cfg, robot, ev['every_steps'], ev['episodes'], t0)
-        callbacks = CallbackList([EpisodeLogger(run), evaluator, CheckpointEvery(run, cfg['checkpoint_every_steps'])])
+        callback_list = [EpisodeLogger(run), evaluator, CheckpointEvery(run, cfg['checkpoint_every_steps'])]
+        if args.render:
+            callback_list.append(WatchTraining(env_cfg, robot, args.render_every, args.fps))
+        callbacks = CallbackList(callback_list)
         model.learn(total_timesteps=cfg['total_timesteps'], callback=callbacks, progress_bar=False)
         evaluator.num_timesteps = model.num_timesteps
         evaluator.run_eval()                                   # final point, so the last row is the end of training

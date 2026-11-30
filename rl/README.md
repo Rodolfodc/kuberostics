@@ -95,6 +95,44 @@ rl/run.sh python scripts/export.py --run <part of run id>                  # wei
 The config hash covers `env_v1.yaml`, `robot.yaml` and the train config, so two runs with the same hash used the same numbers.
 A reward weight, a randomization range or a robot number cannot change without changing the hash.
 
+## Watching the robot (optional window)
+
+The window is **off unless you ask**: agents, CI and the Docker tests never open one and never import the GUI library.
+It draws the 2D world only (walls, legs, the body disc with its heading, the laser rays, the escape phase, step count,
+front clearance and episode return). It does **not** show CoppeliaSim; that has its own GUI, started separately with
+`SIM_HEADLESS=0 tools/sim.sh start`.
+
+```bash
+# replay a saved policy (a weights.json path, or part of a run id), 10 episodes of the test split, capped at 30 fps
+RL_GUI=1 rl/run.sh python scripts/evaluate.py --watch <run id> [--episodes 20] [--class leg] [--with-fallback] [--fps 10]
+# watch the policy while it trains: one episode of the current policy after every 50 training episodes
+RL_GUI=1 rl/run.sh python scripts/train.py --config configs/ppo_short.yaml --render [--render-every 20] [--fps 30]
+# the usual comparison tables, with one episode in N shown (runs in one process instead of the worker pool)
+RL_GUI=1 rl/run.sh python scripts/evaluate.py --run <run id> --per-class 10 --render --render-every 5
+```
+
+`--fps` is the frame-rate cap (10 is real time, since one step is 0.1 s; 0 is uncapped). Close the window or press Esc
+to stop watching; training and evaluation carry on without it. In `--render` training the episode that is shown pauses
+training while it plays; the numbers are the same as without `--render` (checked by `tests/test_render.py`: same
+episodes, validation curve and weights).
+
+In code: `EscapeEnv2D(split, render_mode='human')` opens the window and draws on every `reset` and `step`;
+`render_mode='rgb_array'` makes `env.render()` return a `(720, 720, 3)` uint8 array and needs no display.
+
+**In Docker** `RL_GUI=1` adds the X11 socket (`-v /tmp/.X11-unix`), `DISPLAY` and the `XAUTHORITY` file to the container;
+it stops with a message if `DISPLAY` is not set. If the window is refused (`could not open the display`), allow local
+containers once with `xhost +local:` and run again (`xhost -local:` undoes it). The image carries the X11 client libraries
+and `pygame` (`rl/Dockerfile`, `rl/requirements.txt`); the image tag follows those two files, so the first run after they
+change rebuilds it. Verified here with a real window from the container on an X11 session; Wayland-only sessions need
+XWayland (the default on most desktops).
+
+**On the host** it is simpler: in the training Python (3.12) environment, `pip install -r rl/requirements.txt` (pygame is
+there, pinned) and run the same commands without `rl/run.sh`, with `PYTHONPATH=rl:src/vacuum_coverage`, for example
+`cd rl && python scripts/evaluate.py --watch <weights.json>`.
+
+If the library or the display is missing, the command stops before any run directory is created, with a message that says
+what to install or set. `SDL_VIDEODRIVER=dummy` runs the window code with an invisible window (used by the tests).
+
 ## How the comparison is made
 
 `evaluate.py` runs every configuration on the **same episode seeds** (the seed fixes class, layout, wheel lag, noise and
@@ -114,7 +152,7 @@ column `ahead m` (median free straight distance at the end pose) shows the same 
 ```
 Dockerfile, requirements.txt, requirements.lock.txt, run.sh   the training image and how to run in it
 configs/robot.yaml                                            the robot (this file's section above)
-escape_rl/                                                    the 2D environment (importable package)
+escape_rl/                                                    the 2D environment (importable package; render.py and viewer.py are the optional window)
 scripts/                                                      train, evaluate, export, list_runs, tensorboard
 tests/                                                        pytest, run with rl/run.sh python -m pytest
 runs/                                                         gitignored: every training run and the registry

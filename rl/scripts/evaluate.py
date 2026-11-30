@@ -2,6 +2,11 @@
 
     rl/run.sh python scripts/evaluate.py --run <run_id> [--run <run_id2> ...] [--per-class 250] [--split test]
     rl/run.sh python scripts/evaluate.py --weights path/to/weights.json ...
+    scripts/evaluate.py --watch <weights.json or part of a run id> [--episodes N] [--class corner] [--fps F]   # window, no tables
+    scripts/evaluate.py --run <id> --render [--render-every N]       # the same tables, one episode in N shown in a window
+
+The window is optional and off by default (needs pygame and a display, see rl/README.md, "Watching the robot"); with
+--render the episodes run one after the other in this process instead of in the worker pool. Results do not change.
 
 Configurations, all on identical episodes (the episode seed fixes class, layout and every random draw):
   script_primary   EscapeScript, primary phase only (5 s)
@@ -32,16 +37,19 @@ from escape_rl.env2d import EscapeEnv2D, config_hash, load_env_config  # noqa: E
 from escape_rl.evaluation import CLASS_ORDER, by_class  # noqa: E402
 from escape_rl.export import parity  # noqa: E402
 from escape_rl.robot import DEFAULT_PATH as ROBOT_PATH, load_robot  # noqa: E402
+from escape_rl.render import require_window  # noqa: E402
+from escape_rl.viewer import EpisodeGate, watch  # noqa: E402
 from vacuum_coverage.core.escape_policy import PolicyInference  # noqa: E402
 
 FIXED = ('script_primary', 'script_full', 'spin_baseline')
 _STATE = {}
 
 
-def _init(split, overrides):
+def _init(split, overrides, render_fps=None):
     import dataclasses
     robot = dataclasses.replace(load_robot(), **overrides)
-    _STATE['env'] = EscapeEnv2D(split, load_env_config(), robot)
+    mode = None if render_fps is None else 'human'        # the window exists only when --render asked for it
+    _STATE['env'] = EscapeEnv2D(split, load_env_config(), robot, render_mode=mode, render_fps=render_fps)
     _STATE['policies'] = {}
 
 
@@ -71,6 +79,38 @@ def _episode(job):
     return r
 
 
+def _run_with_window(jobs, args, overrides):
+    """Same episodes as the pool, one after the other here, showing one in every `--render-every` in a window."""
+    _init(args.split, overrides, render_fps=args.fps)
+    env, gate, rows = _STATE['env'], EpisodeGate(args.render_every), []
+    try:
+        for job in jobs:
+            env.render_enabled = gate.update(1) and not env.render_closed
+            env.hud_note = '%s %s' % (job[0], Path(job[1]).parent.name[-20:] if job[1] else '')
+            rows.append(_episode(job))
+            env.render_pause(0.5 if env.render_enabled else 0.0)
+    finally:
+        env.close()
+    return rows
+
+
+def _find_weights(part):
+    """A path to a weights file, or a part of a run id that matches exactly one run with weights."""
+    if Path(part).is_file():
+        return str(Path(part).resolve())
+    hits = [p for p in runlog.RUNS_DIR.iterdir() if p.is_dir() and part in p.name and (p / 'weights.json').exists()]
+    if len(hits) != 1:
+        raise SystemExit('--watch %r is not a file and matches %d runs with weights' % (part, len(hits)))
+    return str(hits[0] / 'weights.json')
+
+
+def _watch(args) -> int:
+    rows = watch(_find_weights(args.watch), args.split, args.first, args.episodes, args.cls, args.with_fallback, args.fps)
+    ok = sum(1 for r in rows if r['success'])
+    print('%d of %d episodes escaped' % (ok, len(rows)))
+    return 0
+
+
 def _fmt(x, pct=False):
     if isinstance(x, float) and math.isnan(x):
         return '-'
@@ -86,7 +126,19 @@ def main(argv=None) -> int:
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--footprint-offset-x', type=float, help='override robot.yaml footprint.offset_x_m (Q-18 sensitivity)')
     ap.add_argument('--tag', default='')
+    ap.add_argument('--render', action='store_true', help='show episodes in a window (off by default; runs in-process)')
+    ap.add_argument('--render-every', type=int, default=1, help='with --render: show one episode in every N')
+    ap.add_argument('--fps', type=float, default=30.0, help='frame-rate cap of the window (10 is real time, 0 is uncapped)')
+    ap.add_argument('--watch', metavar='POLICY', help='replay a saved policy (weights.json or part of a run id) in a window and exit')
+    ap.add_argument('--episodes', type=int, default=10, help='with --watch: episodes to show (0: until the window closes)')
+    ap.add_argument('--class', dest='cls', choices=['corner', 'leg', 'gap', 'wall'], help='with --watch: only this class')
+    ap.add_argument('--first', type=int, default=0, help='with --watch: skip this many seeds of the split')
+    ap.add_argument('--with-fallback', action='store_true', help='with --watch: then run the scripted fallback, as the node does')
     args = ap.parse_args(argv)
+    if args.render or args.watch:
+        require_window()
+    if args.watch:
+        return _watch(args)
 
     weights = list(args.weights)
     for part in args.run:
@@ -118,8 +170,11 @@ def main(argv=None) -> int:
     t0 = time.time()
     print('evaluating %d episodes (%d seeds x %d runs) on the %s split, %d workers' % (
         len(jobs), len(seeds), max(1, len(weights)), args.split, args.workers), flush=True)
-    with mp.get_context('spawn').Pool(args.workers, initializer=_init, initargs=(args.split, overrides)) as pool:
-        rows = pool.map(_episode, jobs, chunksize=20)
+    if args.render:
+        rows = _run_with_window(jobs, args, overrides)
+    else:
+        with mp.get_context('spawn').Pool(args.workers, initializer=_init, initargs=(args.split, overrides)) as pool:
+            rows = pool.map(_episode, jobs, chunksize=20)
     wall = time.time() - t0
 
     stamp = time.strftime('%Y%m%d-%H%M%S')

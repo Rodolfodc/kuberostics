@@ -8,3 +8,6 @@ numpy==2.5.5
 PyYAML==6.0.4
 tensorboard==2.21.0
 pytest==9.2.0
+pytest-cov==7.1.0
+# Optional GUI (rl/escape_rl/render.py): only imported with --render / --watch / render_mode, never by headless runs.
+pygame==2.6.1

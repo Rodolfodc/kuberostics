@@ -46,10 +46,11 @@ def config_hash(env_cfg: dict, robot_path=ROBOT_PATH) -> str:
 
 
 class EscapeEnv2D(gym.Env):
-    metadata = {'render_modes': []}
+    metadata = {'render_modes': ['human', 'rgb_array'], 'render_fps': 10}
 
     def __init__(self, split: str = 'train', env_cfg: Optional[dict] = None, robot: Optional[RobotDef] = None,
-                 horizon_steps: Optional[int] = None):
+                 horizon_steps: Optional[int] = None, render_mode: Optional[str] = None,
+                 render_fps: Optional[float] = None, render_size: int = 720):
         super().__init__()
         self.cfg = env_cfg or load_env_config()
         self.robot = robot or load_robot()
@@ -69,6 +70,13 @@ class EscapeEnv2D(gym.Env):
         self._front_mask = np.abs(wrapped) <= self.robot.front_sector_half_width_rad + 1e-9
         self.scenario = None
         self._ready = False
+        self._view = None
+        self.episode_return = 0.0
+        self._last_command = (0.0, 0.0)
+        self.hud_note = ''               # free text for the heads-up display, set by whoever drives the episode
+        self.render_enabled = True       # with render_mode='human', lets the caller show only some episodes
+        self.render_mode = render_mode
+        self._renderer = self._make_renderer(render_mode, render_fps, render_size)
 
     # ------------------------------------------------------------------ helpers
     def front_clearance(self, ranges) -> Optional[float]:
@@ -138,6 +146,7 @@ class EscapeEnv2D(gym.Env):
         self._scan_rng = np.random.default_rng([ep_seed, 104729])
         self._odom_rng = np.random.default_rng([ep_seed, 1299709])
         self.steps = 0
+        self.episode_return = 0.0
         self.contacts = 0
         self.travelled_m = 0.0
         self.success = False
@@ -148,6 +157,8 @@ class EscapeEnv2D(gym.Env):
         self.ranges = self.laser.measure(self.scenario.obstacles, self.base_pose, self._scan_rng)
         self._phi_prev = self._phi(self.ranges)
         self._ready = True
+        self._view = None
+        self._auto_render()
         return self._observe(), self._info()
 
     def _draw_episode_params(self, rng) -> None:
@@ -177,6 +188,7 @@ class EscapeEnv2D(gym.Env):
             raise RuntimeError('step() before reset()')
         rb = self.robot
         self.wheels.command(v, w)
+        self._last_command = (v, w)
         contact = False
         dt = rb.substep_s
         for _ in range(rb.n_substeps):
@@ -210,7 +222,59 @@ class EscapeEnv2D(gym.Env):
         elif truncated:
             self.truncated = True
             reward += self._rew['truncation']
+        self.episode_return += float(reward)
+        self._auto_render()
         return self._observe(), float(reward), terminated, truncated, self._info(contact)
+
+    # ------------------------------------------------------------------ optional GUI (escape_rl/render.py)
+    def _make_renderer(self, mode, fps, size):
+        if mode is None:
+            return None
+        from escape_rl.render import Renderer          # lazy: a headless run never imports the GUI library
+        return Renderer(mode, fps if fps is not None else self.metadata['render_fps'], size)
+
+    @property
+    def render_closed(self) -> bool:
+        """True once the window was closed by the user (the caller should stop showing episodes)."""
+        return self._renderer is not None and self._renderer.closed
+
+    def _auto_render(self) -> None:
+        if self.render_mode == 'human' and self.render_enabled and not self.render_closed:
+            self.render()
+
+    def render(self):
+        if self._renderer is None:
+            raise ValueError('EscapeEnv2D was built without render_mode; pass render_mode="human" or "rgb_array"')
+        if not self._ready:
+            raise RuntimeError('render() before reset()')
+        from escape_rl.render import Frame, outcome_of, view_bounds
+        sc, rb = self.scenario, self.robot
+        base = self.base_pose
+        if self._view is None:
+            self._view = view_bounds(sc.obstacles.segs, sc.obstacles.discs, base[:2])
+        t = self.steps * rb.dt
+        phase = 'primary' if t < rb.primary_budget_s else 'fallback'
+        front = self.front_clearance(self.ranges)
+        lines = ['%s  seed %d  %s' % (sc.cls, self.episode_seed, self.hud_note),
+                 'phase %s   step %d/%d   t %.1f s' % (phase, self.steps, self.horizon_now, t),
+                 'command v %.2f m/s  w %.2f rad/s' % self._last_command,
+                 'front clearance %s (needs %.2f m)   contacts %d' % (
+                     'n/a' if front is None else '%.2f m' % front, rb.front_clearance_m, self.contacts),
+                 'episode return %.2f' % self.episode_return]
+        frame = Frame(sc.obstacles.segs, sc.obstacles.discs, footprint_centre(self._pose, rb), rb.footprint_radius_m,
+                      self._pose[2], base[:2], base[2] + rb.beam_angles(), np.asarray(self.ranges, dtype=np.float64),
+                      self._front_mask, self._view, lines, outcome_of(self.success, self.truncated))
+        return self._renderer.draw(frame)
+
+    def render_pause(self, seconds: float) -> None:
+        """Holds the last picture on screen (human mode only)."""
+        if self._renderer is not None:
+            self._renderer.pause(seconds)
+
+    def close(self) -> None:
+        if self._renderer is not None:
+            self._renderer.close()
+            self._renderer = None
 
     # ------------------------------------------------------------------ metrics
     def free_ahead_m(self, limit_m: float = 1.0, step_m: float = 0.025) -> float:
