@@ -17,7 +17,10 @@ docking_server:
       external_detection_rotation_pitch: 0.0
       external_detection_rotation_yaw: 0.0
       external_detection_translation_x: 0.0    # default -0.2
-      use_battery_status: true             # 012-R16: charge confirmation only, never the arrival criterion
+      # false: with true the stock server ends the approach as soon as the battery reads charging, and the IA368II
+      # status flips about 0.4 m before contact (measured in the fake world: success 0.40 m short). Arrival is then
+      # the distance to the detected dock pose (012-R09; supersedes the "true" of 012-R16, spec amendment pending).
+      use_battery_status: false
     max_retries: 1                         # the supervisor adds its own bounded attempts (012-R53)
     dock_approach_timeout: 30.0
     initial_perception_timeout: 5.0

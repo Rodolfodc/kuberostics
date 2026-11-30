@@ -1,5 +1,8 @@
 """dock_config: generated opennav_docking parameters, sim_slowdown scaling. Requirements: 012-R24, R25."""
+import os
+
 import pytest
+import yaml
 
 from vacuum_dock.core.dock_config import opennav_params, scale_timeouts
 from vacuum_sim_bridge.dock_profile import DockProfile
@@ -68,3 +71,11 @@ def test_012_R25_Art_X_the_static_file_sets_the_distro_dependent_defaults_explic
     path = os.path.join(os.path.dirname(__file__), '..', 'config', 'opennav_docking.yaml')
     p = yaml.safe_load(open(path))['docking_server']['ros__parameters']
     assert p['enable_stamped_cmd_vel'] is False and p['fixed_frame'] == 'my_robot_odom' and p['odom_topic']
+
+
+def test_012_R09_the_battery_status_is_not_used_so_the_early_charging_flip_cannot_end_the_approach():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config', 'opennav_docking.yaml')
+    with open(path) as handle:
+        params = yaml.safe_load(handle)['docking_server']['ros__parameters']
+    assert params['simple_charging_dock']['use_battery_status'] is False
+    assert params['enable_stamped_cmd_vel'] is False                                     # D-13
