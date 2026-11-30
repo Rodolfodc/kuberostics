@@ -29,5 +29,6 @@ setup(
         'my_robot_vision_node = vacuum_sim_bridge.vision_node:main',
         'my_robot_cmd_vel_node = vacuum_sim_bridge.cmd_vel_node:main',
         'my_robot_odometry_node = vacuum_sim_bridge.odometry_node:main',
+        'my_robot_charging_base_node = vacuum_sim_bridge.charging_base_node:main',
     ]},
 )

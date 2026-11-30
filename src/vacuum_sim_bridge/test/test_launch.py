@@ -41,10 +41,19 @@ def _bridge_nodes(**configs):
 
 
 def test_launch_starts_the_four_same_name_bridges():
-    from launch_ros.actions import Node
-    nodes = _bridge_nodes()
+    nodes = _bridge_nodes(beacon='ia368ii')
     assert sorted(n.node_executable for n in nodes) == [
         'my_robot_cmd_vel_node', 'my_robot_odometry_node', 'my_robot_scan_node', 'my_robot_vision_node']
+
+
+def test_012_R22_beacon_sim_adds_the_charging_base_node_when_the_profile_has_a_dock_block():
+    assert 'my_robot_charging_base_node' in [n.node_executable for n in _bridge_nodes()]      # default: sim
+    assert len(_bridge_nodes(beacon='sim')) == 5
+    assert len(_bridge_nodes(beacon='ia368ii')) == 4
+
+
+def test_012_R22_a_profile_without_a_dock_block_starts_no_beacon_instead_of_failing():
+    assert len(_bridge_nodes(robot='p3dx', beacon='sim')) == 4
 
 
 def test_011_R01_robot_resolves_to_its_profile_file():
@@ -52,7 +61,7 @@ def test_011_R01_robot_resolves_to_its_profile_file():
     assert mod.resolve_params(_context()).endswith(os.path.join('robots', 'myrobot.yaml'))     # the default
     for name in ('myrobot', 'p3dx'):
         assert mod.resolve_params(_context(robot=name)).endswith(os.path.join('robots', f'{name}.yaml'))
-        assert len(_bridge_nodes(robot=name)) == 4
+        assert len(_bridge_nodes(robot=name, beacon='ia368ii')) == 4
 
 
 def test_011_R01_unknown_robot_fails_at_startup_listing_the_available_names():

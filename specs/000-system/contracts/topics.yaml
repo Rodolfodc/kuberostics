@@ -42,13 +42,15 @@ topics:
   - name: /myRobot/charging_base/strengthSignal
     type: std_msgs/msg/Float32
     qos: ia368ii
-    owner: myrobot
+    owner: [myrobot, my_robot_charging_base_node]
     frozen: true
+    note: "012 (D-41): with beacon:=sim (default) the owner is my_robot_charging_base_node, published continuously at dock.rate_hz, 0.0 = no beam, strength = 1 - d / beam_range_m; with beacon:=ia368ii the IA368II myrobot_server publishes random values. Exactly one of them runs"
   - name: /myRobot/charging_base/relativeAngle
     type: std_msgs/msg/Float32
     qos: ia368ii
-    owner: myrobot
+    owner: [myrobot, my_robot_charging_base_node]
     frozen: true
+    note: "012 (D-41): same owners as strengthSignal; rad in [-pi, pi], positive = the dock is on the left of the docking sensor, 0.0 outside the beam"
   - name: /myRobot/cmd_vel
     type: geometry_msgs/msg/Twist
     qos: ia368ii
@@ -508,6 +510,8 @@ parameters:
     dock.strength_signal: {type: string, default: StrengthSignal, note: "suffix of the float signal <h><suffix>; names to confirm by the sim-operator (T1214)"}
     dock.angle_signal: {type: string, default: RelativeAngle}
     dock.rate_hz: {type: double, default: 10.0, note: "beacon bridge rate"}
+  my_robot_charging_base_node:
+    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, sets the Int32 signal Beacon to the robot handle, clears the signals after each read; also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
   my_robot_scan_node:
     rate_hz: {type: double, default: 10.0}
   my_robot_vision_node:
@@ -548,6 +552,7 @@ parameters:
   # autostart defaults differ on purpose: coverage_launch and nav_launch default to true (stand-alone use, no manager);
   # detection_launch defaults to false because its own with_manager (default true) already drives the transitions.
   sim_bridges_launch:               # vacuum_sim_bridge/launch/sim_bridges.launch.py
+    beacon: {type: string, default: sim, values: [sim, ia368ii], requirement: 012-R22, note: "sim starts my_robot_charging_base_node (only when the profile has the dock.* block; a profile without it, such as p3dx, logs a warning and starts none)"}
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], note: "passed to my_robot_odometry_node"}
     robot: {type: string, default: myrobot, requirement: 011-R01, note: "profile <share>/vacuum_sim_bridge/config/robots/<robot>.yaml (myrobot, p3dx); unknown name fails at startup with the list"}
     params_file: {type: string, default: "", requirement: 011-R01, note: "empty = the profile of robot; non-empty overrides it (robot then only names the robot); config/sim_bridge.yaml stays equal to robots/myrobot.yaml minus robot_radius_m (test); start this launch or the stock 2025S2 bridges, never both"}
