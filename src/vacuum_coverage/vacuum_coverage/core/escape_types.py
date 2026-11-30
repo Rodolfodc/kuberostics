@@ -48,7 +48,18 @@ class EscapeConfig:
         return 2.0 * math.pi / w + math.pi / w + self.fallback_forward_m / v
 
     def validate(self) -> List[str]:
-        """Problems that make the configuration unusable (empty list when it is valid; 005-R11 c)."""
+        """Problems that make the configuration unusable (empty list when it is valid; 005-R11 c).
+
+        The consistency phase only runs once the basic phase found nothing, because it divides by
+        values the basic phase validates.
+        """
+        return self._basic_problems() or self._consistency_problems()
+
+    def _basic_problems(self) -> List[str]:
+        """Phase 1: every field is individually in range (positive, or the stated minimum).
+
+        It guards phase 2: speeds and budgets must be > 0 before any ratio is computed.
+        """
         bad = []
         for name in ('reverse_m', 'rear_clearance_m', 'front_clearance_m', 'fallback_forward_m',
                      'reverse_speed_m_s', 'turn_speed_rad_s', 'primary_budget_s', 'fallback_budget_s',
@@ -59,8 +70,15 @@ class EscapeConfig:
             bad.append('max_attempts must be >= 1')
         if self.turn_deg_step < 0.0:
             bad.append('turn_deg_step must be >= 0')
-        if bad:
-            return bad
+        return bad
+
+    def _consistency_problems(self) -> List[str]:
+        """Phase 2: the fields are consistent with each other and with the wheel-bridge limits.
+
+        It depends on phase 1: fallback_worst_case_s divides by turn_speed_rad_s and
+        reverse_speed_m_s, so calling it with a zero speed would raise ZeroDivisionError.
+        """
+        bad = []
         if self.reverse_speed_m_s > self.max_linear_speed_m_s:
             bad.append(f'reverse_speed_m_s {self.reverse_speed_m_s} exceeds the wheel-bridge limit '
                        f'{self.max_linear_speed_m_s} m/s')
