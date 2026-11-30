@@ -8,7 +8,8 @@ Configuration only (Art. II): the stock Nav2 executables with config/nav2_params
 * Arguments: `autostart` (default true: the spike mode; with lifecycle_sequencer pass false, the sequencer then
   starts the manager), `with_manager` (default true; false when skeleton.launch.py with_sequencer:=true already
   runs a lifecycle_manager_nav, whose node_names must then list the three nodes), `params_file`, `bt_xml`,
-  `sim_slowdown` (default 1.0 = real time: the files are used untouched). For a slow simulator (about 0.09x real
+  `robot_radius_m` (default 0.0: the files are used untouched; else a copy with `robot_radius` of both costmaps
+  set, 011-R06), `sim_slowdown` (default 1.0 = real time: the files are used untouched). For a slow simulator (about 0.09x real
   time with the laser model; use_sim_time stays false) `sim_slowdown:=<factor>` writes an overlay copy of the params
   and of the BT with the wall-clock timeouts multiplied by the factor (vacuum_bringup/slowdown.py:
   movement_time_allowance, costmap_update_timeout of controller and planner, the BT Timeout of 005-R34).
@@ -42,6 +43,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
+from vacuum_bringup.costmap_radius import costmaps_with_radius, parse_radius, set_robot_radius
 from vacuum_bringup.slowdown import count_bt_timeouts, parse_factor, scale_bt_xml, scale_nav_params, scaled_keys
 
 NAV_CMD_VEL = '/myRobot/mux/nav'
@@ -81,8 +83,34 @@ def slowed_files(params_path, bt_path, factor, directory=None, log=None):
     return out_params, out_bt
 
 
+def radius_file(params_path, radius, directory=None, log=None):
+    """params_path to launch with: the input for radius 0.0, else an overlay copy whose local and global costmap
+    `robot_radius` is `radius` (011-R06). The overlay is removed at exit of the launch process, like the
+    sim_slowdown one; `log(message)` receives a warning when the file has no costmap to write."""
+    radius = parse_radius(radius)
+    if radius == 0.0:
+        return params_path
+    log = log or get_logger('vacuum_bringup.nav').warning
+    if directory is None:
+        directory = tempfile.mkdtemp(prefix='nav_radius_')
+        atexit.register(shutil.rmtree, directory, ignore_errors=True)
+    os.makedirs(directory, exist_ok=True)
+    with open(params_path) as f:
+        loaded = yaml.safe_load(f)
+    if not costmaps_with_radius(loaded):
+        log(f'robot_radius_m={radius}: params_file {params_path} has no local_costmap or global_costmap; '
+            'its values are used as they are')
+    out = os.path.join(directory, 'nav2_params_radius.yaml')
+    with open(out, 'w') as f:
+        yaml.safe_dump(set_robot_radius(loaded, radius), f, sort_keys=False)
+    get_logger('vacuum_bringup.nav').info(f'robot_radius_m={radius}: costmap robot_radius written to {out}')
+    return out
+
+
 def _nodes(context, *args, **kwargs):
-    params, bt_xml = slowed_files(LaunchConfiguration('params_file').perform(context),
+    params_in = radius_file(LaunchConfiguration('params_file').perform(context),
+                            LaunchConfiguration('robot_radius_m').perform(context))
+    params, bt_xml = slowed_files(params_in,
                                   LaunchConfiguration('bt_xml').perform(context),
                                   LaunchConfiguration('sim_slowdown').perform(context))
     # later dictionaries override the YAML: the BT path is the installed (or scaled) file
@@ -109,6 +137,9 @@ def generate_launch_description():
         DeclareLaunchArgument('bt_xml', default_value=PathJoinSubstitution([share, 'config', 'nav_bt.xml'])),
         DeclareLaunchArgument('autostart', default_value='true'),
         DeclareLaunchArgument('with_manager', default_value='true'),
+        DeclareLaunchArgument('robot_radius_m', default_value='0.0',
+                              description='costmap robot_radius from the robot profile (spec 011); 0.0 = the '
+                                          'params file is used untouched'),
         DeclareLaunchArgument('sim_slowdown', default_value='1.0',
                               description='factor > 0 that scales the wall-clock timeouts (1.0 = real time)'),
         OpaqueFunction(function=_nodes),

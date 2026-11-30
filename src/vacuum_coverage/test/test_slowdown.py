@@ -60,7 +60,7 @@ def node_parameters(factor):
     from launch import LaunchContext
     from launch_ros.actions import LifecycleNode
     context = LaunchContext()
-    context.launch_configurations.update({'autostart': 'true', 'sim_slowdown': factor})
+    context.launch_configurations.update({'autostart': 'true', 'sim_slowdown': factor, 'robot_radius_m': '0.0'})
     node = next(a for a in load_launch()._actions(context) if isinstance(a, LifecycleNode))
     from launch.utilities import perform_substitutions
     raw = getattr(node, '_Node__parameters', None) or []

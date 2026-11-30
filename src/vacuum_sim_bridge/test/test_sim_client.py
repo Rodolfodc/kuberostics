@@ -148,3 +148,29 @@ def test_two_calls_are_the_default():
     c = ZmqSimClient(sim=api)
     c.set_wheel_speeds(5, 0.1, 0.2)
     assert api.executed == 0 and api.signals == [('5rightVel', 0.2), ('5leftVel', 0.1)]
+
+
+class FakeJointApi:
+    def __init__(self, errors=()):
+        self.errors = list(errors)
+        self.targets = []
+
+    def setJointTargetVelocity(self, handle, value):
+        if self.errors:
+            raise self.errors.pop(0)
+        self.targets.append((handle, value))
+
+
+def test_011_R03_set_joint_velocities_writes_right_then_left():
+    api = FakeJointApi()
+    ZmqSimClient(sim=api).set_joint_velocities(3, 4, 1.5, -2.5)
+    assert api.targets == [(4, -2.5), (3, 1.5)]
+
+
+def test_011_R03_set_joint_velocities_transient_error_is_raised_api_error_too():
+    c = ZmqSimClient(sim=FakeJointApi([TimeoutError('timeout')]))
+    with pytest.raises(TimeoutError):
+        c.set_joint_velocities(3, 4, 1.0, 1.0)
+    c = ZmqSimClient(sim=FakeJointApi([AttributeError('no attribute setJointTargetVelocity')]))
+    with pytest.raises(AttributeError):
+        c.set_joint_velocities(3, 4, 1.0, 1.0)

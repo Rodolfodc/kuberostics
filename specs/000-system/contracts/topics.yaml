@@ -168,6 +168,11 @@ topics:
   - {name: /myRobot/telemetry/exploration_server, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: exploration_server, since: "003"}
   - {name: /myRobot/telemetry/room_segmenter,     type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: room_segmenter, since: "003"}
 
+  # ---- cloud cycle (spec 009b) ----
+  # cloud_sync consumes /myRobot/stuck, /myRobot/behaviour/mode and /scan (header metadata only); it publishes no motion
+  # and exposes nothing to escape_server: weights are handed over as a file at policy_path (D-32).
+  - {name: /myRobot/telemetry/cloud_sync, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: cloud_sync, since: "009b", note: "009b-R09: enabled, mode, spool_size, spool_dropped, events_sent, sync_attempts, sync_failures, last_sync_result, last_sync_age_s, weights_etag, weights_downloads, weights_not_modified, weights_rejected; only with cloud:=true"}
+
 services:
   - name: /myRobot/start_stop
     type: myrobot_interfaces/srv/StartStop
@@ -220,7 +225,7 @@ lifecycle:
   lifecycle_manager_nav: [planner_server, controller_server, bt_navigator]   # nav.launch.py (T510) has its own lifecycle_manager_nav (params autostart, bond_timeout); with with_sequencer:=true and nav:=true skeleton.launch.py runs it from config/lifecycle_nav.yaml (autostart false) and the sequencer starts it; Q-09 (decided, conditional; amends D-09); started after core by lifecycle_sequencer (005-R35)
   # not managed (plain; D-26 exception PROPOSED in D-27, awaiting the project owner): the four vacuum_sim_bridge nodes (my_robot_scan_node, my_robot_vision_node,
   # my_robot_cmd_vel_node, my_robot_odometry_node), same-name drop-ins of the plain 2025S2 bridges (D-27)
-  lifecycle_manager_optional: []      # NOT launched by skeleton.launch.py while empty (a Nav2 manager with node_names [] aborts, 005-R35); future: detection chain of 009a (detection.launch.py runs its own copy with with_manager:=true), MQTT bridge in spec 009; detector_cloud runs in K3s, outside the robot managers
+  lifecycle_manager_optional: [cloud_sync]   # spec 009b: cloud_sync only with skeleton cloud:=true (the launch overrides node_names; config/lifecycle_optional.yaml stays []); NOT launched by skeleton.launch.py while it has no nodes (a Nav2 manager with node_names [] aborts, 005-R35). detection.launch.py and cloud_sync.launch.py each run their own copy with with_manager:=true; a launch that runs both passes with_manager:=false to both and runs ONE manager listing both chains (009b-R01). detector_cloud runs in K3s, outside the robot managers
 
 # Public parameters (Art. I.1). Values are the defaults; the launch file may override them.
 # Blocks are keyed by node name, except `detector` (keyed by executable: it runs as detector_local and
@@ -417,7 +422,8 @@ parameters:
   # ---- CoppeliaSim bridges (vacuum_sim_bridge, D-27; contract batch 2) ----
   # Plain nodes (D-26 exception, docs/lifecycle-managers.md). Every node below declares the whole `sim_bridge` block;
   # the defaults are the measured values of the combined model myRobotLaser.ttm (vacuum_sim_bridge/profile.py, mirrored in
-  # config/sim_bridge.yaml, kept equal by a test). A per-robot profile is a copy of that YAML passed as params_file.
+  # config/sim_bridge.yaml, kept equal by a test). A per-robot profile is config/robots/<name>.yaml (spec 011, robot:=<name>):
+  # every key below plus robot_radius_m, which the bridges do NOT declare (profile-only key, read by the launch).
   sim_bridge:
     zmq_host: {type: string, default: localhost, note: "CoppeliaSim ZeroMQ Remote API host (D-14)"}
     zmq_port: {type: int, default: 23000}
@@ -456,6 +462,9 @@ parameters:
     rgb_sensor_path: {type: string, default: /myRobot/kinect/rgb}
     depth_sensor_path: {type: string, default: /myRobot/kinect/depth}
     scan_signal: {type: string, default: signal.distSignal, requirement: 001-R23, note: "float-array property on robot_path"}
+    drive_mode: {type: string, default: signals, values: [signals, joints], requirement: 011-R03, note: "signals: <h>leftVel/<h>rightVel read by the model's python_controler (myRobot); joints: sim.setJointTargetVelocity on left/right_motor_path = joint_sign * v_wheel / wheel_radius (P3-DX, whose model has no python_controler)"}
+    forward_yaw_offset: {type: double, default: 1.5707963267948966, requirement: 011-R04, note: "rad; ROS heading = model yaw + this (ground_truth odometry); pi/2 for myRobot (drives along local +Y), 0.0 for the P3-DX (+X)"}
+    robot_radius_m: {type: double, default: 0.18, requirement: 011-R06, note: "PROFILE-ONLY key (spec 011): in robots/<name>.yaml, not declared by the bridges; the launch hands it to coverage_server robot_radius_m and to the Nav2 costmap robot_radius"}
   my_robot_scan_node:
     rate_hz: {type: double, default: 10.0}
   my_robot_vision_node:
@@ -467,12 +476,38 @@ parameters:
     rate_hz: {type: double, default: 20.0}
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], requirement: 003-R01, note: "NOT the mapping argument of the same name: mapping odom_source sim = bridge ground_truth; mapping laser = rf2o, the bridge is then not the TF broadcaster"}
 
+  # ---- cloud cycle (spec 009b) ----
+  cloud_sync:
+    robot_id: {type: string, default: robot1, requirement: 009b-R03, note: "pattern ^[a-z0-9_-]{1,32}$; MQTT topic segment vacuum/<robot_id>/stuck/v1 (Q-23)"}
+    robot: {type: string, default: myrobot, requirement: 009b-R03, note: "robot profile name (spec 011); the skeleton passes its robot argument"}
+    stuck_topic: {type: string, default: /myRobot/stuck}
+    mode_topic: {type: string, default: /myRobot/behaviour/mode}
+    scan_topic: {type: string, default: /scan, note: "only angle_min, angle_increment and range_max of the last message are used (009b-R03)"}
+    spool_dir: {type: string, default: "", requirement: 009b-R02, note: "empty = $ROS_HOME/vacuum/cloud_sync, else ~/.ros/vacuum/cloud_sync"}
+    max_spool_events: {type: int, default: 500, requirement: 009b-R02}
+    mqtt_host: {type: string, default: "", requirement: 009b-R04, note: "empty = sync disabled (the node stays active, records the spool and reports enabled=false); local k3d: the node IP, NodePort proposed 31883"}
+    mqtt_port: {type: int, default: 1883}
+    mqtt_username: {type: string, default: ""}
+    mqtt_password_file: {type: string, default: "", note: "path to a file holding the password; the value is never logged or published (009b-R09)"}
+    sync_period_s: {type: double, default: 60.0, requirement: 009b-R04, note: "> 0; period of further attempts while CHARGED"}
+    connect_timeout_s: {type: double, default: 5.0, requirement: 009b-R05}
+    publish_timeout_s: {type: double, default: 5.0, requirement: 009b-R05, note: "wait for each PUBACK"}
+    weights_url: {type: string, default: "", requirement: 009b-R06, note: "e.g. http://<node ip>:30900/policies/approved/escape_policy.json (anonymous read, 009b-R17); empty = no download; the sidecar is <weights_url>.sha256"}
+    http_timeout_s: {type: double, default: 10.0, requirement: 009b-R06}
+    policy_path: {type: string, default: "", requirement: 009b-R06, note: "empty = no download (escape_server's empty policy_path means no policy, so they never disagree); the launches resolve one absolute path and pass it to both (009b-R07, D-32); also writes <policy_path>.sha256 and <policy_path>.etag"}
+    telemetry_rate_hz: {type: double, default: 1.0, requirement: 009b-R09}
+
   # ---- launch arguments (contract batches 2 and 3) ----
+  cloud_sync_launch:                # vacuum_cloud_sync/launch/cloud_sync.launch.py (009b-R01)
+    with_manager: {type: bool, default: true, requirement: 009b-R01, note: "true: starts its OWN lifecycle_manager_optional (autostart true) with node_names [cloud_sync]; same name as the detection one, so never both with with_manager:=true"}
+    params_file: {type: string, default: "", note: "optional extra parameters file for cloud_sync (broker host, weights_url, robot_id)"}
+    policy_path: {type: string, default: "", requirement: 009b-R07, note: "resolved once to an absolute path (empty = $ROS_HOME/vacuum/escape_policy.json, else ~/.ros/vacuum/escape_policy.json) and passed to cloud_sync"}
   # autostart defaults differ on purpose: coverage_launch and nav_launch default to true (stand-alone use, no manager);
   # detection_launch defaults to false because its own with_manager (default true) already drives the transitions.
   sim_bridges_launch:               # vacuum_sim_bridge/launch/sim_bridges.launch.py
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], note: "passed to my_robot_odometry_node"}
-    params_file: {type: string, default: "<share>/vacuum_sim_bridge/config/sim_bridge.yaml", note: "robot profile; start this launch or the stock 2025S2 bridges, never both"}
+    robot: {type: string, default: myrobot, requirement: 011-R01, note: "profile <share>/vacuum_sim_bridge/config/robots/<robot>.yaml (myrobot, p3dx); unknown name fails at startup with the list"}
+    params_file: {type: string, default: "", requirement: 011-R01, note: "empty = the profile of robot; non-empty overrides it (robot then only names the robot); config/sim_bridge.yaml stays equal to robots/myrobot.yaml minus robot_radius_m (test); start this launch or the stock 2025S2 bridges, never both"}
   detection_launch:                 # vacuum_detection/launch/detection.launch.py (009a-R01)
     offload: {type: bool, default: false, requirement: 009a-R01, note: "true adds image_throttle (cloud path); false: no image leaves the robot"}
     local_weights: {type: string, default: yolo11n.pt, requirement: 009a-R04}
@@ -487,11 +522,13 @@ parameters:
   coverage_launch:                  # vacuum_coverage/launch/coverage.launch.py
     autostart: {type: bool, default: true, note: "configure and activate coverage_server without a lifecycle manager (stand-alone use)"}
     sim_slowdown: {type: double, default: 1.0, requirement: 005-R20, note: "factor > 0 for a slow simulator (about 0.09x real time): multiplies waypoint_timeout_s, coverage_timeout_s and resume_window_s; 1.0 overrides nothing; use the same value as nav_launch (through skeleton.launch.py the factor must be >= 1.0)"}
+    robot_radius_m: {type: double, default: 0.0, requirement: 011-R06, note: "0.0 = keep the coverage_server default; > 0 overrides coverage_server robot_radius_m (skeleton passes the profile value)"}
   nav_launch:                       # vacuum_bringup/launch/nav.launch.py (005-R19)
     autostart: {type: bool, default: true, note: "autostart of the lifecycle_manager_nav of this launch (only when with_manager is true); skeleton.launch.py always passes true, so without the sequencer Nav2 starts by itself; with with_sequencer:=true the skeleton passes with_manager:=false, this argument has no effect, and its own lifecycle_manager_nav (config/lifecycle_nav.yaml, autostart false) is started by the sequencer"}
     with_manager: {type: bool, default: true, note: "the manager of this launch has bond_timeout 0.0 and node_names [controller_server, planner_server, bt_navigator]"}
     params_file: {type: string, default: "<share>/vacuum_bringup/config/nav2_params.yaml"}
     bt_xml: {type: string, default: "<share>/vacuum_bringup/config/nav_bt.xml", requirement: 005-R34}
+    robot_radius_m: {type: double, default: 0.0, requirement: 011-R06, note: "0.0 = params file unchanged; > 0 rewrites local_costmap and global_costmap robot_radius (same rewrite as sim_slowdown)"}
     sim_slowdown: {type: double, default: 1.0, requirement: 005-R34, note: "factor > 0 for a slow simulator: multiplies progress_checker.movement_time_allowance, costmap_update_timeout (controller and planner) and the BT Timeout (nav_goal_timeout_s); 1.0 uses the files untouched; use_sim_time stays false; through skeleton.launch.py the factor must be >= 1.0"}
   skeleton_launch:                  # vacuum_bringup/launch/skeleton.launch.py
     with_ia368ii: {type: bool, default: true, requirement: 001-R01}
@@ -505,5 +542,28 @@ parameters:
     sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
     real_nodes: {type: bool, default: false, requirement: 005-R26, note: "real escape_server and stuck_detector of vacuum_coverage (stuck_escape_launch with autostart false, same node names under lifecycle_manager_core) instead of the stubs; implies real_coverage"}
     with_sequencer: {type: bool, default: false, requirement: 005-R35, note: "start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true); the sequencer, not autostart, starts the managers"}
+    robot: {type: string, default: myrobot, requirement: 011-R01, note: "robot profile (spec 011): the skeleton does not include sim_bridges.launch.py; it passes the resolved robots/<robot>.yaml as the parameters of the vacuum my_robot_cmd_vel_node it starts (wheel_bridge vacuum; today config/sim_bridge.yaml), its robot_radius_m to coverage_launch and nav_launch, and the name to cloud_sync robot; ignored by the stock bridge"}
+    cloud: {type: bool, default: false, requirement: 009b-R01, note: "include cloud_sync.launch.py with with_manager:=false and start lifecycle_manager_optional with node_names [cloud_sync] (autostart true; with with_sequencer:=true autostart false and the sequencer managers list gains lifecycle_manager_optional)"}
+    cloud_params_file: {type: string, default: "", requirement: 009b-R01, note: "forwarded to cloud_sync_launch params_file"}
+    policy_path: {type: string, default: "", requirement: 009b-R07, note: "resolved once to an absolute path (empty = $ROS_HOME/vacuum/escape_policy.json, else ~/.ros/vacuum/escape_policy.json); the same string goes to cloud_sync and, once spec 008 T812 adds the parameter, to escape_server"}
   map_tf_launch:                    # vacuum_bringup/launch/map_tf.launch.py (003-R05)
     map_source: {type: string, default: static, values: [static, slam], requirement: 003-R05, note: "static: identity map -> my_robot_odom (dead reckoning only); slam: placeholder, the launch fails at startup (slam_toolbox not integrated)"}
+
+# ---- non-ROS cloud interfaces (spec 009b and 009c; D-34) ----
+# Not read by the contract tests (they read only topics, services and actions). Payloads are JSON validated by the
+# schemas in contracts/schemas/. Details and rules: interfaces.md, section "Cloud interfaces (non-ROS)".
+cloud:
+  mqtt:
+    - {topic: "vacuum/<robot_id>/stuck/v1", qos: 1, publisher: cloud_sync, subscriber: ingestion, schema: schemas/stuck_event.v1.schema.json, requirement: 009b-R05, note: "only while the mode is CHARGED; at least once, de-duplicated by event_id (009b-R11)"}
+  objects:                          # MinIO buckets/keys (S3 API); the same layout maps to S3 in the future aws module
+    - {key: "stuck-raw/<robot_id>/<event_id>.json", writer: ingestion, schema: schemas/stuck_event.v1.schema.json, requirement: 009b-R11}
+    - {key: "stuck-rejected/<uuid>.json", writer: ingestion, requirement: 009b-R11, note: "invalid payload plus the validation error"}
+    - {key: "traps/stuck/<trap_id>.json", writer: trap_generator, schema: schemas/trap.v1.schema.json, requirement: 009b-R12}
+    - {key: "traps/llm/<trap_id>.json", writer: llm_agent, schema: schemas/trap.v1.schema.json, requirement: 009c-R04}
+    - {key: "policies/candidates/<run_id>/escape_policy.json", writer: training_job, requirement: 009b-R14, note: "format vacuum-escape-policy/1 (008-R12) plus .sha256, train.json; eval.json written by twin_job (009b-R15)"}
+    - {key: "policies/approved/escape_policy.json", writer: approval, reader: cloud_sync, requirement: 009b-R16, note: "plus .sha256; anonymous read of policies/approved/ only (009b-R17); GET with If-None-Match (009b-R06)"}
+  tables:                           # DynamoDB Local
+    - {name: stuck_events, partition_key: robot_id, sort_key: stamp_event, writer: ingestion, requirement: 009b-R11}
+    - {name: approvals, partition_key: run_id, writer: approval, requirement: 009b-R16}
+  http:
+    - {path: "POST /complaints", server: llm_agent, requirement: 009c-R01, note: "body {text, robot?}; 201 {trap_id} or 422 {errors}; cluster-internal or port-forward only"}

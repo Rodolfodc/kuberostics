@@ -9,6 +9,7 @@ class FakeSim:
         self.joints = {}
         self.sim_time = 0.0
         self.wheel_writes = []
+        self.joint_writes = []
         self.rgb = None
         self.depth = None
         self.fail = False
@@ -40,6 +41,10 @@ class FakeSim:
     def set_wheel_speeds(self, robot, left, right):
         self._check()
         self.wheel_writes.append((robot, left, right))
+
+    def set_joint_velocities(self, left_handle, right_handle, left, right):
+        self._check()
+        self.joint_writes.append((left_handle, right_handle, left, right))
 
     def read_rgb(self, handle):
         self._check()

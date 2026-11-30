@@ -37,6 +37,15 @@ each frame. Note: the simulator memory leak is the kinect/rgb render_mode 7 (Ope
 side (render_mode 0) and the bridge needs no handleVisionSensor call. Explicit handling alone only hides the
 leak while nobody renders, and then the images are black), `zmq_host`, `zmq_port`, rates.
 
+## Robot profiles (spec 011)
+
+`robot:=<name>` (default `myrobot`) on `sim_bridges.launch.py` and `skeleton.launch.py` selects
+`config/robots/<name>.yaml`: `myrobot` (the combined model, equal to the defaults plus `robot_radius_m: 0.18`) and
+`p3dx` (Pioneer P3-DX, smoke test only; values marked `PLACEHOLDER (T1105)` are not measured yet). `drive_mode`
+(`signals` | `joints`) and `forward_yaw_offset` are the two model differences that were code. `robot_radius_m` is
+profile-only: the launch hands it to `coverage_server` and to the Nav2 costmaps. An unknown name fails the launch
+with the list of names; a non-empty `params_file` replaces the profile. Loader and validator: `robot_profile.py`.
+
 ## Tests
 
 Cores and nodes run without the simulator (fake `SimClient`). `test/test_sim_live.py` needs CoppeliaSim and is

@@ -3,7 +3,7 @@
     ros2 launch vacuum_bringup skeleton.launch.py [with_ia368ii:=false] [with_wheel_bridge:=false]
                                                   [with_teleop:=false] [with_sequencer:=true]
                                                   [nav:=true] [real_coverage:=true] [real_nodes:=true] [sim_slowdown:=11]
-                                                  [wheel_bridge:=vacuum] [map_tf:=true] [map_source:=static]
+                                                  [wheel_bridge:=vacuum] [robot:=p3dx] [map_tf:=true] [map_source:=static]
 
 Blocks, each built by its own function:
   - IA368II nodes + their lifecycle manager   (with_ia368ii, default true: 001-R01 asks for them)
@@ -30,9 +30,10 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition, UnlessCondition
+from launch.logging import get_logger
 from launch.substitution import Substitution
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
@@ -96,6 +97,10 @@ def launch_arguments():
                               description='Factor > 0 forwarded to nav and coverage launches: scales their '
                                           'wall-clock timeouts for a slow simulator (1.0 = real time); also the '
                                           'real escape/stuck nodes and the supervisor escape_timeout_s'),
+        DeclareLaunchArgument('robot', default_value='myrobot',
+                              description='Robot profile (spec 011): vacuum_sim_bridge config/robots/<robot>.yaml '
+                                          '(myrobot, p3dx) for the vacuum wheel bridge; its robot_radius_m goes to '
+                                          'coverage_server and the Nav2 costmaps; unknown name fails the launch'),
         DeclareLaunchArgument('with_sequencer', default_value='false',
                               description='Start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true) '
                                           'and let the sequencer (not autostart) start the managers'),
@@ -132,6 +137,38 @@ class SupervisorTimeouts(Substitution):
         from vacuum_supervisor.slowdown import WALL_CLOCK_PARAMS, scaled_timeout_params
         factor = LaunchConfiguration('sim_slowdown').perform(context)
         return repr(scaled_timeout_params(factor).get(self._name, WALL_CLOCK_PARAMS[self._name]))
+
+
+class RobotProfileFile(Substitution):
+    """Path of the profile file of `robot` (011-R01): the parameters of the vacuum wheel bridge. An unknown name
+    raises ProfileError with the list of names, which fails the launch."""
+
+    def describe(self):
+        return 'RobotProfileFile(robot)'
+
+    def perform(self, context):
+        from vacuum_sim_bridge.robot_profile import profile_path
+        return profile_path(LaunchConfiguration('robot').perform(context))
+
+
+class RobotRadius(Substitution):
+    """robot_radius_m of the profile of `robot` (011-R06), handed to coverage_launch and nav_launch."""
+
+    def describe(self):
+        return 'RobotRadius(robot)'
+
+    def perform(self, context):
+        from vacuum_sim_bridge.robot_profile import robot_radius_m
+        return repr(robot_radius_m(LaunchConfiguration('robot').perform(context)))
+
+
+def check_robot(context, *args, **kwargs):
+    """Resolves the profile at startup so an unknown robot fails the launch whatever else is started (011-R01)."""
+    from vacuum_sim_bridge.robot_profile import load_profile, profile_path
+    robot = LaunchConfiguration('robot').perform(context)
+    loaded = load_profile(profile_path(robot), get_logger('vacuum_bringup.skeleton').info)
+    get_logger('vacuum_bringup.skeleton').info(f'robot {robot}: robot_radius_m {loaded.robot_radius_m}')
+    return []
 
 
 def supervisor_parameters():
@@ -190,6 +227,7 @@ def nav_include(condition):
             'with_manager': PythonExpression(["'", LaunchConfiguration('with_sequencer'), "' != 'true'"]),
             'autostart': 'true',
             'sim_slowdown': LaunchConfiguration('sim_slowdown'),
+            'robot_radius_m': RobotRadius(),
         }.items(), condition=condition)
 
 
@@ -198,7 +236,8 @@ def coverage_include(condition):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_coverage'), 'launch',
                                                             'coverage.launch.py'])),
-        launch_arguments={'autostart': 'false', 'sim_slowdown': LaunchConfiguration('sim_slowdown')}.items(),
+        launch_arguments={'autostart': 'false', 'sim_slowdown': LaunchConfiguration('sim_slowdown'),
+                          'robot_radius_m': RobotRadius()}.items(),
         condition=condition)
 
 
@@ -238,8 +277,7 @@ def vacuum_wheel_bridge_node(condition):
     # D-27: same executable and node name as the stock bridge, so only one of the two may run.
     return Node(package='vacuum_sim_bridge', executable='my_robot_cmd_vel_node', name='my_robot_cmd_vel_node',
                 output='screen', remappings=[('/cmd_vel', CMD_VEL)], condition=condition,
-                parameters=[PathJoinSubstitution([FindPackageShare('vacuum_sim_bridge'), 'config',
-                                                  'sim_bridge.yaml'])])
+                parameters=[RobotProfileFile()])
 
 
 def teleop_node(condition):
@@ -277,6 +315,7 @@ def generate_launch_description():
     stub_nodes = UnlessCondition(LaunchConfiguration('real_nodes'))
     return LaunchDescription([
         *launch_arguments(),
+        OpaqueFunction(function=check_robot),
         *ia368ii_nodes(with_ia368ii),
         *core_nodes(stub_coverage, stub_nodes),
         *sequencer_nodes(seq_and_nav, seq_no_nav),
