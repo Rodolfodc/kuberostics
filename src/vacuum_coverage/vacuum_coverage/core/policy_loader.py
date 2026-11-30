@@ -66,16 +66,17 @@ class PolicyHolder:
         self.mode = mode
 
     def poll(self, t: float, goal_running: Callable[[], bool] = lambda: False, lock=None) -> str:
-        """Returns `load`, `reject` or `skip`. `goal_running` is asked again under `lock` right before the swap, so
-        a goal accepted during the file read cannot see the weights change."""
+        """Returns `load`, `reject` or `skip`. With a goal running the file is not even hashed. `goal_running` is
+        asked again under `lock` right before the swap, so a goal accepted during the file read cannot see the
+        weights change."""
         if not self.path or self.mode != 'CHARGED':
             return 'skip'
         due = self._due or self._last_check is None or t - self._last_check >= self.check_period_s
         if not due:
             return 'skip'
-        action, why = LoadGate.decide(self.mode, goal_running(), self.sha or None, _file_sha(self.path))
-        if why == 'a goal is running':
-            return 'skip'                          # stay due: retry at the next poll after the goal ends
+        if goal_running():
+            return 'skip'                          # file not touched; stay due, retry after the goal ends
+        action, why = LoadGate.decide(self.mode, False, self.sha or None, _file_sha(self.path))
         self._due = False
         self._last_check = t
         if action == 'skip':

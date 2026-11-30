@@ -7,6 +7,7 @@ import threading
 import pytest
 from policy_weights import overflow_document, stub_document, write_weights
 
+from vacuum_coverage.core import policy_loader
 from vacuum_coverage.core.escape_policy import PolicyError, PolicyInference
 from vacuum_coverage.core.escape_script import Command, EscapeConfig, EscapeScript
 from vacuum_coverage.core.escape_session import EscapeSession, Final
@@ -315,3 +316,11 @@ def test_008_R13_overflowing_integer_is_a_rejected_file(tmp_path, field):
         document['layers'][0]['b'][0] = 10 ** 400
     ok, reason = PolicyInference().load(write_weights(tmp_path, document))
     assert not ok and reason
+
+
+def test_008_R16_the_file_is_not_hashed_while_a_goal_runs(tmp_path, monkeypatch):
+    hashed = []
+    monkeypatch.setattr(policy_loader, '_file_sha', hashed.append)
+    holder = PolicyHolder(write_weights(tmp_path, stub_document(2)))
+    holder.on_mode('CHARGED')
+    assert holder.poll(0.0, goal_running=lambda: True) == 'skip' and hashed == []
