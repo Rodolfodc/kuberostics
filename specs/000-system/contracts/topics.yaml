@@ -141,8 +141,16 @@ topics:
   - {name: /myRobot/mux/escape,   type: geometry_msgs/msg/Twist, qos: ia368ii, owner: escape_server,      priority: 80,  since: "001"}
   - {name: /myRobot/mux/nav,      type: geometry_msgs/msg/Twist, qos: ia368ii, owner: controller_server,  priority: 60,  since: "005"}
   - {name: /myRobot/mux/coverage, type: geometry_msgs/msg/Twist, qos: ia368ii, reserved: true,             priority: 50,  since: "001", note: "D-24, Q-10: no owner; the real coverage_server publishes no Twist (Nav2 drives on mux/nav); only the vacuum_stubs coverage_server publishes here (skeleton.launch.py starts the stub unless real_coverage or real_nodes is true; there is no with_stubs argument)"}
-  - {name: /myRobot/mux/docking,  type: geometry_msgs/msg/Twist, qos: ia368ii, owner: autodocking_server, priority: 40,  since: "001"}
+  - {name: /myRobot/mux/docking,  type: geometry_msgs/msg/Twist, qos: ia368ii, owner: [autodocking_server, docking_server], max_publishers: 1, priority: 40,  since: "001", note: "012: the owner is docking_server (the stub or the stock opennav_docking, unstamped Twist) unless dock_strategy:=ia368ii, where it stays autodocking_server (D-05); exactly one of them runs"}
   - {name: /myRobot/legacy/cleaning_cmd_vel, type: geometry_msgs/msg/Twist, qos: ia368ii, owner: cleaning_server, sink: true, since: "001", note: "D-04: nobody subscribes"}
+
+  # ---- dock (spec 012) ----
+  - {name: /myRobot/dock/detected_pose, type: geometry_msgs/msg/PoseStamped, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R30: the docked base pose in map from the beacon (or the profile prior without a beam), remapped from /detected_dock_pose of the stock plugin; opennav only"}
+  - {name: /myRobot/telemetry/dock_pose_estimator, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R33, 1 Hz: beam, strength, angle, published, no_beam_policy; opennav only"}
+  - {name: /myRobot/telemetry/docking_server, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_monitor, since: "012", note: "012-R72, R77, 1 Hz: active, state, goals_total, goals_succeeded, goals_failed, retries, last_error_code, last_error_msg, last_error_component, missing_dependency, strategy"}
+  - {name: /myRobot/legacy/docking_cmd_vel, type: geometry_msgs/msg/Twist, qos: ia368ii, owner: autodocking_server, sink: true, since: "012", note: "D-41: the IA368II autodocking_server output when dock_strategy is not ia368ii; nobody subscribes"}
+  - {name: /myRobot/legacy/strengthSignal, type: std_msgs/msg/Float32, qos: ia368ii, owner: myrobot, sink: true, since: "012", note: "D-41: the random fake of myrobot_server with beacon:=sim; nobody subscribes"}
+  - {name: /myRobot/legacy/relativeAngle, type: std_msgs/msg/Float32, qos: ia368ii, owner: myrobot, sink: true, since: "012", note: "D-41: same as strengthSignal"}
 
   # ---- detector offloading (spec 009a) ----
   - {name: /myRobot/perception/rgb_throttled/compressed, type: sensor_msgs/msg/CompressedImage, qos: sensor, owner: image_throttle, since: "009a", note: "RGB only, compressed, 2 Hz; depth never leaves the robot"}
@@ -209,6 +217,8 @@ actions:
   - {name: /myRobot/explore,  type: vacuum_interfaces/action/Explore,     owner: exploration_server, since: "003", note: "003-R10; optional and late (cut candidate)"}
   # consumed Nav2 interface, declared so the contract tests see it (third party, Art. II)
   - {name: /navigate_to_pose, type: nav2_msgs/action/NavigateToPose,      owner: bt_navigator, frozen: true, since: "005"}
+  - {name: /myRobot/dock,   type: nav2_msgs/action/DockRobot,   owner: docking_server, since: "012", note: "D-38: Nav2 action, third-party type; served by the stub or the stock opennav_docking when dock_strategy is not ia368ii"}
+  - {name: /myRobot/undock, type: nav2_msgs/action/UndockRobot, owner: docking_server, since: "012", note: "D-38, D-43: served with /myRobot/dock; the supervisor undocks before every coverage start"}
 
 # TF broadcasters (contract batch 2). Not read by the contract tests yet. One broadcaster per child frame
 # (003-R02). Frame names are parameters of the broadcaster; the values below are the ones the launch must use.
@@ -223,8 +233,8 @@ lifecycle:
   ia368ii_manager: [myrobot, behaviour_server, cleaning_server, autodocking_server, charging_server, charged_server]
   # spec 003: room_segmenter and exploration_server exist (vacuum_mapping) but are in no manager config yet (each has its own
   # launch with autostart; T316 adds them here); odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF)
-  lifecycle_manager_core: [supervisor, stop_guard, stuck_detector, escape_server, coverage_server]
-  lifecycle_manager_nav: [planner_server, controller_server, bt_navigator]   # nav.launch.py (T510) has its own lifecycle_manager_nav (params autostart, bond_timeout); with with_sequencer:=true and nav:=true skeleton.launch.py runs it from config/lifecycle_nav.yaml (autostart false) and the sequencer starts it; Q-09 (decided, conditional; amends D-09); started after core by lifecycle_sequencer (005-R35)
+  lifecycle_manager_core: [supervisor, stop_guard, stuck_detector, escape_server, coverage_server]   # 012: the launch appends dock_monitor, dock_pose_estimator (opennav) and docking_server (a strategy whose manifest says core, such as the stub)
+  lifecycle_manager_nav: [planner_server, controller_server, bt_navigator]   # 012: the launch appends docking_server for opennav (nav:=true with_sequencer:=true)   # nav.launch.py (T510) has its own lifecycle_manager_nav (params autostart, bond_timeout); with with_sequencer:=true and nav:=true skeleton.launch.py runs it from config/lifecycle_nav.yaml (autostart false) and the sequencer starts it; Q-09 (decided, conditional; amends D-09); started after core by lifecycle_sequencer (005-R35)
   # not managed (plain; D-26 exception PROPOSED in D-27, awaiting the project owner): the four vacuum_sim_bridge nodes (my_robot_scan_node, my_robot_vision_node,
   # my_robot_cmd_vel_node, my_robot_odometry_node), same-name drop-ins of the plain 2025S2 bridges (D-27)
   lifecycle_manager_optional: [cloud_sync]   # spec 009b: cloud_sync only with skeleton cloud:=true (the launch overrides node_names; config/lifecycle_optional.yaml stays []); NOT launched by skeleton.launch.py while it has no nodes (a Nav2 manager with node_names [] aborts, 005-R35). detection.launch.py and cloud_sync.launch.py each run their own copy with with_manager:=true; a launch that runs both passes with_manager:=false to both and runs ONE manager listing both chains (009b-R01). detector_cloud runs in K3s, outside the robot managers
@@ -523,6 +533,31 @@ parameters:
     rate_hz: {type: double, default: 20.0}
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], requirement: 003-R01, note: "NOT the mapping argument of the same name: mapping odom_source sim = bridge ground_truth; mapping laser = rf2o, the bridge is then not the TF broadcaster"}
 
+  docking_server:
+    note: {type: string, default: "third-party, set by vacuum_dock/config/opennav_docking.yaml and the launch (012-R25)", note: "stock opennav_docking parameters we set: enable_stamped_cmd_vel false (D-13), odom_topic /myrobot/odom (Lyrical only), fixed_frame my_robot_odom, base_frame base_link, dock_plugins, simple_charging_dock.* (use_external_detection_pose true, external_detection_* neutral, use_battery_status true, staging_x_offset from dock.staging_distance_m), docks and home_dock from the profile, max_retries 1, controller.v_linear_max 0.25, v_angular_max 0.75, dock_approach_timeout 30, initial_perception_timeout 5, wait_charge_timeout 5 (scaled by sim_slowdown)"}
+  dock_pose_estimator:
+    rate_hz: {type: double, default: 10.0, requirement: 012-R30}
+    signal_timeout_s: {type: double, default: 0.6, requirement: 012-R30}
+    no_beam_policy: {type: string, default: prior, values: [prior, silent], requirement: 012-R30}
+    strength_topic: {type: string, default: /myRobot/charging_base/strengthSignal}
+    angle_topic: {type: string, default: /myRobot/charging_base/relativeAngle}
+    map_frame: {type: string, default: map}
+    base_frame: {type: string, default: base_link}
+    telemetry_rate_hz: {type: double, default: 1.0}
+    dock.*: {type: mixed, default: "see dock_profile", note: "the dock.* keys of the robot profile, handed by the launch"}
+  dock_monitor:
+    strategy: {type: string, default: opennav, requirement: 012-R72}
+    dock_action: {type: string, default: /myRobot/dock}
+    undock_action: {type: string, default: /myRobot/undock}
+    telemetry_rate_hz: {type: double, default: 1.0}
+  docking_server_stub:
+    contact_strength: {type: double, default: 0.95, requirement: 012-R74, note: "parameters of the stub strategy node dock_stub (node name docking_server)"}
+    signal_timeout_s: {type: double, default: 0.6}
+    initial_perception_timeout: {type: double, default: 2.0}
+    strength_topic: {type: string, default: /myRobot/charging_base/strengthSignal}
+    dock_action: {type: string, default: /myRobot/dock}
+    undock_action: {type: string, default: /myRobot/undock}
+
   # ---- cloud cycle (spec 009b) ----
   cloud_sync:
     robot_id: {type: string, default: robot1, requirement: 009b-R03, note: "pattern ^[a-z0-9_-]{1,32}$; MQTT topic segment vacuum/<robot_id>/stuck/v1 (Q-23)"}
@@ -556,6 +591,10 @@ parameters:
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], note: "passed to my_robot_odometry_node"}
     robot: {type: string, default: myrobot, requirement: 011-R01, note: "profile <share>/vacuum_sim_bridge/config/robots/<robot>.yaml (myrobot, p3dx); unknown name fails at startup with the list"}
     params_file: {type: string, default: "", requirement: 011-R01, note: "empty = the profile of robot; non-empty overrides it (robot then only names the robot); config/sim_bridge.yaml stays equal to robots/myrobot.yaml minus robot_radius_m (test); start this launch or the stock 2025S2 bridges, never both"}
+  dock_launch:                      # vacuum_dock/launch/dock.launch.py
+    dock_strategy: {type: string, default: stub, requirement: 012-R26, note: "the strategy alone with its manager (autostart); stub, opennav (needs Nav2 from elsewhere)"}
+    robot: {type: string, default: myrobot, requirement: 011-R01}
+    sim_slowdown: {type: double, default: 1.0, requirement: 012-R24}
   detection_launch:                 # vacuum_detection/launch/detection.launch.py (009a-R01)
     offload: {type: bool, default: false, requirement: 009a-R01, note: "true adds image_throttle (cloud path); false: no image leaves the robot"}
     local_weights: {type: string, default: yolo11n.pt, requirement: 009a-R04}
@@ -579,6 +618,9 @@ parameters:
     robot_radius_m: {type: double, default: 0.0, requirement: 011-R06, note: "0.0 = params file unchanged; > 0 rewrites local_costmap and global_costmap robot_radius (same rewrite as sim_slowdown)"}
     sim_slowdown: {type: double, default: 1.0, requirement: 005-R34, note: "factor > 0 for a slow simulator: multiplies progress_checker.movement_time_allowance, costmap_update_timeout (controller and planner) and the BT Timeout (nav_goal_timeout_s); 1.0 uses the files untouched; use_sim_time stays false; through skeleton.launch.py the factor must be >= 1.0"}
   skeleton_launch:                  # vacuum_bringup/launch/skeleton.launch.py
+    dock_strategy: {type: string, default: "", values: ["", opennav, stub, ia368ii], requirement: 012-R20, note: "empty = the implicit default opennav (D-45): it needs nav:=true with_sequencer:=true and the opennav_docking package, else an ERROR is logged and ia368ii starts; an explicit name that cannot start fails the launch with the reason; an unknown name lists the available ones"}
+    beacon: {type: string, default: "", values: ["", sim, ia368ii], requirement: 012-R22, note: "empty = sim (ia368ii after the fallback above); sim remaps the myrobot charging-base outputs to legacy sinks (node-scoped); opennav refuses ia368ii"}
+    start_docked: {type: string, default: "", values: ["", "true", "false"], requirement: 012-R58, note: "empty = true whenever a dock strategy is active"}
     with_ia368ii: {type: bool, default: true, requirement: 001-R01}
     with_wheel_bridge: {type: bool, default: true, requirement: 001-R13, note: "with wheel_bridge:=stock the bridge also needs with_ia368ii:=true (it comes from the IA368II checkout) and is skipped otherwise; with wheel_bridge:=vacuum it starts whatever with_ia368ii is"}
     wheel_bridge: {type: string, default: stock, values: [stock, vacuum], requirement: 001-R13, note: "which bridge with_wheel_bridge starts: the 2025S2 my_robot_cmd_vel_node (stock) or vacuum_sim_bridge (vacuum, D-27); same node name, only one runs"}
