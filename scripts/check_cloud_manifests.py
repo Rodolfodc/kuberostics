@@ -37,6 +37,21 @@ def allow_lists(text: str) -> dict:
 def pod_specs(obj: dict):
     if obj["kind"] in ("Deployment", "StatefulSet", "DaemonSet", "Job"):
         yield obj["spec"]["template"]["spec"]
+    elif obj["kind"] == "CronJob":
+        yield obj["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+
+
+def job_spec(obj: dict):
+    if obj["kind"] == "Job":
+        return obj["spec"]
+    if obj["kind"] == "CronJob":
+        return obj["spec"]["jobTemplate"]["spec"]
+    return None
+
+
+# Objects of deploy/k8s/cloud-cycle.yaml.tpl and the Mosquitto and MinIO of cloud-sync.yaml.tpl: the stricter 009b-R18 rules apply.
+CLOUD_CYCLE = {"Deployment/dynamodb", "Deployment/ingestion", "Job/cloud-init", "CronJob/trap-generator",
+               "Deployment/mosquitto", "Deployment/policy-store"}
 
 
 def check_object(variant: str, obj: dict, errors: list) -> None:
@@ -47,7 +62,19 @@ def check_object(variant: str, obj: dict, errors: list) -> None:
     for bad in FORBIDDEN:
         if bad in blob:
             errors.append(f"{where}: forbidden {bad}")
+    js = job_spec(obj)
+    if js is not None and (js.get("backoffLimit") is None or not js.get("activeDeadlineSeconds")):
+        errors.append(f"{where}: a Job needs backoffLimit and activeDeadlineSeconds")
     for spec in pod_specs(obj):
+        if f"{obj['kind']}/{obj['metadata']['name']}" in CLOUD_CYCLE:   # 009b-R18
+            psc = spec.get("securityContext", {})
+            if psc.get("runAsNonRoot") is not True or not psc.get("runAsUser"):
+                errors.append(f"{where}: pod must set runAsNonRoot: true and a runAsUser")
+            for c in spec.get("initContainers", []) + spec.get("containers", []):
+                if c.get("securityContext", {}).get("capabilities", {}).get("drop") != ["ALL"]:
+                    errors.append(f"{where}: container {c['name']} must drop ALL capabilities")
+                if not c.get("resources", {}).get("limits", {}).get("cpu"):
+                    errors.append(f"{where}: container {c['name']} needs a cpu limit")
         init_names = {c["name"] for c in spec.get("initContainers", [])}
         for c in spec.get("initContainers", []) + spec.get("containers", []):
             res = c.get("resources", {})
@@ -59,7 +86,8 @@ def check_object(variant: str, obj: dict, errors: list) -> None:
                 errors.append(f"{where}: the detector container needs a cpu limit")
             if c.get("securityContext", {}).get("readOnlyRootFilesystem") is not True:
                 errors.append(f"{where}: container {c['name']} must set readOnlyRootFilesystem: true")
-            if c["name"] not in init_names and "livenessProbe" not in c:
+            # Jobs and CronJobs run to completion: no livenessProbe (bounded by backoffLimit and activeDeadlineSeconds instead)
+            if c["name"] not in init_names and js is None and "livenessProbe" not in c:
                 errors.append(f"{where}: container {c['name']} has no livenessProbe")
             sc = c.get("securityContext", {})
             if sc.get("allowPrivilegeEscalation") is not False:
@@ -69,6 +97,42 @@ def check_object(variant: str, obj: dict, errors: list) -> None:
             for e in c.get("env", []):
                 if re.search(r"PASSWORD|SECRET|TOKEN|KEY", e["name"]) and "value" in e:
                     errors.append(f"{where}: env {e['name']} carries a literal value, use secretKeyRef")
+
+
+def check_cloud_cycle(variant: str, manifests: dict, errors: list) -> None:
+    """009b-R17 and R18 on the rendered cloud-cycle objects (variants with enable_cloud_sync)."""
+    want = sorted(CLOUD_CYCLE | {"Service/mosquitto-external", "Service/policy-store-external", "Service/dynamodb",
+                                 "PersistentVolumeClaim/dynamodb-data", "ConfigMap/cloud-init", "ConfigMap/mosquitto-config"})
+    for k in want:
+        if k not in manifests:
+            errors.append(f"{variant}: {k} is not rendered")
+    cm = manifests.get("ConfigMap/cloud-init")
+    if cm:
+        pol = json.loads(cm["data"]["policies-anonymous.json"])
+        st = pol.get("Statement", [])
+        if len(st) != 1 or st[0].get("Effect") != "Allow" or st[0].get("Action") != ["s3:GetObject"] \
+                or st[0].get("Resource") != ["arn:aws:s3:::policies/approved/*"] or st[0].get("Principal") != {"AWS": ["*"]}:
+            errors.append(f"{variant}: anonymous policy must allow only s3:GetObject on policies/approved/* (R17), got {st}")
+        script = cm["data"]["init-buckets.sh"]
+        for needle in ("mb --ignore-existing", "version enable local/policies", "anonymous set-json"):
+            if needle not in script:
+                errors.append(f"{variant}: init script lacks '{needle}'")
+        for b in ("stuck-raw", "stuck-rejected", "traps", "policies"):
+            if b not in script:
+                errors.append(f"{variant}: init script does not create bucket {b}")
+    mq = manifests.get("ConfigMap/mosquitto-config")
+    if mq:
+        conf = mq["data"]["mosquitto.conf"]
+        if "allow_anonymous false" not in conf or "acl_file" not in conf or "allow_anonymous true" in conf:
+            errors.append(f"{variant}: Mosquitto must keep allow_anonymous false and use an acl_file (R17)")
+        acl = mq["data"].get("acl", "")
+        writes = [l for l in acl.splitlines() if re.match(r"\s*(topic|pattern)\s+(write|readwrite)\b", l)]
+        if writes != ["pattern write vacuum/%u/#"]:
+            errors.append(f"{variant}: the only write rule must be 'pattern write vacuum/%u/#', got {writes}")
+    for k, port in (("Service/mosquitto-external", 31883), ("Service/policy-store-external", 30900)):
+        svc = manifests.get(k)
+        if svc and (svc["spec"].get("type") != "NodePort" or svc["spec"]["ports"][0].get("nodePort") != port):
+            errors.append(f"{variant}: {k} must be a NodePort on {port}")
 
 
 def main(out_dir: str, topics_file: str, bridge_dir: str) -> int:
@@ -94,6 +158,8 @@ def main(out_dir: str, topics_file: str, bridge_dir: str) -> int:
                 al = allow_lists(obj["data"]["bridge.json5"])
                 if al != {"publishers": [R19_IN], "subscribers": [R19_OUT]}:
                     errors.append(f"{variant}: cloud allow-list is {al}, expected only {R19_IN} out and {R19_OUT} in")
+        if "cloud-sync" in variant:
+            check_cloud_cycle(variant, manifests, errors)
         if "Deployment/detector" not in manifests:
             errors.append(f"{variant}: no detector Deployment")
     for name, want in (("robot.json5", {"publishers": [R19_OUT], "subscribers": [R19_IN]}),

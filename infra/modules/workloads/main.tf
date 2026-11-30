@@ -38,11 +38,28 @@ locals {
     mosquitto_secret_name      = var.mosquitto_secret_name
     minio_secret_name          = var.minio_secret_name
     policy_weights_volume_size = var.policy_weights_volume_size
+    mosquitto_acl              = file("${path.module}/../../../deploy/cloud/init/mosquitto-acl.conf")
+  }) : ""
+
+  cloud_cycle_docs = var.enable_cloud_sync ? templatefile("${path.module}/../../../deploy/k8s/cloud-cycle.yaml.tpl", {
+    namespace             = var.namespace
+    dynamodb_image        = var.dynamodb_image
+    mc_image              = var.mc_image
+    ingestion_image       = var.ingestion_image
+    trap_generator_image  = var.trap_generator_image
+    image_pull_policy     = var.image_pull_policy
+    minio_secret_name     = var.minio_secret_name
+    ingestion_secret_name = var.ingestion_secret_name
+    dynamodb_volume_size  = var.dynamodb_volume_size
+    mqtt_node_port        = var.mqtt_node_port
+    s3_node_port          = var.s3_node_port
+    init_script           = file("${path.module}/../../../deploy/cloud/init/init-buckets.sh")
+    anonymous_policy      = file("${path.module}/../../../deploy/cloud/init/policies-anonymous.json")
   }) : ""
 
   # "kind/name" -> decoded manifest
   manifests = {
-    for doc in compact(split("\n---\n", "${local.detector_docs}\n---\n${local.cloud_sync_docs}")) :
+    for doc in compact(split("\n---\n", "${local.detector_docs}\n---\n${local.cloud_sync_docs}\n---\n${local.cloud_cycle_docs}")) :
     "${yamldecode(doc).kind}/${yamldecode(doc).metadata.name}" => yamldecode(doc)
     if trimspace(doc) != ""
   }

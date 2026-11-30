@@ -29,7 +29,14 @@ IMG_SHELLCHECK="koalaman/shellcheck:v0.10.0"   # lint of scripts/*.sh: docker ru
 IMG_TERRAFORM="hashicorp/terraform:1.13.5"            # scripts/check-cloud.sh (TF_IMG)
 IMG_KUBECONFORM="ghcr.io/yannh/kubeconform:v0.7.0"    # scripts/check-cloud.sh (KUBECONFORM_IMG)
 IMG_PYTHON="python:3.13-slim"                         # scripts/check-cloud.sh, scripts/test-chaos-tools.sh (PY_IMG)
-IMAGES_ALL=("$IMG_JAZZY" "$IMG_LYRICAL" "$IMG_JAZZY_BASE" "$IMG_MERMAID" "$IMG_ZENOH_BRIDGE" "$IMG_SHELLCHECK" "$IMG_TERRAFORM" "$IMG_KUBECONFORM" "$IMG_PYTHON")
+IMG_DYNAMODB="amazon/dynamodb-local:3.3.2"            # cloud cycle storage (deploy/k8s/cloud-cycle.yaml.tpl, scripts/check-cloud-live.sh)
+# MinIO no longer publishes pullable community images (minio/minio and minio/mc are gone from Docker Hub); frozen Bitnami legacy builds:
+IMG_MINIO="bitnamilegacy/minio:2025.7.23-debian-12-r5"
+IMG_MC="bitnamilegacy/minio-client:2025.7.21-debian-12-r3"   # bucket init Job
+IMG_MOSQUITTO="eclipse-mosquitto:2.0.20"              # scripts/check-cloud-live.sh (ACL check) and the cluster broker
+IMG_CURL="curlimages/curl:8.11.1"                     # scripts/check-cloud-live.sh (anonymous access, If-None-Match)
+IMAGES_ALL=("$IMG_JAZZY" "$IMG_LYRICAL" "$IMG_JAZZY_BASE" "$IMG_MERMAID" "$IMG_ZENOH_BRIDGE" "$IMG_SHELLCHECK" "$IMG_TERRAFORM" "$IMG_KUBECONFORM" "$IMG_PYTHON"
+            "$IMG_DYNAMODB" "$IMG_MINIO" "$IMG_MC" "$IMG_MOSQUITTO" "$IMG_CURL")
 # docker/jazzy and docker/lyrical build FROM the first two (T003); CI builds them, nothing extra to pull.
 
 COPPELIA_VER="V4_10_0_rev0"

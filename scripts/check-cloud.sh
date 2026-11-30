@@ -17,7 +17,7 @@ OUT="$REPO/.tf-render"
 
 # name|terraform -var flags
 VARIANTS=(
-  "bridge-jazzy|-var=ros_distro=jazzy -var=transport=bridge -var=enable_cloud_sync=true"
+  "bridge-jazzy-cloud-sync|-var=ros_distro=jazzy -var=transport=bridge -var=enable_cloud_sync=true"
   "bridge-lyrical|-var=ros_distro=lyrical -var=transport=bridge -var=weights_url=https://example.invalid/yolo11x.pt"
   "rmw-zenoh-jazzy|-var=ros_distro=jazzy -var=transport=rmw_zenoh -var=allow_unfiltered_rmw_zenoh=true"
 )
