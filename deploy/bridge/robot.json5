@@ -2,7 +2,19 @@
 // Never add a twist_mux input, /myRobot/cmd_vel or any other topic here (Art. VI). The bridge is NOT part of
 // lifecycle_manager_core: if it dies the robot keeps cleaning on the local detector (Art. VII).
 // Run: compose.yaml, service `bridge`, profile `offload`; set BRIDGE_CLOUD_ENDPOINT=tcp/<node-ip>:30448.
+// Q-06 is decided: zenoh-bridge-ros2dds. The robot side is a Zenoh CLIENT of the router in the cluster Pod (the bridge default is
+// `router`; peer mode lost topics intermittently over Wi-Fi in upstream reports). The launchers also pass `client` on the
+// command line; the Pod kill test shows the client re-connecting to the replacement Pod (deploy/measurements).
+// DDS isolation (nothing but this bridge may carry traffic between robot and cluster): see deploy/README.md, "DDS isolation".
 {
+  mode: "client",
+  // The router is the sidecar of a Pod that gets killed and replaced: keep retrying instead of exiting when it is not reachable
+  // (startup order, Pod restart); the default of a client is to exit when the first connection fails.
+  connect: {
+    timeout_ms: { client: -1 },
+    exit_on_failure: { client: false },
+    retry: { period_init_ms: 1000, period_max_ms: 4000, period_increase_factor: 2 },
+  },
   plugins: { ros2dds: { allow: {
     publishers:  ["/myRobot/perception/rgb_throttled/compressed"],
     subscribers: ["/myRobot/perception/detections/cloud"],

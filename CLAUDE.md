@@ -37,6 +37,7 @@ Everything in the repository is written in **English** (D-21): specs, docs, comm
 
 - Modular code: pure-Python logic with no ROS imports, thin ROS nodes, dependencies injected by the caller.
 - Reusable components (controllers, filters, planners, detectors) are toolbox classes: they only compute, with no publishing, topic reads or policy. The caller chooses configuration, limits, timing and what to do with the result (style example: a `PID` that only turns error and `dt` into an output).
+- Readable control flow in new code: small single-purpose units; a State pattern or `match` for state machines instead of `while True` + `continue`; loops controlled by a variable that becomes false on return; plain `if/else` instead of early-exit tricks. Applies to new code and to the code a task already touches, not to blanket refactors. Reviewers flag tangled control flow.
 - Logs and telemetry everywhere possible: log every state transition and event, publish periodic metrics; pure logic takes a logger/metrics callback.
 
 ## Architecture (big picture, per plan 001/009a)

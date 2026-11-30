@@ -18,6 +18,7 @@ locals {
     detector_image          = local.detector_image
     image_pull_policy       = var.image_pull_policy
     bridge_image            = var.bridge_image
+    dds_loopback_uri        = trimspace(file("${path.module}/../../../deploy/bridge/cyclonedds-loopback.xml"))
     bridge_config           = file("${path.module}/../../../deploy/bridge/bridge-cloud.json5")
     model_file              = var.model_file
     weights_url             = var.weights_url
