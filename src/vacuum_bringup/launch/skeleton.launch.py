@@ -5,6 +5,7 @@
                                                   [nav:=true] [real_coverage:=true] [real_nodes:=true] [sim_slowdown:=11]
                                                   [wheel_bridge:=vacuum] [robot:=p3dx] [map_tf:=true] [map_source:=static]
                                                   [cloud:=true] [cloud_params_file:=<yaml>] [policy_path:=<file>]
+                                                  [strategy:=policy]
 
 Blocks, each built by its own function:
   - IA368II nodes + their lifecycle manager   (with_ia368ii, default true: 001-R01 asks for them)
@@ -22,7 +23,8 @@ Blocks, each built by its own function:
   - cloud_sync.launch.py + lifecycle_manager_optional (cloud, default false, 009b-R01): the optional cloud sync node
                                                 under its own manager (autostart true; with the sequencer autostart false and
                                                 the manager joins the sequencer's list); policy_path is resolved once to an
-                                                absolute path (009b-R07; escape_server gets it with spec 008 T812)
+                                                absolute path (009b-R07), the same string given to the real escape_server
+                                                (real_nodes), which also gets strategy (scripted default, 008-R14)
   - teleop_twist_keyboard                     (with_teleop; needs a terminal on stdin)
   - lifecycle_sequencer + nav manager (with_sequencer, default false): the managers that have nodes start in
     order core -> nav (005-R35; optional is not launched while it has no nodes, see sequencer_nodes()); lifecycle_manager_core then runs with autostart false
@@ -108,9 +110,12 @@ def launch_arguments():
         DeclareLaunchArgument('cloud_params_file', default_value='',
                               description='Parameters file forwarded to cloud_sync (mqtt_host, weights_url, robot_id)'),
         DeclareLaunchArgument('policy_path', default_value='',
-                              description='Escape policy file shared by cloud_sync and, with spec 008 T812, '
-                                          'escape_server; empty = $ROS_HOME/vacuum/escape_policy.json '
+                              description='Escape policy file shared by cloud_sync and the real escape_server '
+                                          '(real_nodes); empty = $ROS_HOME/vacuum/escape_policy.json '
                                           '(else ~/.ros/vacuum/escape_policy.json); resolved to an absolute path'),
+        DeclareLaunchArgument('strategy', default_value='scripted', choices=['scripted', 'policy'],
+                              description='Escape strategy of the real escape_server (real_nodes, 008-R14); '
+                                          'policy reads policy_path only in mode CHARGED'),
         DeclareLaunchArgument('robot', default_value='myrobot',
                               description='Robot profile (spec 011): vacuum_sim_bridge config/robots/<robot>.yaml '
                                           '(myrobot, p3dx) for the vacuum wheel bridge; its robot_radius_m goes to '
@@ -297,7 +302,8 @@ def stuck_escape_include(condition):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_coverage'), 'launch',
                                                             'stuck_escape.launch.py'])),
-        launch_arguments={'autostart': 'false', 'sim_slowdown': LaunchConfiguration('sim_slowdown')}.items(),
+        launch_arguments={'autostart': 'false', 'sim_slowdown': LaunchConfiguration('sim_slowdown'),
+                          'strategy': LaunchConfiguration('strategy'), 'policy_path': ResolvedPolicyPath()}.items(),
         condition=condition)
 
 
