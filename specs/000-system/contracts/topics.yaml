@@ -258,6 +258,18 @@ parameters:
     nav_action: {type: string, default: /navigate_to_pose, requirement: 005-R34, note: "the watchdog sends a CancelGoal request (zero goal id and stamp: cancel all) to <nav_action>/_action/cancel_goal (action_msgs/srv/CancelGoal, Nav2 interface, client of the supervisor)"}
     explore_on_start: {type: bool, default: false, requirement: 003-R14, note: "true enables the EXPLORING rows (Explore goal on explore_action at the first CLEANING while the map is not explored); needs amendment A1 of spec 001; exploration_server exists (vacuum_mapping) but skeleton.launch.py starts neither it nor this parameter, so it stays false in every launch of this repo"}
     explore_action: {type: string, default: /myRobot/explore}
+    dock_goal_enabled: {type: bool, default: false, requirement: 012-R57, note: "true makes the supervisor send DockRobot / UndockRobot goals (submode DOCKING, undock before coverage); the launch sets it from the strategy manifest (false for ia368ii); false keeps every row as before spec 012"}
+    dock_action: {type: string, default: /myRobot/dock, requirement: 012-R50}
+    undock_action: {type: string, default: /myRobot/undock, requirement: 012-R58}
+    dock_id: {type: string, default: home_dock, requirement: 012-R50}
+    dock_max_attempts: {type: int, default: 2, requirement: 012-R53}
+    dock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R53}
+    dock_feedback_stale_s: {type: double, default: 10.0, requirement: 012-R55, note: "no feedback or status for this long cancels the goal and counts a failed attempt"}
+    dock_server_wait_s: {type: double, default: 10.0, requirement: 012-R55, note: "scaled by sim_slowdown; the action server must appear within it, else DOCK_SERVER_ABSENT is a failed attempt"}
+    start_docked: {type: bool, default: false, requirement: 012-R58, note: "the robot starts on the dock (the simulator launch sets true): the first start undocks before covering"}
+    undock_max_attempts: {type: int, default: 2, requirement: 012-R59}
+    undock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R59}
+    undock_timeout_s: {type: double, default: 60.0, requirement: 012-R59, note: "scaled by sim_slowdown"}
   stop_guard:
     publish_rate_hz: {type: double, default: 10.0, note: "must stay above 1 / timeout of the mux stop input (0.5 s)"}
     telemetry_rate_hz: {type: double, default: 1.0}

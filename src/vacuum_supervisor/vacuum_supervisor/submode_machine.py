@@ -13,11 +13,14 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
+from vacuum_supervisor.dock_rows import DockRows, dock_error_name  # noqa: F401 (re-exported)
+
 NONE = 'NONE'
 EXPLORING = 'EXPLORING'
 COVERING = 'COVERING'
 ESCAPING = 'ESCAPING'
 ESCAPE_FAILED = 'ESCAPE_FAILED'
+DOCKING = 'DOCKING'      # spec 012: both directions (DockRobot and UndockRobot goals)
 
 DOCK_FAILURE_EVERY = 3         # DOCK_REQUEST_FAILED after 3 unanswered requests, again after every 3 more (owner)
 DOCK_FIRST_ATTEMPTS = 3        # waits after attempts 1..3: dock_request_timeout_s; after that: dock_retry_period_s
@@ -52,7 +55,9 @@ class Effect:
 class SubmodeMachine:
     def __init__(self, logger: Optional[Any] = None, dock_after_coverage: bool = True,
                  explore_on_start: bool = False, battery_dock_threshold: float = 0.5,
-                 clock: Optional[Callable[[], float]] = None):
+                 clock: Optional[Callable[[], float]] = None, dock_goal_enabled: bool = False,
+                 start_docked: bool = False, dock_max_attempts: int = 2, dock_retry_delay_s: float = 3.0,
+                 undock_max_attempts: int = 2, undock_retry_delay_s: float = 3.0):
         # explore_on_start enables the EXPLORING rows of spec 003-R14. Default false: spec 001 holds unchanged.
         self.explore_on_start = explore_on_start
         self.explored = False           # latched /myRobot/map/explored; only recorded
@@ -79,6 +84,9 @@ class SubmodeMachine:
         self._dock_started = 0.0
         self._dock_by_battery = False
         self._clock = clock if clock is not None else time.monotonic
+        # Spec 012 rows (DOCKING submode, undock first); with dock_goal_enabled false every row is as before (012-R57).
+        self._dock = DockRows(self, dock_goal_enabled, start_docked, dock_max_attempts, dock_retry_delay_s,
+                              undock_max_attempts, undock_retry_delay_s)
         self._log = logger if logger is not None else logging.getLogger(__name__)
         self.submode = NONE
         self.mode = ''
@@ -92,13 +100,24 @@ class SubmodeMachine:
             'battery_dock_requests': 0, 'dock_request_successes': 0,
         }
 
+    @property
+    def dock_goal_enabled(self) -> bool:
+        return self._dock.enabled
+
+    @property
+    def docked(self) -> bool:
+        return self._dock.docked
+
+    def now(self) -> float:
+        return self._clock()
+
     def snapshot(self) -> Dict[str, Any]:
         """Current state plus counters, for the periodic telemetry."""
         return {'mode': self.mode, 'submode': self.submode, 'reason': self.reason,
                 'locked': self.locked, 'coverage_blocked': self.coverage_blocked,
                 'explored': self.explored, 'exploration_done': self.exploration_done,
                 'battery': -1.0 if self.battery is None else round(self.battery, 4),
-                'battery_dock_threshold': self.battery_dock_threshold, **self._metrics}
+                'battery_dock_threshold': self.battery_dock_threshold, **self._dock.snapshot(), **self._metrics}
 
     def on_mode(self, mode: str) -> List[Effect]:
         self.mode = mode
@@ -108,6 +127,10 @@ class SubmodeMachine:
         return pre + ok + self._on_mode(mode)
 
     def _on_mode(self, mode: str) -> List[Effect]:
+        if self._dock.enabled:
+            handled = self._dock.on_mode(mode)
+            if handled is not None:
+                return handled
         if self.submode == ESCAPING:
             # 001-R21: the escape keeps running, but what comes after it depends on the new mode.
             if mode == 'CLEANING' and self.resume_submode == EXPLORING:
@@ -133,12 +156,19 @@ class SubmodeMachine:
             if self.coverage_blocked:                         # 005-R30: coverage already ended, docking asked
                 self._log.debug('CLEANING ignored: coverage ended, waiting for the docking request')
                 return []
-            if self.explore_on_start and not self.explored and not self.exploration_done:
-                self._go(EXPLORING, 'mode CLEANING, map not explored')     # 003-R14
-                return [Effect('send_explore')]
-            self._go(COVERING, 'mode CLEANING')               # 001-R06
-            return [Effect('send_cover_room')]
+            return self.cleaning_row_effects()
         return []
+
+    def cleaning_row_effects(self) -> List[Effect]:
+        """The CLEANING rows 001-R06 and 003-R14 (submode NONE, mode CLEANING): explore or cover. Also used after the
+        undock result (012-R58), when the lock and the coverage_blocked flag are checked again."""
+        if self.locked or self.coverage_blocked or self.mode != 'CLEANING' or self.submode != NONE:
+            return []
+        if self.explore_on_start and not self.explored and not self.exploration_done:
+            self._go(EXPLORING, 'mode CLEANING, map not explored')     # 003-R14
+            return [Effect('send_explore')]
+        self._go(COVERING, 'mode CLEANING')               # 001-R06
+        return [Effect('send_cover_room')]
 
     def on_explored(self, explored: bool) -> List[Effect]:
         """Latched `/myRobot/map/explored`. Recorded only: the Explore result decides the transition."""
@@ -266,7 +296,8 @@ class SubmodeMachine:
         n, episode = self._dock_attempts, self._dock_episode
         self._metrics['dock_request_successes'] += 1
         self._dock_attempts = 0
-        text = f'docking reached with attempt {n} (episode {episode}, {elapsed:.1f} s after the first request)'
+        text = (f'docking reached with attempt {n} (episode {episode}, {elapsed:.1f} s after the first request, '
+                f'component behaviour_server)')
         self._log.info(f'dock request ok: {text}')
         return [Effect('notify', ('INFO', 'DOCK_REQUEST_OK', text))]
 
@@ -300,6 +331,8 @@ class SubmodeMachine:
                     f'still retrying ({unanswered} requests so far)') if unanswered == DOCK_FAILURE_EVERY else (
                     f'docking not reached after {unanswered} requests, still retrying '
                     f'(every {DOCK_FAILURE_EVERY} more requests this is repeated)')
+            text += (f'; component behaviour_server, attempt {unanswered} ({unanswered} consecutive unanswered), '
+                     f'elapsed {elapsed:.1f} s')
             self._log.error(f'dock request failed {unanswered} times (episode {self._dock_episode}, '
                             f'elapsed {elapsed:.1f} s): still retrying')
             effects.append(Effect('notify', ('ERROR', 'DOCK_REQUEST_FAILED', text)))
@@ -326,7 +359,26 @@ class SubmodeMachine:
             return [Effect('cancel_dock_timer')]
         return []
 
+    def on_dock_result(self, success: bool, code: int = 0, message: str = '') -> List[Effect]:
+        """Result of the `DockRobot` goal (012-R53)."""
+        return self._dock.on_result('dock', success, code, message) if self._dock.enabled else []
+
+    def on_undock_result(self, success: bool, code: int = 0, message: str = '') -> List[Effect]:
+        """Result of the `UndockRobot` goal (012-R58, R59)."""
+        return self._dock.on_result('undock', success, code, message) if self._dock.enabled else []
+
+    def on_dock_retry_due(self) -> List[Effect]:
+        return self._dock.on_retry_due() if self._dock.enabled else []
+
+    def on_dock_unavailable(self, code_name: str, message: str) -> List[Effect]:
+        """The goal got no result: stale feedback, absent server, undock timeout (012-R55, R59)."""
+        return self._dock.on_unavailable(code_name, message) if self._dock.enabled else []
+
     def on_stuck(self) -> List[Effect]:
+        if self._dock.enabled:
+            handled = self._dock.on_stuck()
+            if handled is not None:
+                return handled
         if self.locked:                                       # 001-R22: the lock blocks every escape anyway
             self._log.debug('stuck event ignored: stop lock is on')
             return []
@@ -349,6 +401,8 @@ class SubmodeMachine:
             return []
         if success:                                           # 001-R08
             self._metrics['escapes_succeeded'] += 1
+            if self.resume_submode == DOCKING:                # 012-R54
+                return self._dock.on_escape_success()
             self._go(self.resume_submode, 'escape succeeded')
             if self.submode == COVERING:
                 return [Effect('send_cover_room')]
@@ -378,7 +432,8 @@ class SubmodeMachine:
         else:
             self.reason = 'user reset'
             self._log.info(f'stop lock released by user reset (submode {self.submode})')
-        return [Effect('lock_stop', False)] + self._dock_when_idle('stop lock reset')
+        return ([Effect('lock_stop', False)] + self._dock_when_idle('stop lock reset')
+                + (self._dock.on_reset() if self._dock.enabled else []))
 
     def _fail(self, reason: str) -> List[Effect]:
         self._metrics['escapes_failed'] += 1
@@ -396,6 +451,8 @@ class SubmodeMachine:
     def _go(self, new: str, reason: str) -> None:
         old = self.submode
         self.submode = new
+        if old == DOCKING and new != DOCKING:
+            self._dock.on_left_docking()
         self.reason = reason
         self._metrics['transitions'] += 1
         msg = f'submode {old} -> {new} ({reason})'

@@ -1,0 +1,188 @@
+"""ROS glue of the DOCKING rows (spec 012): the `DockRobot` and `UndockRobot` action clients of the supervisor.
+
+All decisions are in `DockRows` (pure); this class sends and cancels the goals, forwards results, and measures the
+wall-clock bounds (server absent, stale feedback, undock timeout) that the machine turns into failed attempts. A
+sequence number drops every callback of a goal that was cancelled or replaced.
+"""
+import time
+from typing import Optional
+
+from action_msgs.msg import GoalStatus
+from nav2_msgs.action import DockRobot, UndockRobot
+from rclpy.action import ActionClient
+
+from vacuum_supervisor.dock_rows import DOCK, UNDOCK
+from vacuum_supervisor.feedback_watchdog import FeedbackWatchdog, SERVER_NOT_READY
+
+
+class DockGoals:
+    def __init__(self, node):
+        self._node = node
+        self._log = node.get_logger()
+        self._clients = {}
+        self._seq = 0
+        self._pending: Optional[str] = None          # kind to send as soon as the server is up
+        self._pending_since = 0.0
+        self._handle = None
+        self._kind = ''
+        self._retry_timer = None
+        self._undock_deadline: Optional[float] = None
+        self._watchdog = FeedbackWatchdog(float(node.get_parameter('dock_feedback_stale_s').value), logger=self._log)
+        self._counts = {'dock_server_absent': 0, 'dock_feedback_stale': 0, 'undock_timeouts': 0}
+
+    # ---------------------------------------------------------------- lifecycle
+    def configure(self) -> None:
+        p = self._node.get_parameter
+        self._clients = {
+            DOCK: ActionClient(self._node, DockRobot, p('dock_action').value),
+            UNDOCK: ActionClient(self._node, UndockRobot, p('undock_action').value),
+        }
+
+    def cleanup(self) -> None:
+        self.cancel()
+        for client in self._clients.values():
+            client.destroy()
+        self._clients = {}
+
+    def snapshot(self) -> dict:
+        return {**self._counts, 'dock_watchdog_armed': self._watchdog.armed}
+
+    # ---------------------------------------------------------------- effects
+    def execute(self, effect) -> None:
+        match effect.kind:
+            case 'send_dock':
+                self._request(DOCK)
+            case 'send_undock':
+                self._request(UNDOCK)
+            case 'cancel_dock':
+                self.cancel()
+            case 'start_dock_retry':
+                self._start_retry(*effect.value)
+
+    def _request(self, kind: str) -> None:
+        self.cancel()
+        self._pending, self._pending_since = kind, time.monotonic()
+        self._try_send()
+
+    def cancel(self) -> None:
+        self._seq += 1                                 # callbacks of the goal below are stale from now on
+        self._pending = None
+        self._undock_deadline = None
+        self._watchdog.disarm()
+        if self._retry_timer is not None:
+            self._node.destroy_timer(self._retry_timer)
+            self._retry_timer = None
+        handle, self._handle = self._handle, None
+        if handle is not None:
+            self._log.info(f'cancelling the {self._kind} goal')
+            handle.cancel_goal_async()
+
+    def _start_retry(self, kind: str, delay_s: float) -> None:
+        self.cancel()
+        self._log.info(f'{kind} goal retry in {delay_s:.1f} s')
+        self._retry_timer = self._node.create_timer(delay_s, self._on_retry)
+
+    def _on_retry(self) -> None:
+        if self._retry_timer is not None:
+            self._node.destroy_timer(self._retry_timer)
+            self._retry_timer = None
+        self._node._apply(self._node._machine.on_dock_retry_due())
+
+    # ---------------------------------------------------------------- sending
+    def tick(self) -> None:
+        self._try_send()
+
+    def _try_send(self) -> None:
+        kind = self._pending
+        if kind is None:
+            return
+        client = self._clients[kind]
+        if not client.server_is_ready():
+            waited = time.monotonic() - self._pending_since
+            limit = float(self._node.get_parameter('dock_server_wait_s').value)
+            if waited >= limit:
+                self._pending = None
+                self._counts['dock_server_absent'] += 1
+                action = self._node.get_parameter('dock_action' if kind == DOCK else 'undock_action').value
+                self._log.error(f'DOCK_SERVER_ABSENT: action {action} not available within {limit:.1f} s '
+                                f'(expected docking_server active in lifecycle_manager_nav or core)')
+                self._node._apply(self._node._machine.on_dock_unavailable(
+                    'DOCK_SERVER_ABSENT', f'action {action} not available within {limit:.1f} s'))
+            return
+        self._pending = None
+        self._seq += 1
+        seq, self._kind = self._seq, kind
+        if kind == DOCK:
+            goal = DockRobot.Goal(use_dock_id=True, dock_id=str(self._node.get_parameter('dock_id').value),
+                                  navigate_to_staging_pose=True)
+        else:
+            goal = UndockRobot.Goal()
+        self._log.info(f'sending {kind} goal (dock_id {getattr(goal, "dock_id", "-")})')
+        client.send_goal_async(goal, feedback_callback=lambda fb, s=seq: self._on_feedback(s, fb)).add_done_callback(
+            lambda fut, s=seq, k=kind: self._on_accepted(fut, s, k))
+
+    def _on_accepted(self, future, seq: int, kind: str) -> None:
+        handle = future.result()
+        if seq != self._seq:
+            handle.cancel_goal_async()
+            return
+        if not handle.accepted:
+            self._log.error(f'{kind} goal rejected by the server')
+            self._node._apply(self._node._machine.on_dock_result(False, 1, 'goal rejected') if kind == DOCK
+                              else self._node._machine.on_undock_result(False, 1, 'goal rejected'))
+            return
+        self._handle = handle
+        now = time.monotonic()
+        self._watchdog.arm(now)
+        if kind == UNDOCK:
+            self._undock_deadline = now + float(self._node.get_parameter('undock_timeout_s').value)
+        handle.get_result_async().add_done_callback(lambda fut, s=seq, k=kind: self._on_result(fut, s, k))
+
+    def _on_feedback(self, seq: int, feedback) -> None:
+        if seq == self._seq:
+            self._watchdog.feed(time.monotonic())
+
+    def _on_result(self, future, seq: int, kind: str) -> None:
+        wrapped = future.result()
+        if seq != self._seq:
+            self._log.info(f'{kind} result of a cancelled goal dropped (status {wrapped.status})')
+            return
+        self._handle = None
+        self._watchdog.disarm()
+        self._undock_deadline = None
+        result = wrapped.result
+        ok = wrapped.status == GoalStatus.STATUS_SUCCEEDED and bool(result.success)
+        message = str(getattr(result, 'error_msg', ''))
+        code = int(result.error_code)
+        self._log.info(f'{kind} finished: status {wrapped.status}, success {ok}, error '
+                       f'{code} {dock_error_label(code)} {message!r}')
+        machine = self._node._machine
+        self._node._apply(machine.on_dock_result(ok, code, message) if kind == DOCK
+                          else machine.on_undock_result(ok, code, message))
+
+    # ---------------------------------------------------------------- bounds
+    def watch(self, now: float) -> None:
+        if self._handle is None:
+            return
+        client = self._clients[self._kind]
+        reason = self._watchdog.check(now, client.server_is_ready())
+        if reason is not None:
+            self._counts['dock_feedback_stale'] += 1
+            if reason == SERVER_NOT_READY:
+                text = f'the {self._kind} action server disappeared while a goal was running'
+                name = 'DOCK_SERVER_ABSENT'
+            else:
+                text = f'no feedback or status for {self._watchdog.stale_s:.1f} s (dock_feedback_stale_s)'
+                name = 'FEEDBACK_STALE'
+            self._log.error(f'{name}: {text}')
+            self._node._apply(self._node._machine.on_dock_unavailable(name, text))
+        elif self._undock_deadline is not None and now >= self._undock_deadline:
+            self._counts['undock_timeouts'] += 1
+            text = f'no UndockRobot result within {self._node.get_parameter("undock_timeout_s").value:.1f} s'
+            self._log.error(f'UNDOCK_TIMEOUT: {text}')
+            self._node._apply(self._node._machine.on_dock_unavailable('UNDOCK_TIMEOUT', text))
+
+
+def dock_error_label(code: int) -> str:
+    from vacuum_supervisor.dock_rows import dock_error_name
+    return dock_error_name(code)
