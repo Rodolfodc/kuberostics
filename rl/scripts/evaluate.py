@@ -42,6 +42,8 @@ from escape_rl.viewer import EpisodeGate, watch  # noqa: E402
 from vacuum_coverage.core.escape_policy import PolicyInference  # noqa: E402
 
 FIXED = ('script_primary', 'script_full', 'spin_baseline')
+# Like against like: the policy alone against the primary phase, the node sequence against the full script (same budget).
+PAIRS = (('policy', 'script_primary'), ('policy_fallback', 'script_full'))
 _STATE = {}
 
 
@@ -229,6 +231,16 @@ def paired(rows, a, b, wpath):
     return both, only_a, only_b, none
 
 
+def _paired_table(rows, weights, run_ids, agent, reference) -> list:
+    """Markdown lines: per run, how many episodes `agent` and `reference` solve together, alone or not at all."""
+    lines = ['', '## Paired: `%s` against `%s` (same seeds)' % (agent, reference), '',
+             '| run | both ok | only %s | only %s | neither |' % (agent, reference), '|---|---|---|---|---|']
+    for w in weights:
+        counts = paired(rows, agent, reference, w)
+        lines.append('| %s | %d | %d | %d | %d |' % ((run_ids[w].split('_', 1)[-1],) + counts))
+    return lines
+
+
 def build_report(summary, rows, weights, run_ids, meta) -> str:
     L = ['# Escape evaluation, %s split' % meta['split'], '',
          'Seeds %s..%s, %d per class, same episodes for every configuration. Config hash `%s`, git `%s`, footprint overrides %s. '
@@ -253,10 +265,8 @@ def build_report(summary, rows, weights, run_ids, meta) -> str:
             v = [summary[(c, w)]['all']['success_rate'] for w in weights]
             L.append('- %s: mean %.1f%%, min %.1f%%, max %.1f%%' % (c, 100 * np.mean(v), 100 * min(v), 100 * max(v)))
     if weights:
-        L += ['', '## Paired against `script_primary` (same seeds)', '', '| run | both ok | only policy | only script | neither |', '|---|---|---|---|---|']
-        for w in weights:
-            b, op, os_, n = paired(rows, 'policy', 'script_primary', w)
-            L.append('| %s | %d | %d | %d | %d |' % (run_ids[w].split('_', 1)[-1], b, op, os_, n))
+        for agent, reference in PAIRS:
+            L += _paired_table(rows, weights, run_ids, agent, reference)
         L += ['', '## Go/no-go check of 008-R23 (2D only)', '']
         sp = summary[('script_primary', '')]['all']
         spin = summary[('spin_baseline', '')]['all']
