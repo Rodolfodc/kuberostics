@@ -236,7 +236,18 @@ The sampled rows are a diagnosis on validation seeds, not a deployable candidate
 
 All three lie inside or below the spread of the three base seeds, so none is shown to help (one seed each).
 
-Entropy annealing runs: in progress.
+### Trying to make the policy deterministic (one seed each, 2 M steps, validation seeds)
+
+| entropy coefficient | policy entropy at the end (nats; uniform is 2.08) | argmax leg / gap | sampled leg / gap | mean top-1 probability, leg / gap |
+|---|---|---|---|---|
+| constant 0.01 (1 M steps, the base run) | 1.01 | 48% / 74% | 100% / 96% | 0.58 / 0.51 |
+| 0.01 to -0.01 linearly (`..._anneal.yaml`) | 0.55 | 55% / 52% | 99% / 96% | - |
+| 0.01 to -0.03 by 40 % of the run, then held (`..._anneal_hold.yaml`) | 0.20 | 33% / 48% | 99% / 94% | 0.67 / 0.66 |
+
+The first schedule never made the policy near-deterministic. The stronger one did on corners and walls (mean top-1
+probability 0.99) but not on legs and gaps (about 0.67): the policy kept its randomness exactly in the aliased states,
+and the argmax got no better. This supports the reading that with observation v1 the good policy is stochastic there. One
+seed each, so it is an indication and not a proof.
 
 ### Disc on the axle centre (the Q-18 default): not evidence
 
