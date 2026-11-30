@@ -76,6 +76,7 @@ python3 rl/scripts/list_runs.py --compare <a> <b>                          # sid
 rl/scripts/tensorboard.sh                                                  # http://127.0.0.1:6006, all runs on the same charts
 rl/run.sh python scripts/evaluate.py --run <part of run id>                # held-out comparison with EscapeScript (report.md)
 rl/run.sh python scripts/export.py --run <part of run id>                  # weights JSON + sha256 + golden.json (train.py already does it)
+rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --init <ppo run>   # tune the argmax of a PPO actor
 rl/run.sh python scripts/action_histogram.py --run <part of run id>        # argmax vs sampled vs random actions on validation seeds
 ```
 
@@ -167,9 +168,26 @@ scripted fallback sweep, which is what the node would run) get 16.5 s. Compare l
 250 episodes per class, identical episodes for every row. Training is deterministic for a given config and seed (two runs
 of one config gave the same validation lines), so the committed configs reproduce the runs; raw CSVs stay in `rl/runs/`.
 
-**008-R23 criterion not met. The policy is kept by owner decision (spec amendment in progress by the architect); the default strategy stays `scripted`.**
+**008-R23 criterion not met (the `free_after` guard fails; success and parity pass). The policy is kept by owner decision (spec amendment in progress by the architect); the default strategy stays `scripted`.**
 
-### Disc centred on `base_link` (Q-18 pessimistic): the informative case
+### Current policy: PPO, then an evolution strategy on the argmax
+
+`configs/es_base_link.yaml` (`scripts/train_es.py`): the actor of a PPO run (seeds 1 to 3 below), tuned on the argmax
+success that the robot uses (R13 and observation v1 unchanged). Disc on `base_link`, test seeds, mean of three pipelines
+with the range; `policy` and `script_primary` get 5 s, `policy_fallback` and `script_full` 16.5 s.
+
+| config | corner | leg | gap | wall | all | free_after |
+|---|---|---|---|---|---|---|
+| script_primary | 74.4% | 84.8% | 0.0% | 97.6% | 64.2% | 11.7% |
+| policy | 97.3% | 98.4% | 89.7% | 98.8% | **96.1%** (95.4 to 96.5) | 2.1 to 4.9% |
+| script_full | 82.8% | 90.0% | 76.4% | 99.2% | 87.1% | 12.1% |
+| policy_fallback | 98.8% | 98.7% | 91.3% | 99.9% | **97.2%** (96.0 to 98.1) | 2.2 to 5.0% |
+
+Paired with `script_full`, same 1000 episodes: only `policy_fallback` succeeds in 93 to 112, only `script_full` in 2 to 4.
+The best pipeline on validation (seed 3, 97.0%; test 96.3%, with fallback 97.4%) also reaches 98.6% (100% with fallback)
+with the disc on the axle, where `script_full` has 99.9% and always turning left 99.2%.
+
+### PPO alone, disc on `base_link` (Q-18 pessimistic)
 
 `configs/ppo_v1_footprint_base_link_full_val.yaml`, 1 M steps, seeds 1 to 3, best checkpoint on all 1000 validation seeds.
 
@@ -217,11 +235,7 @@ A refused move leaves the observation almost unchanged, so the argmax picks the 
 failed leg episodes are a left or right turn repeated 50 times into the obstacle. On legs, even random actions followed by
 the fallback (81.6 %) do better than the argmax policy followed by the fallback (48.8 %).
 
-The sampled rows are a diagnosis on validation seeds, not a deployable candidate: `PolicyInference` is deterministic by
-008-R13. Proposals for the architect (none is applied; `escape_policy.py` is unchanged):
-1. Sampling with a seeded generator in `PolicyInference` (changes R13; still reproducible).
-2. A no-progress feature in observation version 2, for example the change of the sectors or of odometry (changes R08).
-3. A learner whose greedy policy is the one it trains (for example a value-based one), within the same observation.
+The sampled rows are a diagnosis, not deployable (R13 is deterministic). The evolution strategy above removes the lock.
 
 ### What else was tried (base_link footprint, one seed each, test seeds, 200-episode selection)
 
@@ -250,10 +264,8 @@ seed each, so it is an indication and not a proof.
 
 - Q-18 (where the footprint is) decides which of the two cases is the robot. Only the simulator can settle it.
 - Calibration of the 2D model (008-R19) and the validation in CoppeliaSim (008-R21) are not done.
-- The R13 / R08 decision above.
 - `free_after` is about 0 for every agent on the axle footprint and low on the other, so the R23 guard cannot separate good
   from bad escapes as written. The architect should decide whether the threshold (0.40 m at the laser) or the advance
   (0.30 m) should change; this README does not substitute another criterion.
 - `EscapeScript` has no public `start_fallback`; `escape_rl/agents.py` calls the private `_start_fallback`.
-- The success numbers use the 2D contact rule "refuse the move" with no sliding; 008-R19 c may change it, and the argmax
-  lock depends on it.
+- The success numbers use the 2D contact rule "refuse the move" with no sliding; 008-R19 c may change it.
