@@ -6,12 +6,9 @@ that the topics the strategy uses are declared in `topics.yaml` (Art. I) when th
 import sys
 from typing import List
 
+from vacuum_dock.checks_contract import declaration_results          # noqa: F401 - part of this module's interface
 from vacuum_dock.conformance import NOT_IMPLEMENTED, CheckResult, run_checks
 from vacuum_dock.core.strategy import StrategyError, resolve_strategy
-
-NAV2_PREFIXES = ('/navigate_to_pose', '/local_costmap', '/tf', '/dock_pose', '/filtered_dock_pose', '/staging_pose',
-                 '/docking_trajectory', '/docking_server')
-
 
 def report(results: List[CheckResult], out=print) -> int:
     for result in results:
@@ -26,13 +23,6 @@ def report(results: List[CheckResult], out=print) -> int:
         reqs = sorted({req.strip() for r in failed for req in r.requirements.split(',')})
         out(f'failing requirements: {", ".join(reqs)}')
     return 1 if failed else 0
-
-
-def declaration_results(topics: List[str], contract: dict) -> List[CheckResult]:
-    declared = {e['name'] for section in ('topics', 'actions', 'services') for e in contract.get(section) or []}
-    unknown = sorted(t for t in topics if t not in declared and not t.startswith(NAV2_PREFIXES))
-    return [CheckResult('C26', '012-R73, Art. I', 'every topic the strategy uses is declared in topics.yaml',
-                        'none undeclared', f'undeclared {unknown}' if unknown else 'none undeclared', not unknown)]
 
 
 def main(argv=None) -> int:

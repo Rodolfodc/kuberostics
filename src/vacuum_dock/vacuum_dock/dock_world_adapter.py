@@ -32,6 +32,7 @@ class DockWorldAdapter:
         self._node = node
         self._last = time.monotonic()
         self._twist = Twist()
+        self.muted = set()                # of 'beacon', 'tf', 'odometry': stop publishing it
         self._tf = TransformBroadcaster(node)
         self._static_tf = StaticTransformBroadcaster(node)
         self._static_tf.sendTransform(self._transform('map', 'my_robot_odom', (0.0, 0.0, 0.0)))
@@ -65,17 +66,20 @@ class DockWorldAdapter:
         self.world.step(now - self._last, now)
         self._last = now
         transform = self._transform('my_robot_odom', 'base_link', self.world.pose)
-        self._tf.sendTransform(transform)
+        if 'tf' not in self.muted:
+            self._tf.sendTransform(transform)
         odom = Odometry()
         odom.header = transform.header
         odom.child_frame_id = transform.child_frame_id
         odom.pose.pose.position.x, odom.pose.pose.position.y = self.world.pose[0], self.world.pose[1]
         odom.pose.pose.orientation = transform.transform.rotation
         odom.twist.twist = self._twist
-        self._odom.publish(odom)
-        strength, angle = self.world.beam()
-        self._strength.publish(Float32(data=float(strength)))
-        self._angle.publish(Float32(data=float(angle)))
+        if 'odometry' not in self.muted:
+            self._odom.publish(odom)
+        if 'beacon' not in self.muted:
+            strength, angle = self.world.beam()
+            self._strength.publish(Float32(data=float(strength)))
+            self._angle.publish(Float32(data=float(angle)))
         charging = self.world.charging()
         self._battery.publish(BatteryState(
             percentage=0.5, current=1.0 if charging else -1.0,

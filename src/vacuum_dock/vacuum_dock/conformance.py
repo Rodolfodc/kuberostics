@@ -12,6 +12,7 @@ import os
 import random
 import signal
 import subprocess
+import tempfile
 import time
 from typing import Callable, List, Optional
 
@@ -26,9 +27,10 @@ NOT_IMPLEMENTED = {
     'C12': ONLY_STOCK,
     'C13': ONLY_STOCK,
     'C17': ONLY_STOCK,
-    'C21': 'log lines over a full run',
-    'C22': 'explicit errors for missing dependencies',
-    'C23': 'telemetry error fields after each failure',
+    'C26': 'topics.yaml is not reachable (set VACUUM_TOPICS_YAML)',
+    'C21': ONLY_STOCK,
+    'C22': ONLY_STOCK,
+    'C23': ONLY_STOCK,
     'C25': 'supervisor notifications with a failing dock server (covered by the supervisor unit tests)',
 }
 
@@ -57,15 +59,20 @@ class Harness:
         self.proc: Optional[subprocess.Popen] = None
         self.node = None
         self.twists = []
+        self.log_path = ''
 
     def start(self) -> None:
         import rclpy
         from geometry_msgs.msg import Twist
         os.environ['ROS_DOMAIN_ID'] = domain_in_range()
         os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
-        self.proc = subprocess.Popen(['ros2', 'launch', 'vacuum_dock', 'dock.launch.py',
-                                      f'dock_strategy:={self.strategy}'], start_new_session=True,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        handle, self.log_path = tempfile.mkstemp(prefix='dock_check_', suffix='.log')
+        with os.fdopen(handle, 'w') as log:
+            self.proc = subprocess.Popen(['ros2', 'launch', 'vacuum_dock', 'dock.launch.py',
+                                          f'dock_strategy:={self.strategy}'], start_new_session=True,
+                                         stdout=log, stderr=subprocess.STDOUT,
+                                         env={**os.environ, 'RCUTILS_LOGGING_BUFFERED_STREAM': '0',
+                                              'PYTHONUNBUFFERED': '1'})
         rclpy.init()
         self.node = rclpy.create_node('dock_conformance_probe')
         self.node.create_subscription(Twist, '/myRobot/mux/docking', self.twists.append, 10)
@@ -85,6 +92,13 @@ class Harness:
                 self.proc.wait(timeout=15)
             except subprocess.TimeoutExpired:
                 os.killpg(self.proc.pid, signal.SIGKILL)
+        if self.log_path:
+            os.remove(self.log_path)
+            self.log_path = ''
+
+    def log_text(self) -> str:
+        with open(self.log_path, errors='replace') as handle:
+            return handle.read()
 
     def spin_for(self, seconds: float, until: Optional[Callable[[], bool]] = None) -> bool:
         import rclpy
@@ -142,7 +156,7 @@ def run_checks(strategy: str) -> List[CheckResult]:
 def _server_checks(h: Harness) -> List[CheckResult]:
     """The stock server in the kinematic fake world with a fake `NavigateToPose`: the graph rows first, then the dock
     runs. Rows that change a node's state restore it."""
-    from vacuum_dock import checks_bounds, checks_interface, checks_staging
+    from vacuum_dock import checks_bounds, checks_contract, checks_errors, checks_interface, checks_staging
     from vacuum_dock.fake_nav import FakeNavigateToPose
     out = [_action_pair_check(h)]
 
@@ -155,11 +169,13 @@ def _server_checks(h: Harness) -> List[CheckResult]:
     h.spin_for(1.0)
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking while idle', '0 messages',
                            f'{len(h.twists)} messages', not h.twists))
+    _wait_for_monitor(h)
     docked, staging = _dock_poses()
     world = _start_world(h, staging)
     approach, goals = _approach_checks(h, world, docked, staging)
     out += approach
     out.append(_telemetry_check(h, goals_total=goals))
+    out += checks_contract.declared_topics(h.node, ['docking_server', 'dock_pose_estimator', 'dock_monitor'])
     nav = FakeNavigateToPose(on_arrive=lambda _: setattr(world, 'pose', staging))
     try:
         out.append(checks_staging.cancel_during_staging(h, world, nav))
@@ -170,6 +186,10 @@ def _server_checks(h: Harness) -> List[CheckResult]:
         out.append(checks_bounds.feedback_rate(h, world, staging))
         out.append(checks_bounds.no_beam_and_no_prior(h, world, staging))
         out.append(checks_bounds.blocked_undock_is_bounded(h, world, docked))
+        h.spin_for(2.0)
+        out.append(checks_errors.log_lines(h.log_text()))
+        world.pose = staging
+        out += checks_errors.missing_dependencies(h, h.world)
         out.append(checks_interface.goal_rejected_while_inactive(h))
         out.append(checks_interface.lifecycle_cycles(h))
     finally:
@@ -251,8 +271,9 @@ def _action_pair_check(h: Harness) -> CheckResult:
 
 
 def _graph_checks(h: Harness, DockRobot, UndockRobot) -> List[CheckResult]:
-    from vacuum_dock import checks_interface
+    from vacuum_dock import checks_contract, checks_interface
     out: List[CheckResult] = [_action_pair_check(h)]
+    _wait_for_monitor(h)
     h.spin_for(1.0)
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking while idle', '0 messages',
                            f'{len(h.twists)} messages', not h.twists))
@@ -269,12 +290,22 @@ def _graph_checks(h: Harness, DockRobot, UndockRobot) -> List[CheckResult]:
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking after the goals ended', '0 messages',
                            f'{len(h.twists)} messages', not h.twists))
     out.append(_telemetry_check(h, goals_total=3))
+    out += checks_contract.declared_topics(h.node, ['docking_server', 'dock_monitor'])
     # after the telemetry count: these send a goal or restart the node
     out.append(checks_interface.only_twist_is_mux_docking(h))
     out.append(checks_interface.owns_no_policy(h))
     out.append(checks_interface.goal_rejected_while_inactive(h))
     out.append(checks_interface.lifecycle_cycles(h))
     return out
+
+
+def _wait_for_monitor(h: Harness) -> None:
+    """Goals sent before `dock_monitor` is active would not be counted: waits for its first telemetry."""
+    from diagnostic_msgs.msg import DiagnosticArray
+    seen = []
+    sub = h.node.create_subscription(DiagnosticArray, '/myRobot/telemetry/docking_server', seen.append, 10)
+    h.spin_for(60.0, lambda: bool(seen))
+    h.node.destroy_subscription(sub)
 
 
 def _brief(accepted: bool, res) -> str:
@@ -289,7 +320,10 @@ def _telemetry_check(h: Harness, goals_total: int) -> CheckResult:
     from diagnostic_msgs.msg import DiagnosticArray
     seen = []
     h.node.create_subscription(DiagnosticArray, '/myRobot/telemetry/docking_server', seen.append, 10)
-    h.spin_for(15.0, lambda: bool(seen) and any(kv.key == 'active' for kv in seen[-1].status[0].values))
+    def counted() -> bool:               # the count follows the goals; the monitor may lag a loaded machine
+        return bool(seen) and any(kv.key == 'goals_total' and kv.value == str(goals_total)
+                                  for kv in seen[-1].status[0].values)
+    h.spin_for(15.0, counted)
     values = {kv.key: kv.value for kv in seen[-1].status[0].values} if seen else {}
     wanted = {'active', 'state', 'goals_total', 'goals_succeeded', 'goals_failed', 'last_error_code',
               'last_error_msg', 'strategy', 'missing_dependency'}

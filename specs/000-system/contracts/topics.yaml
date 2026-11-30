@@ -147,7 +147,7 @@ topics:
   # ---- dock (spec 012) ----
   - {name: /myRobot/dock/detected_pose, type: geometry_msgs/msg/PoseStamped, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R30: the docked base pose in map from the beacon (or the profile prior without a beam), remapped from /detected_dock_pose of the stock plugin; opennav only"}
   - {name: /myRobot/telemetry/dock_pose_estimator, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R33, 1 Hz: beam, strength, angle, published, no_beam_policy; opennav only"}
-  - {name: /myRobot/telemetry/docking_server, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_monitor, since: "012", note: "012-R72, R77, 1 Hz: active, state, goals_total, goals_succeeded, goals_failed, retries, last_error_code, last_error_msg, last_error_component, missing_dependency, strategy"}
+  - {name: /myRobot/telemetry/docking_server, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_monitor, since: "012", note: "012-R72, R77, 1 Hz: active, state, goals_total, goals_succeeded, goals_failed, retries, last_error_code (DockRobot / UndockRobot result name, or DOCK_SERVER_ABSENT, NO_BEACON, NO_TF, NO_ODOM, GOAL_ABORTED), last_error_msg, last_error_component, missing_dependency (docking_server, beacon, tf, odometry or empty), strategy"}
   - {name: /myRobot/legacy/docking_cmd_vel, type: geometry_msgs/msg/Twist, qos: ia368ii, owner: autodocking_server, sink: true, since: "012", note: "D-41: the IA368II autodocking_server output when dock_strategy is not ia368ii; nobody subscribes"}
   - {name: /myRobot/legacy/strengthSignal, type: std_msgs/msg/Float32, qos: ia368ii, owner: myrobot, sink: true, since: "012", note: "D-41: the random fake of myrobot_server with beacon:=sim; nobody subscribes"}
   - {name: /myRobot/legacy/relativeAngle, type: std_msgs/msg/Float32, qos: ia368ii, owner: myrobot, sink: true, since: "012", note: "D-41: same as strengthSignal"}
@@ -550,6 +550,14 @@ parameters:
     dock_action: {type: string, default: /myRobot/dock}
     undock_action: {type: string, default: /myRobot/undock}
     telemetry_rate_hz: {type: double, default: 1.0}
+    strength_topic: {type: string, default: /myRobot/charging_base/strengthSignal, requirement: 012-R76}
+    odom_topic: {type: string, default: /myrobot/odom, requirement: 012-R76}
+    map_frame: {type: string, default: map, requirement: 012-R76}
+    base_frame: {type: string, default: base_link, requirement: 012-R76}
+    beacon_timeout_s: {type: double, default: 5.0, requirement: 012-R76, note: "no strength message for this long: NO_BEACON"}
+    odom_timeout_s: {type: double, default: 5.0, requirement: 012-R76, note: "NO_ODOM"}
+    tf_timeout_s: {type: double, default: 5.0, requirement: 012-R76, note: "map -> base_link older than this, or never found: NO_TF"}
+    dock_server_wait_s: {type: double, default: 10.0, requirement: 012-R76, note: "no status publisher of the dock action for this long: DOCK_SERVER_ABSENT"}
   docking_server_stub:
     contact_strength: {type: double, default: 0.95, requirement: 012-R74, note: "parameters of the stub strategy node dock_stub (node name docking_server)"}
     signal_timeout_s: {type: double, default: 0.6}
