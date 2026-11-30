@@ -44,8 +44,8 @@ def test_012_R34_the_node_publishes_both_topics_continuously_and_zero_outside_th
     assert set(strengths) == {0.0} and set(angles) == {0.0}          # no signal in the scene: published, as 0.0
     handle = sim.get_object('/myRobot')
     sim.signals.update({f'{handle}StrengthSignal': 0.8, f'{handle}RelativeAngle': -0.05})
-    assert spin_until(executor, lambda: any(abs(v - 0.8) < 1e-6 for v in strengths))
-    assert any(abs(v + 0.05) < 1e-6 for v in angles)
+    assert spin_until(executor, lambda: any(abs(v - 0.8) < 1e-6 for v in strengths)
+                      and any(abs(v + 0.05) < 1e-6 for v in angles))
     sim.fail = True                                                  # a simulator error is survived, not published
     seen = len(strengths)
     spin_until(executor, lambda: False, 0.3)

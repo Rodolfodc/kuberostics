@@ -33,7 +33,8 @@ CMD_VEL = '/myRobot/cmd_vel'
 SKELETON_NODES = ['twist_mux', 'supervisor', 'stop_guard', 'coverage_server', 'escape_server', 'stuck_detector',
                   'lifecycle_manager_core']
 # Owners that are not in this graph (with_ia368ii:=false, no simulator): their interfaces are covered by T023.
-ABSENT_OWNERS = SIM_OWNERS | {'behaviour_server', 'myrobot', 'cleaning_server', 'autodocking_server'}
+ABSENT_OWNERS = SIM_OWNERS | {'behaviour_server', 'myrobot', 'cleaning_server', 'autodocking_server',
+                                'my_robot_charging_base_node', 'docking_server'}   # 012: the dock owners need the sim or a strategy
 STARTUP_TIMEOUT_S = 60.0
 CHECK_TIMEOUT_S = 20.0       # discovery of one more endpoint after the nodes are up: condition, not a sleep
 
