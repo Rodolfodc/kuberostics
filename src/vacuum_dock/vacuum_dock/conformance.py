@@ -1,11 +1,13 @@
 """Conformance checks of a dock strategy against the contract of spec 012 (D-38, 012-R73, R78).
 
 Black box: the strategy is started with `dock.launch.py` as a subprocess (its own manager, no simulator) and probed
-over the ROS graph with a fake beacon. Every check returns a `CheckResult` with the id of the conformance row, the
-requirement IDs, what was checked, the expected and the measured value. Rows that need the fake kinematic world
-(`dock_world`: C04 over a full run, C06 to C09, C12, C13, C21 to C24) are listed in `NOT_IMPLEMENTED` and reported as
-such by `dock_strategy_check`, never as passed.
+over the ROS graph with a fake beacon (stub) or, for the stock server (`opennav`), the kinematic world `DockWorld`
+without Nav2 staging. Every check returns a `CheckResult` with the id of the conformance row, the
+requirement IDs, what was checked, the expected and the measured value. Rows that are not run (they need a
+fake `NavigateToPose`, lifecycle control or log capture) are listed in `NOT_IMPLEMENTED` and reported as such by
+`dock_strategy_check`, never as passed.
 """
+import math
 import os
 import random
 import signal
@@ -18,10 +20,10 @@ NOT_IMPLEMENTED = {
     'C03': 'goal rejected while inactive (needs lifecycle control of a manager-owned node)',
     'C06': 'cancel during staging cancels the fake Nav2 goal (needs the fake NavigateToPose)',
     'C07': 'no staging and approach at once (needs the fake NavigateToPose)',
-    'C08': 'feedback rate in CONTROLLING (needs the fake kinematic world)',
-    'C09': 'bounded run without beam or with a hanging Nav2 (needs the fake world)',
-    'C12': 'speed caps over a run (needs the fake kinematic world)',
-    'C13': 'undock from the docked pose (needs the fake kinematic world)',
+    'C08': 'feedback rate in CONTROLLING',
+    'C09': 'bounded run without beam or with a hanging Nav2 (needs the fake NavigateToPose)',
+    'C12': 'speed caps over a run (run for opennav only: the stub never moves)',
+    'C13': 'undock from the docked pose (run for opennav only; the refusing fake planner is not there)',
     'C21': 'log lines over a full run',
     'C22': 'explicit errors for missing dependencies',
     'C23': 'telemetry error fields after each failure',
@@ -102,7 +104,7 @@ class Harness:
             self.beam.publish(Float32(data=float(strength)))
             self.spin_for(0.1)
 
-    def call(self, action_type, name: str, goal, beam_strength: float, timeout: float = 30.0):
+    def call(self, action_type, name: str, goal, beam_strength: Optional[float], timeout: float = 30.0):
         """Sends one goal while publishing the fake beam; returns (accepted, result wrapper or None)."""
         import rclpy
         from rclpy.action import ActionClient
@@ -114,7 +116,8 @@ class Harness:
         end = time.monotonic() + timeout
         result = None
         while time.monotonic() < end:
-            self.beam.publish(Float32(data=float(beam_strength)))
+            if beam_strength is not None:
+                self.beam.publish(Float32(data=float(beam_strength)))
             rclpy.spin_once(self.node, timeout_sec=0.05)
             if future.done() and result is None:
                 handle = future.result()
@@ -132,22 +135,80 @@ def run_checks(strategy: str) -> List[CheckResult]:
     h = Harness(strategy)
     h.start()
     try:
-        results += _graph_checks(h, DockRobot, UndockRobot)
+        results += _server_checks(h) if strategy == 'opennav' else _graph_checks(h, DockRobot, UndockRobot)
     finally:
         h.stop()
     return results
 
 
-def _graph_checks(h: Harness, DockRobot, UndockRobot) -> List[CheckResult]:
+def _server_checks(h: Harness) -> List[CheckResult]:
+    """The stock server without the fake kinematic world and Nav2: it starts with the generated parameters, serves
+    the action pair under our names, and its only output is unstamped Twist on its mux input (D-13)."""
+    out = [_action_pair_check(h)]
+    def publishers():
+        return h.node.get_publishers_info_by_topic('/myRobot/mux/docking')
+    h.spin_for(30.0, lambda: bool(publishers()) and all('UNKNOWN' not in p.node_name for p in publishers()))
+    found = [(p.node_name, p.topic_type) for p in publishers()]
+    wanted = [('docking_server', 'geometry_msgs/msg/Twist')]
+    out.append(CheckResult('C28', '012-R20, R21, D-13', 'docking_server is the publisher of mux/docking, unstamped',
+                           str(wanted), str(found), found == wanted))
+    h.spin_for(1.0)
+    out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking while idle', '0 messages',
+                           f'{len(h.twists)} messages', not h.twists))
+    out += _approach_checks(h)
+    out.append(_telemetry_check(h, goals_total=2))
+    return out
+
+
+def _approach_checks(h: Harness) -> List[CheckResult]:
+    """A dock and an undock of the stock server in the kinematic fake world, from the staging pose, without Nav2
+    (`navigate_to_staging_pose` false)."""
+    from nav2_msgs.action import DockRobot, UndockRobot
+    from vacuum_sim_bridge.robot_profile import load_profile, profile_path
+
+    from vacuum_dock.core.dock_world import DockWorld
+    from vacuum_dock.dock_world_adapter import DockWorldAdapter
+    dock = load_profile(profile_path('myrobot'), lambda msg: None).dock
+    docked = (dock.docked_base_x, dock.docked_base_y, dock.docked_base_yaw)
+    staging = (docked[0] - dock.staging_distance_m * math.cos(docked[2]),
+               docked[1] - dock.staging_distance_m * math.sin(docked[2]), docked[2])
+    world = DockWorld(dock, staging)
+    h.world = DockWorldAdapter(h.node, world)
+    h.spin_for(3.0)                       # TF and the detected pose reach the server
+    goal = DockRobot.Goal(use_dock_id=True, dock_id='home_dock', navigate_to_staging_pose=False)
+    ok, res = h.call(DockRobot, '/myRobot/dock', goal, None, timeout=60.0)
+    error = world.distance_to(docked)
+    out = [CheckResult('C10', '012-R09', 'DockRobot from the staging pose reaches the docked pose',
+                       'success true, within 0.10 m', f'{_brief(ok, res)}, {error:.3f} m away',
+                       bool(res and res.result.success) and error <= 0.10)]
+    world.pose = docked                   # C13 starts at the docked pose whatever the approach left
+    h.spin_for(1.0)
+    ok, res = h.call(UndockRobot, '/myRobot/undock', UndockRobot.Goal(dock_type='simple_charging_dock'), None,
+                     timeout=60.0)
+    error = world.distance_to(staging)
+    out.append(CheckResult('C13', '012-R12', 'UndockRobot from the docked pose returns to the staging pose',
+                           'success true, within 0.15 m', f'{_brief(ok, res)}, {error:.3f} m away',
+                           bool(res and res.result.success) and error <= 0.15))
+    out.append(CheckResult('C12', '012-R11', 'speed caps over the dock and undock run', '<= 0.25 m/s, <= 0.75 rad/s',
+                           f'{world.max_linear:.3f} m/s, {world.max_angular:.3f} rad/s',
+                           world.max_linear <= 0.2501 and world.max_angular <= 0.7501))
+    return out
+
+
+def _action_pair_check(h: Harness) -> CheckResult:
     from rclpy.action import get_action_names_and_types
-    out: List[CheckResult] = []
-    h.spin_for(30.0, lambda: '/myRobot/dock' in dict(get_action_names_and_types(h.node)))
+    wanted = {'/myRobot/dock', '/myRobot/undock'}          # the two appear one after the other
+    h.spin_for(60.0, lambda: wanted <= set(dict(get_action_names_and_types(h.node))))
     actions = dict(get_action_names_and_types(h.node))
-    out.append(CheckResult('C02', '012-R01', 'actions /myRobot/dock and /myRobot/undock exist',
-                           'DockRobot and UndockRobot',
-                           f"dock {actions.get('/myRobot/dock')}, undock {actions.get('/myRobot/undock')}",
-                           'nav2_msgs/action/DockRobot' in actions.get('/myRobot/dock', [])
-                           and 'nav2_msgs/action/UndockRobot' in actions.get('/myRobot/undock', [])))
+    return CheckResult('C02', '012-R01', 'actions /myRobot/dock and /myRobot/undock exist',
+                       'DockRobot and UndockRobot',
+                       f"dock {actions.get('/myRobot/dock')}, undock {actions.get('/myRobot/undock')}",
+                       'nav2_msgs/action/DockRobot' in actions.get('/myRobot/dock', [])
+                       and 'nav2_msgs/action/UndockRobot' in actions.get('/myRobot/undock', []))
+
+
+def _graph_checks(h: Harness, DockRobot, UndockRobot) -> List[CheckResult]:
+    out: List[CheckResult] = [_action_pair_check(h)]
     h.spin_for(1.0)
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking while idle', '0 messages',
                            f'{len(h.twists)} messages', not h.twists))
@@ -163,7 +224,7 @@ def _graph_checks(h: Harness, DockRobot, UndockRobot) -> List[CheckResult]:
                            bool(res and res.result.success)))
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking after the goals ended', '0 messages',
                            f'{len(h.twists)} messages', not h.twists))
-    out.append(_telemetry_check(h))
+    out.append(_telemetry_check(h, goals_total=3))
     return out
 
 
@@ -175,15 +236,15 @@ def _brief(accepted: bool, res) -> str:
     return f'success {res.result.success}, error_code {res.result.error_code}'
 
 
-def _telemetry_check(h: Harness) -> CheckResult:
+def _telemetry_check(h: Harness, goals_total: int) -> CheckResult:
     from diagnostic_msgs.msg import DiagnosticArray
     seen = []
     h.node.create_subscription(DiagnosticArray, '/myRobot/telemetry/docking_server', seen.append, 10)
-    h.spin_for(5.0, lambda: bool(seen))
+    h.spin_for(15.0, lambda: bool(seen) and any(kv.key == 'active' for kv in seen[-1].status[0].values))
     values = {kv.key: kv.value for kv in seen[-1].status[0].values} if seen else {}
     wanted = {'active', 'state', 'goals_total', 'goals_succeeded', 'goals_failed', 'last_error_code',
               'last_error_msg', 'strategy', 'missing_dependency'}
     return CheckResult('C20', '012-R72, R77', 'dock_monitor telemetry at 1 Hz with the keys and goals_total',
-                       f'keys {sorted(wanted)}, goals_total 3', f'goals_total {values.get("goals_total")}, '
+                       f'keys {sorted(wanted)}, goals_total {goals_total}', f'goals_total {values.get("goals_total")}, '
                        f'missing keys {sorted(wanted - set(values))}',
-                       wanted <= set(values) and values.get('goals_total') == '3')
+                       wanted <= set(values) and values.get('goals_total') == str(goals_total))

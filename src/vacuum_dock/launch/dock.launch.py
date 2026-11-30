@@ -2,8 +2,8 @@
 
     ros2 launch vacuum_dock dock.launch.py [dock_strategy:=stub|opennav|ia368ii] [robot:=myrobot] [sim_slowdown:=1.0]
 
-Starts the nodes of the strategy manifest, `dock_monitor`, and one Nav2 lifecycle manager (named for the manifest's
-manager, `lifecycle_manager_nav` or `lifecycle_manager_core`) that activates them. The beacon, the mux and the
+Starts the nodes of the strategy manifest, `dock_monitor`, and one Nav2 lifecycle manager per manager the nodes
+belong to (`lifecycle_manager_core`, `lifecycle_manager_nav`) that activates them. The beacon, the mux and the
 simulator are not started: feed `/myRobot/charging_base/strengthSignal` (a bag, the fake world of the conformance
 tests, or `ros2 topic pub`). `opennav` needs Nav2 (`NavigateToPose`) from elsewhere; the default here is `stub`.
 An unknown name fails the launch with the list of available names."""
@@ -30,11 +30,11 @@ def _start(context, *args, **kwargs):
         return []
     slowdown = float(LaunchConfiguration('sim_slowdown').perform(context))
     nodes = launch_support.strategy_nodes(manifest, loaded.dock, profile_path(robot), slowdown)
-    manager = f'lifecycle_manager_{manifest.manager}'
-    names = launch_support.manager_names(manifest, manifest.manager)
-    nodes.append(Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name=manager,
-                      output='screen', parameters=[{'autostart': True, 'bond_timeout': 0.0, 'service_timeout': 60.0,
-                                                    'node_names': names}]))
+    for manager, names in launch_support.manager_groups(manifest):
+        name = f'lifecycle_manager_{manager}'
+        nodes.append(Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name=name,
+                          output='screen', parameters=[{'autostart': True, 'bond_timeout': 0.0,
+                                                        'service_timeout': 60.0, 'node_names': names}]))
     return nodes
 
 

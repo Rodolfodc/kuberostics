@@ -16,10 +16,12 @@ NAV2_PREFIXES = ('/navigate_to_pose', '/local_costmap', '/tf', '/dock_pose', '/f
 def report(results: List[CheckResult], out=print) -> int:
     for result in results:
         out(result.line())
-    for row, why in sorted(NOT_IMPLEMENTED.items()):
+    ran = {r.id for r in results}
+    skipped = [(row, why) for row, why in sorted(NOT_IMPLEMENTED.items()) if row not in ran]
+    for row, why in skipped:
         out(f'SKIP {row} not implemented: {why}')
     failed = [r for r in results if not r.ok]
-    out(f'summary: {len(results) - len(failed)} passed, {len(failed)} failed, {len(NOT_IMPLEMENTED)} not implemented')
+    out(f'summary: {len(results) - len(failed)} passed, {len(failed)} failed, {len(skipped)} not implemented')
     if failed:
         reqs = sorted({req.strip() for r in failed for req in r.requirements.split(',')})
         out(f'failing requirements: {", ".join(reqs)}')

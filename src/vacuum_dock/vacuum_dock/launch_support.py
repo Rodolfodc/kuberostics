@@ -77,3 +77,9 @@ def manager_names(manifest: Manifest, manager: str) -> List[str]:
     if manager == 'core' and manifest.dock_goal_enabled:
         names.append('dock_monitor')
     return names
+
+
+def manager_groups(manifest: Manifest) -> List[tuple]:
+    """(manager, node names) for every manager that has nodes of this strategy; core first (005-R35 order)."""
+    groups = [(manager, manager_names(manifest, manager)) for manager in ('core', 'nav')]
+    return [(manager, names) for manager, names in groups if names]

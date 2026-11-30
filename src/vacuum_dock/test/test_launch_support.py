@@ -46,6 +46,14 @@ def installed() -> bool:
         return False
 
 
+def node_names(nodes):
+    """`Node.node_name` raises before the action runs, so this reads the declared name."""
+    from launch import LaunchContext
+    from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
+    return [perform_substitutions(LaunchContext(), normalize_to_list_of_substitutions(n._Node__node_name))
+            for n in nodes]
+
+
 @pytest.mark.skipif(not installed(), reason='vacuum_dock is not installed (run through colcon)')
 def test_012_R26_dock_launch_description_declares_its_arguments_and_starts_the_stub_by_default():
     from launch import LaunchContext
@@ -63,4 +71,17 @@ def test_012_R26_dock_launch_description_declares_its_arguments_and_starts_the_s
     assert names == {'dock_strategy': 'stub', 'robot': 'myrobot', 'sim_slowdown': '1.0'}
     from launch_ros.actions import Node
     nodes = [n for n in mod._start(context) if isinstance(n, Node)]
-    assert sorted(n.node_name for n in nodes) == ['dock_monitor', 'docking_server', 'lifecycle_manager_core']
+    assert sorted(node_names(nodes)) == ['dock_monitor', 'docking_server', 'lifecycle_manager_core']
+    context.launch_configurations['dock_strategy'] = 'opennav'
+    nodes = [n for n in mod._start(context) if isinstance(n, Node)]
+    assert sorted(node_names(nodes)) == ['dock_monitor', 'dock_pose_estimator', 'docking_server',
+                                         'lifecycle_manager_core', 'lifecycle_manager_nav']
+
+
+def test_012_R23_R26_each_manager_the_manifest_references_gets_its_own_node_list():
+    nav = resolve_strategy('opennav', STRATEGIES)
+    assert launch_support.manager_groups(nav) == [('core', ['dock_pose_estimator', 'dock_monitor']),
+                                                  ('nav', ['docking_server'])]
+    stub = resolve_strategy('stub', STRATEGIES)
+    assert launch_support.manager_groups(stub) == [('core', ['docking_server', 'dock_monitor'])]
+    assert launch_support.manager_groups(resolve_strategy('ia368ii', STRATEGIES)) == []
