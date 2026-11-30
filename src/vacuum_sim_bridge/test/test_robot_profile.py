@@ -30,6 +30,7 @@ def test_011_R02_myrobot_profile_minus_radius_equals_profile_py_and_sim_bridge_y
     mine = block(os.path.join(ROBOTS, 'myrobot.yaml'))
     legacy = block(os.path.join(CONFIG, 'sim_bridge.yaml'))
     assert mine.pop('robot_radius_m') == 0.18
+    mine = {k: v for k, v in mine.items() if not k.startswith('dock.')}
     assert mine == legacy
     defaults = {k: (list(v) if isinstance(v, tuple) else v) for k, v in profile_fields()}
     assert mine == defaults
@@ -39,7 +40,7 @@ def test_011_R02_every_shipped_profile_validates_and_has_exactly_the_keys():
     assert available_robots(ROBOTS) == ['myrobot', 'p3dx']
     expected = {k for k, _ in profile_fields()} | {'robot_radius_m'}
     for name in available_robots(ROBOTS):
-        assert set(block(profile_path(name, ROBOTS))) == expected
+        assert {k for k in block(profile_path(name, ROBOTS)) if not k.startswith('dock.')} == expected
         load_profile(profile_path(name, ROBOTS))
 
 

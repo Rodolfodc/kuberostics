@@ -40,3 +40,31 @@
     depth_sensor_path: '/myRobot/kinect/depth'
     scan_signal: 'signal.distSignal'
     robot_radius_m: 0.18
+    # Charging base (spec 012, D-37). Poses are in the map frame, derived from the measured start pose by
+    # vacuum_sim_bridge.dock_profile.world_to_map (a test keeps them equal to the derivation from the world numbers).
+    dock.frame_id: 'map'
+    dock.x: 0.17
+    dock.y: 0.0
+    dock.yaw: 3.141592653589793
+    dock.beam_half_angle_deg: 7.0
+    dock.beam_range_m: 2.0
+    dock.contact_distance_m: 0.10
+    dock.docked_base_x: 0.0
+    dock.docked_base_y: 0.0
+    dock.docked_base_yaw: 0.0
+    dock.world_x: 4.100
+    dock.world_y: 5.386
+    dock.world_yaw: -3.141592653589793
+    dock.world_base_x: 4.100
+    dock.world_base_y: 5.216
+    dock.world_base_yaw: 1.5707963267948966
+    dock.staging_distance_m: 1.0
+    dock.undock_distance_m: 1.0
+    dock.pocket_width_m: 0.59
+    dock.arrival_radius_m: 0.15
+    dock.sensor_forward_m: 0.09
+    dock.scene_path: '/chargingBase'
+    dock.sensor_path: '/myRobot/dockingSensor'
+    dock.strength_signal: 'StrengthSignal'
+    dock.angle_signal: 'RelativeAngle'
+    dock.rate_hz: 10.0

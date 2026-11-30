@@ -1,0 +1,5 @@
+# The worked example of the minimum a strategy implements (012-R74): one lifecycle node docking_server, no motion.
+name: stub
+manager: core
+nodes:
+  - {package: vacuum_dock, executable: dock_stub, name: docking_server}

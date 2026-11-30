@@ -467,6 +467,35 @@ parameters:
     drive_mode: {type: string, default: signals, values: [signals, joints], requirement: 011-R03, note: "signals: <h>leftVel/<h>rightVel read by the model's python_controler (myRobot); joints: sim.setJointTargetVelocity on left/right_motor_path = joint_sign * v_wheel / wheel_radius (P3-DX, whose model has no python_controler)"}
     forward_yaw_offset: {type: double, default: 1.5707963267948966, requirement: 011-R04, note: "rad; ROS heading = model yaw + this (ground_truth odometry); pi/2 for myRobot (drives along local +Y), 0.0 for the P3-DX (+X)"}
     robot_radius_m: {type: double, default: 0.18, requirement: 011-R06, note: "PROFILE-ONLY key (spec 011): in robots/<name>.yaml, not declared by the bridges; the launch hands it to coverage_server robot_radius_m and to the Nav2 costmap robot_radius"}
+  # Optional `dock.*` block of a robot profile (spec 012, D-37): all keys or none (p3dx has none). Poses in the map frame, derived
+  # from the measured start pose by vacuum_sim_bridge.dock_profile.world_to_map; the world_* keys only document the scene.
+  dock_profile:
+    dock.frame_id: {type: string, default: map, requirement: 012-R25, note: "Q-29 = A: every dock pose of the block is in the map frame"}
+    dock.x: {type: double, default: 0.17, note: "beam origin in map (derived)"}
+    dock.y: {type: double, default: 0.0}
+    dock.yaw: {type: double, default: 3.141592653589793, note: "direction the beam points, out of the dock, in map"}
+    dock.beam_half_angle_deg: {type: double, default: 7.0}
+    dock.beam_range_m: {type: double, default: 2.0, note: "strength = 1 - d / beam_range_m"}
+    dock.contact_distance_m: {type: double, default: 0.10, note: "the course Charging distance"}
+    dock.docked_base_x: {type: double, default: 0.0, note: "base pose when docked, in map; becomes the opennav_docking dock pose"}
+    dock.docked_base_y: {type: double, default: 0.0}
+    dock.docked_base_yaw: {type: double, default: 0.0, note: "direction of travel into the dock"}
+    dock.world_x: {type: double, default: 4.1, note: "documentation of the scene, CoppeliaSim world frame: beam origin"}
+    dock.world_y: {type: double, default: 5.386}
+    dock.world_yaw: {type: double, default: -3.141592653589793, note: "yaw of the dock object (-180 deg)"}
+    dock.world_base_x: {type: double, default: 4.1, note: "docked base in the world = the recorded start pose; origin of world_to_map"}
+    dock.world_base_y: {type: double, default: 5.216}
+    dock.world_base_yaw: {type: double, default: 1.5707963267948966}
+    dock.staging_distance_m: {type: double, default: 1.0, note: "staging_x_offset = -staging_distance_m"}
+    dock.undock_distance_m: {type: double, default: 1.0, requirement: 012-R62, note: "equal to staging_distance_m: the backing-out ends at the staging pose"}
+    dock.pocket_width_m: {type: double, default: 0.59}
+    dock.arrival_radius_m: {type: double, default: 0.15}
+    dock.sensor_forward_m: {type: double, default: 0.09, note: "docking sensor ahead of the base origin along the heading (Q-41, to confirm)"}
+    dock.scene_path: {type: string, default: /chargingBase}
+    dock.sensor_path: {type: string, default: /myRobot/dockingSensor}
+    dock.strength_signal: {type: string, default: StrengthSignal, note: "suffix of the float signal <h><suffix>; names to confirm by the sim-operator (T1214)"}
+    dock.angle_signal: {type: string, default: RelativeAngle}
+    dock.rate_hz: {type: double, default: 10.0, note: "beacon bridge rate"}
   my_robot_scan_node:
     rate_hz: {type: double, default: 10.0}
   my_robot_vision_node:

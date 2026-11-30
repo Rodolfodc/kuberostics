@@ -1,0 +1,8 @@
+# The default (D-40, D-45): the stock Nav2 opennav_docking server plus our dock_pose_estimator.
+name: opennav
+manager: nav
+nodes:
+  - {package: opennav_docking, executable: opennav_docking, name: docking_server, params: [opennav_docking.yaml]}
+  - {package: vacuum_dock, executable: dock_pose_estimator, name: dock_pose_estimator, manager: core, uses_profile: true}
+timeout_params: [dock_approach_timeout, initial_perception_timeout, wait_charge_timeout, rotate_to_dock_timeout]
+profile_adapter: vacuum_dock.core.dock_config:opennav_params
