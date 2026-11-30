@@ -100,6 +100,7 @@ def test_r16_failing_candidate_is_refused_on_the_normal_path(world):
 def test_r16_only_a_boolean_pass_counts_on_either_path(world, eval_bytes):
     store, table = world
     add(store, "run1", eval_bytes=eval_bytes)
+    assert core.load_candidate(store, "run1").problem   # listed as not approvable, not as "below the criterion"
     for path in (approve, override):
         with pytest.raises(core.ApprovalError):
             path(store, table, "run1")
