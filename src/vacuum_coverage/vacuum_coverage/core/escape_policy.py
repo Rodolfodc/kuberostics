@@ -136,7 +136,7 @@ class ObservationBuilder:
 def _check_matrix(x, name: str) -> np.ndarray:
     try:
         a = np.asarray(x, dtype=np.float64)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise PolicyError('%s is not a numeric array' % name)
     if not np.all(np.isfinite(a)):
         raise PolicyError('%s has a non-finite value' % name)
@@ -217,6 +217,8 @@ class PolicyInference:
             layers, run_id, cap, n_sectors = self._parse(data, expected_range_cap_m)
         except PolicyError as e:
             return False, str(e)
+        except OverflowError as e:                          # an integer too large for a float
+            return False, 'number out of range: %s' % e
         self._install(layers, sha or hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest(),
                       run_id, cap, n_sectors)
         return True, ''

@@ -39,6 +39,9 @@ class OutcomeStub:
 
 class EscapeSession:
     strategy = 'scripted'         # what really ran: the result string of Escape.action
+    last_phase = 'scripted'       # telemetry (008-R18): policy | fallback | scripted
+    policy_steps = 0              # commands produced by a learned policy
+    fell_back = False             # the fallback sweep took over from a learned policy
 
     def __init__(self, config: EscapeConfig, outcome: str = 'auto', stub: Optional[OutcomeStub] = None,
                  logger: Callable[[str, str], None] = _noop, metrics: Callable[[str, float], None] = _noop):

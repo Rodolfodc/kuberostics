@@ -61,7 +61,8 @@ Test: `cd src/vacuum_coverage && PYTHONPATH=../vacuum_mapping python3 -m pytest 
 
 Real nodes behind the stubs of `vacuum_stubs`, same node names, topics, action and service (005-R26).
 `launch/stuck_escape.launch.py` runs the pair alone (`autostart:=false` leaves them unconfigured for
-`lifecycle_manager_core`); it sets `escape_server` `outcome: auto` (005-R33). `skeleton.launch.py` is not wired yet.
+`lifecycle_manager_core`); it sets `escape_server` `outcome: auto` (005-R33). `skeleton.launch.py real_nodes:=true`
+includes it.
 
 - `stuck_detector` (`StuckCore` + `core/sensor_cache.py`): command on `/myRobot/cmd_vel`, odometry, laser, TF
   `map -> base_link` (odometry pose plus a WARN when TF is missing), optional bumper, `~/trigger` kept. Parameters:
@@ -75,5 +76,16 @@ Real nodes behind the stubs of `vacuum_stubs`, same node names, topics, action a
   and then goes silent; `twist_mux` releases the input at its 0.5 s timeout.
 - `outcome`: `auto` (script) or the stub behaviours `succeed`, `fail`, `hang` (reverse, turn, then the outcome;
   `hang` holds a zero command until cancel or timeout).
+- Learned escape (spec 008-R14 to R18), launch arguments of `stuck_escape.launch.py` and parameters of
+  `escape_server`:
+  - `strategy`: `scripted` (default, behaviour of spec 005) or `policy` (the learned policy replaces the primary
+    phase, then the fallback sweep; applies only with `outcome: auto`). The configure fails when the policy action
+    table (0.15 m/s, 1.0 rad/s) exceeds the speed limits.
+  - `policy_path`: weights file (`.json` plus its `.sha256` sidecar), default empty. Empty, missing or rejected
+    weights run the scripted escape. The file is read only while the mode (`mode_topic`) is `CHARGED` and no goal is
+    running, on the change to `CHARGED` and then every `policy_check_period_s`; a rejected file keeps the weights
+    already loaded. `skeleton.launch.py` passes the same resolved path here and to `cloud_sync` (009b-R07).
+  - Telemetry: `policy_loaded`, `policy_sha256`, `policy_run_id`, `policy_loads`, `policy_rejects`, `last_phase`,
+    `policy_steps_last_goal` and more (contract note of `/myRobot/telemetry/escape_server`).
 - Tests use ROS domains 1-5 (this package), one context per test, serialized by colcon with the other tests of the
   package; `test/world_fixtures.py` is a fake odometry and laser world that obeys only `mux/escape`.

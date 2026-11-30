@@ -124,7 +124,7 @@ topics:
     qos: default
     owner: escape_server
     since: "001"
-    note: "D-20: stub state and counters at 1 Hz"
+    note: "D-20: state and counters at 1 Hz. Stub (vacuum_stubs): its state only. Real node (vacuum_coverage): goals, running, outcome, last_result, last_reason, succeeded, failed, cancelled, aborted, rejected; 008-R18: strategy, policy_loaded, policy_sha256 (first 12 characters), policy_run_id, policy_loads, policy_rejects, last_phase (policy | fallback | scripted; none before the first goal; scripted also for the 005-R11 sweep of a scripted goal), policy_steps_last_goal; also policy_reason, policy_goals, policy_fallbacks, last_strategy"
 
   - name: /myRobot/telemetry/stuck_detector
     type: diagnostic_msgs/msg/DiagnosticArray
@@ -524,6 +524,8 @@ parameters:
   stuck_escape_launch:              # vacuum_coverage/launch/stuck_escape.launch.py (005-R28, R33)
     autostart: {type: bool, default: true, note: "configure and activate stuck_detector and escape_server (outcome auto) without a manager; skeleton.launch.py real_nodes passes false"}
     sim_slowdown: {type: double, default: 1.0, requirement: 005-R12, note: "must be >= 1.0 (smaller factors would shrink the budgets below the scripted motions; the launch fails); multiplies escape_server primary_budget_s, fallback_budget_s, default_timeout_s and stuck_detector window_s, cooldown_s, max_sample_gap_s, scan_max_age_s; NOT scaled: stuck_detector cmd_timeout_s, speeds, distances and thresholds"}
+    strategy: {type: string, default: scripted, values: [scripted, policy], requirement: 008-R14, note: "forwarded to escape_server strategy"}
+    policy_path: {type: string, default: "", requirement: 008-R15, note: "forwarded to escape_server policy_path as given (empty = no weights); read only with strategy policy, in mode CHARGED (008-R16)"}
   coverage_launch:                  # vacuum_coverage/launch/coverage.launch.py
     autostart: {type: bool, default: true, note: "configure and activate coverage_server without a lifecycle manager (stand-alone use)"}
     sim_slowdown: {type: double, default: 1.0, requirement: 005-R20, note: "factor > 0 for a slow simulator (about 0.09x real time): multiplies waypoint_timeout_s, coverage_timeout_s and resume_window_s; 1.0 overrides nothing; use the same value as nav_launch (through skeleton.launch.py the factor must be >= 1.0)"}

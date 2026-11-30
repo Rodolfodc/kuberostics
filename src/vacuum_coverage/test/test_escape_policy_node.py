@@ -2,6 +2,7 @@
 simulator). Weights come from `policy_weights.py` (stub networks written into tmp_path). Every wait polls a condition.
 The mode is published from the probe on a timer, as `behaviour_server` does (volatile depth-1 QoS drops a single
 message that is sent before discovery)."""
+import hashlib
 import math
 import os
 import time
@@ -15,6 +16,7 @@ from rclpy.action.client import GoalStatus  # noqa: E402
 from rclpy.lifecycle import TransitionCallbackReturn  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 from test_stuck_escape_nodes import FAST_FALLBACK, rig  # noqa: E402,F401  (the rig fixture)
+from vacuum_coverage.core.escape_script import EscapeConfig  # noqa: E402
 from world_fixtures import QOS, wait_for  # noqa: E402
 
 FAST_CHECK = ('policy_check_period_s', 0.2)
@@ -60,7 +62,7 @@ def test_008_R14_policy_phase_drives_only_mux_escape_and_reports_rl(rig, tmp_pat
     assert r.world.last('escape').angular.z == 0.0 and r.silent_for('escape')      # brake, then silence (005-R12)
     assert wait_for(lambda: telemetry(r, 'policy_goals') == '1', 10.0)
     assert telemetry(r, 'policy_fallbacks') == '0' and telemetry(r, 'last_strategy') == 'rl'
-    assert len(telemetry(r, 'policy_sha')) == 12
+    assert len(telemetry(r, 'policy_sha256')) == 12
 
 
 def test_008_R14_R17_policy_that_never_clears_the_front_falls_back_to_the_sweep(rig, tmp_path):
@@ -136,15 +138,15 @@ def test_008_R16_a_goal_running_in_charged_blocks_the_load_until_it_ends(rig, tm
     r = rig(escape=policy_params(path), world={'always_blocked': True})
     mode = Mode(r, 'CHARGED')
     assert wait_for(lambda: loaded(r), 20.0)
-    first = telemetry(r, 'policy_sha')
+    first = telemetry(r, 'policy_sha256')
     h = r.send(timeout_s=15.0)
     assert wait_for(lambda: r.world.count('escape') > 5, 20.0)
     write_weights(tmp_path, stub_document(3))                          # new weights while the goal runs
     time.sleep(1.0)
-    assert telemetry(r, 'policy_sha') == first and telemetry(r, 'policy_loads') == '1'
+    assert telemetry(r, 'policy_sha256') == first and telemetry(r, 'policy_loads') == '1'
     h.cancel_goal_async()
     r.result(h)
-    assert wait_for(lambda: telemetry(r, 'policy_loads') == '2' and telemetry(r, 'policy_sha') != first, 20.0)
+    assert wait_for(lambda: telemetry(r, 'policy_loads') == '2' and telemetry(r, 'policy_sha256') != first, 20.0)
     assert mode.mode == 'CHARGED'
 
 
@@ -153,18 +155,76 @@ def test_008_R16_a_rejected_file_keeps_the_weights_and_counts_the_rejection(rig,
     r = rig(escape=policy_params(path), world={})
     Mode(r, 'CHARGED')
     assert wait_for(lambda: loaded(r), 20.0)
-    sha = telemetry(r, 'policy_sha')
+    sha = telemetry(r, 'policy_sha256')
     with open(path, 'w') as f:
         f.write('{broken')
     assert wait_for(lambda: telemetry(r, 'policy_rejects') == '1', 20.0)
-    assert telemetry(r, 'policy_loaded') == 'true' and telemetry(r, 'policy_sha') == sha
+    assert telemetry(r, 'policy_loaded') == 'true' and telemetry(r, 'policy_sha256') == sha
     assert telemetry(r, 'policy_reason') != ''
     assert r.result(r.send()).result.strategy == 'rl'                  # the weights already loaded still drive
 
 
-def test_008_R14_configure_fails_on_an_unknown_strategy_or_limits_below_the_action_table(rig):
+def test_008_R14_configure_fails_on_an_unknown_strategy(rig):
     r = rig(escape=[('strategy', 'rl')], world={}, up=False)
     assert r.escape.trigger_configure() == TransitionCallbackReturn.FAILURE
-    r2 = rig(escape=[('strategy', 'policy'), ('max_angular_speed_rad_s', 0.5), ('turn_speed_rad_s', 0.5)],
-             world={}, up=False)
-    assert r2.escape.trigger_configure() == TransitionCallbackReturn.FAILURE
+    assert 'strategy must be one of' in r.escape.configure_error
+
+
+# valid for the 005 script (validate() passes) and still below the policy action table (0.15 m/s, 1.0 rad/s)
+BELOW_THE_TABLE = {
+    'angular': {'turn_speed_rad_s': 0.9, 'max_angular_speed_rad_s': 0.9, 'fallback_budget_s': 13.0,
+                'default_timeout_s': 19.0},
+    'linear': {'reverse_speed_m_s': 0.12, 'max_linear_speed_m_s': 0.12, 'fallback_forward_m': 0.2},
+}
+
+
+@pytest.mark.parametrize('limit', sorted(BELOW_THE_TABLE))
+def test_008_R14_configure_fails_on_limits_below_the_action_table(rig, limit):
+    values = BELOW_THE_TABLE[limit]
+    assert EscapeConfig(**values).validate() == []
+    r = rig(escape=[('strategy', 'policy'), *values.items()], world={}, up=False)
+    assert r.escape.trigger_configure() == TransitionCallbackReturn.FAILURE
+    assert 'policy action table' in r.escape.configure_error and 'exceeds the limits' in r.escape.configure_error
+
+
+def test_008_R16_configure_fails_on_a_non_positive_check_period(rig):
+    r = rig(escape=[('strategy', 'policy'), ('policy_check_period_s', 0.0)], world={}, up=False)
+    assert r.escape.trigger_configure() == TransitionCallbackReturn.FAILURE
+    assert r.escape.configure_error == 'policy_check_period_s must be > 0'
+
+
+def test_008_R18_telemetry_reports_the_weights_and_the_last_goal(rig, tmp_path):
+    path = write_weights(tmp_path, stub_document(2, 'run-18'))
+    r = rig(escape=policy_params(path), world={})
+    Mode(r, 'CHARGED')
+    assert wait_for(lambda: loaded(r), 20.0)
+    assert telemetry(r, 'strategy') == 'policy' and telemetry(r, 'policy_run_id') == 'run-18'
+    with open(path, 'rb') as f:
+        assert telemetry(r, 'policy_sha256') == hashlib.sha256(f.read()).hexdigest()[:12]
+    assert telemetry(r, 'policy_loads') == '1' and telemetry(r, 'policy_rejects') == '0'
+    assert telemetry(r, 'last_phase') == 'none' and telemetry(r, 'policy_sha') is None
+    r.result(r.send())
+    assert wait_for(lambda: telemetry(r, 'last_phase') == 'policy', 10.0)
+    assert int(telemetry(r, 'policy_steps_last_goal')) > 0
+
+
+def test_008_R18_telemetry_reports_the_fallback_and_scripted_phases(rig, tmp_path):
+    r = rig(escape=policy_params(write_weights(tmp_path, overflow_document()), **dict(FAST_FALLBACK)), world={})
+    Mode(r, 'CHARGED')
+    assert wait_for(lambda: loaded(r), 20.0)
+    r.result(r.send())
+    assert wait_for(lambda: telemetry(r, 'last_phase') == 'fallback', 10.0)
+    assert telemetry(r, 'policy_steps_last_goal') == '0'
+    r2 = rig(escape=[('strategy', 'scripted')], world={})
+    r2.result(r2.send())
+    assert wait_for(lambda: telemetry(r2, 'last_phase') == 'scripted', 10.0)
+
+
+def test_008_R16_debug_messages_are_not_logged_as_info(rig, monkeypatch):
+    r = rig(escape=[], world={}, up=False)
+    seen = []
+    logger = r.escape.get_logger()
+    for severity in ('debug', 'info'):
+        monkeypatch.setattr(logger, severity, lambda message, s=severity: seen.append((s, message)))
+    r.escape._log('DEBUG', 'policy check: weights unchanged')
+    assert seen == [('debug', 'policy check: weights unchanged')]

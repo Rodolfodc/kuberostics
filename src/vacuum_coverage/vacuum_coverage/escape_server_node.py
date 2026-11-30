@@ -21,7 +21,7 @@ import math
 import signal
 import threading
 import time
-from typing import Optional
+from typing import List, Optional
 
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
@@ -39,11 +39,11 @@ from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 from vacuum_interfaces.action import Escape
 
-from vacuum_coverage.core.escape_policy import ACTIONS
 from vacuum_coverage.core.escape_script import Command, EscapeConfig
 from vacuum_coverage.core.escape_session import OUTCOMES, EscapeSession, Final, OutcomeStub
 from vacuum_coverage.core.policy_loader import PolicyHolder
-from vacuum_coverage.core.policy_session import PolicyEscapeSession
+from vacuum_coverage.core.policy_session import PolicyEscapeSession, policy_config_problems
+from vacuum_coverage.core.policy_stats import PolicyStats
 from vacuum_coverage.core.scan_utils import sector_min
 from vacuum_coverage.core.sensor_cache import ScanCache, quaternion_to_yaw, scan_geometry_or_default
 from vacuum_coverage.node_support import (
@@ -99,9 +99,8 @@ class EscapeServerNode(LifecycleNode):
         self._stopping = False
         self._braked = True
         self._holder = PolicyHolder('', logger=self._log)
-        self._policy_goals = 0
-        self._policy_fallbacks = 0
-        self._last_strategy = 'none'
+        self._stats = PolicyStats()
+        self.configure_error = ''      # why the last configure failed
         self._policy_timer = None
         self._last_ranges = None
 
@@ -121,12 +120,15 @@ class EscapeServerNode(LifecycleNode):
     def _log(self, level: str, message: str) -> None:
         # one call site per severity: rclpy refuses a severity change between calls from the same line
         logger = self.get_logger()
-        if level == 'WARN':
-            logger.warning(message)
-        elif level == 'ERROR':
-            logger.error(message)
-        else:
-            logger.info(message)
+        match level:
+            case 'DEBUG':
+                logger.debug(message)
+            case 'WARN':
+                logger.warning(message)
+            case 'ERROR':
+                logger.error(message)
+            case _:
+                logger.info(message)
 
     def _config(self) -> EscapeConfig:
         values = {name: self.get_parameter(name).value for name in CONFIG_PARAMS}
@@ -175,28 +177,27 @@ class EscapeServerNode(LifecycleNode):
             return self._new_session()
         return PolicyEscapeSession(self._config(), policy, self._stub(), logger=self._log)
 
-    def on_configure(self, state) -> TransitionCallbackReturn:
+    def _config_problems(self) -> List[str]:
+        """Why the parameters cannot be configured (empty list when they can)."""
         try:
             self._new_session()       # validates `outcome` and the speeds against the limits (005-R11 c)
         except ValueError as exc:
-            self.get_logger().error(f'invalid configuration: {exc}')
-            return TransitionCallbackReturn.FAILURE
+            return [f'invalid configuration: {exc}']
         if self.get_parameter('publish_rate_hz').value <= 0.0:
-            self.get_logger().error('publish_rate_hz must be > 0')
-            return TransitionCallbackReturn.FAILURE
+            return ['publish_rate_hz must be > 0']
         strategy = self.get_parameter('strategy').value
         if strategy not in STRATEGIES:
-            self.get_logger().error(f'strategy must be one of {STRATEGIES}, got {strategy!r}')
-            return TransitionCallbackReturn.FAILURE
+            return [f'strategy must be one of {STRATEGIES}, got {strategy!r}']
         if strategy == 'policy':
-            cfg = self._config()
-            top = (max(abs(v) for v, _ in ACTIONS), max(abs(w) for _, w in ACTIONS))
-            if top[0] > cfg.max_linear_speed_m_s or top[1] > cfg.max_angular_speed_rad_s \
-                    or self.get_parameter('policy_check_period_s').value <= 0.0:
-                self.get_logger().error(f'policy action table ({top[0]} m/s, {top[1]} rad/s) exceeds the limits '
-                                        f'({cfg.max_linear_speed_m_s}, {cfg.max_angular_speed_rad_s}), or '
-                                        'policy_check_period_s <= 0')
-                return TransitionCallbackReturn.FAILURE
+            return policy_config_problems(self._config(), self.get_parameter('policy_check_period_s').value)
+        return []
+
+    def on_configure(self, state) -> TransitionCallbackReturn:
+        self.configure_error = '; '.join(self._config_problems())
+        if self.configure_error:
+            self._log('ERROR', self.configure_error)
+            return TransitionCallbackReturn.FAILURE
+        strategy = self.get_parameter('strategy').value
         self._pub = self.create_lifecycle_publisher(Twist, '/myRobot/mux/escape', QOS_IA368II)
         self._pub_telemetry = self.create_lifecycle_publisher(
             DiagnosticArray, '/myRobot/telemetry/escape_server', QOS_DEFAULT)
@@ -408,10 +409,7 @@ class EscapeServerNode(LifecycleNode):
         if session is None:
             return
         with self._lock:
-            self._last_strategy = session.strategy
-            if isinstance(session, PolicyEscapeSession):
-                self._policy_goals += session.strategy == 'rl'
-                self._policy_fallbacks += session.fell_back
+            self._stats.note(session)
 
     def _ended(self, result, kind: str, reason: str):
         key = {'success': 'succeeded', 'failure': 'failed', 'cancelled': 'cancelled', 'aborted': 'aborted'}[kind]
@@ -426,11 +424,7 @@ class EscapeServerNode(LifecycleNode):
             values = {'goals': self._goals, 'running': self._running,
                       'outcome': self.get_parameter('outcome').value, 'last_result': self._last_result,
                       'last_reason': self._last_reason, **self._counters,
-                      'strategy': self.get_parameter('strategy').value, 'last_strategy': self._last_strategy,
-                      'policy_loaded': str(self._holder.loaded).lower(), 'policy_sha': self._holder.sha[:12],
-                      'policy_loads': self._holder.loads, 'policy_rejects': self._holder.rejects,
-                      'policy_reason': self._holder.last_reason, 'policy_goals': self._policy_goals,
-                      'policy_fallbacks': self._policy_fallbacks}
+                      'strategy': self.get_parameter('strategy').value, **self._stats.values(self._holder)}
         self._pub_telemetry.publish(build_diagnostics(self, self._phase, values))
 
 

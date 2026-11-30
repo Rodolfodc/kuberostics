@@ -6,6 +6,9 @@ uses `succeed`, 005-R33). `autostart:=true` (default here) does configure + acti
 `autostart:=false` the nodes stay unconfigured for `lifecycle_manager_core` (skeleton-compatible: same node names,
 same actions, topics and services as the stubs of vacuum_stubs).
 
+`strategy:=policy` (default `scripted`) and `policy_path:=<weights json>` (default empty) go to escape_server
+unchanged: the learned escape policy of spec 008, loaded only while the mode is CHARGED.
+
 `sim_slowdown:=<factor>` (default 1.0, real time: no parameter is overridden) multiplies the wall-clock budgets of
 escape_server (primary_budget_s, fallback_budget_s, default_timeout_s)
 and the window and sample limits of stuck_detector (window_s, cooldown_s, max_sample_gap_s, scan_max_age_s) for a

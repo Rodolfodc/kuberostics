@@ -12,6 +12,7 @@ from vacuum_coverage.core.escape_script import Command, EscapeConfig, EscapeScri
 from vacuum_coverage.core.escape_session import EscapeSession, Final
 from vacuum_coverage.core.policy_loader import PolicyHolder
 from vacuum_coverage.core.policy_session import PolicyEscapeSession
+from vacuum_coverage.core.policy_stats import PolicyStats
 
 CFG = EscapeConfig(primary_budget_s=1.0, fallback_budget_s=11.5, default_timeout_s=17.0)
 EVENT = [1.0] * 180 + [2.0] * 180          # left side larger: turn left
@@ -251,3 +252,66 @@ def test_008_R13_R16_range_cap_mismatch_is_rejected(tmp_path):
     h, _, _ = holder(tmp_path, expected_range_cap_m=3.0)
     h.on_mode('CHARGED')
     assert h.poll(0.0) == 'reject' and 'range_cap_m' in h.last_reason
+
+
+# ---- 008-R17: a start pose the observation builder refuses ----
+
+def test_008_R17_non_finite_start_pose_runs_the_fallback():
+    out, log = logs()
+    s = PolicyEscapeSession(CFG, PolicyInference.stub(1), logger=log)
+    s.start(0.0, EVENT, (math.nan, 0.0, 0.0), -math.pi, math.radians(1.0))
+    command = s.step(0.0, (0.0, 0.0, 0.0), 0.1, 0.5, RANGES)
+    assert command == Command(0.0, 1.0)                          # the sweep, never the policy action (reverse)
+    assert s.fell_back and s.strategy == 'scripted' and s.last_phase == 'fallback' and s.policy_steps == 0
+    assert any(level == 'WARN' and 'observation reset failed' in msg for level, msg in out)
+
+
+def test_008_R17_non_finite_start_pose_does_not_succeed_through_a_clear_front():
+    s = session(PolicyInference.stub(1))
+    s.start(0.0, EVENT, (0.0, math.inf, 0.0), -math.pi, math.radians(1.0))
+    assert isinstance(s.step(0.0, (0.0, 0.0, 0.0), 3.0, 0.5, RANGES), Command)
+    assert s.fell_back and s.strategy == 'scripted'
+
+
+# ---- 008-R18: what the telemetry reports ----
+
+def test_008_R18_last_phase_and_steps_follow_the_goal():
+    stats = PolicyStats()
+    assert stats.values(PolicyHolder())['last_phase'] == 'none'
+    s = session(PolicyInference.stub(1))
+    s.step(0.0, (0, 0, 0), 0.1, 0.5, RANGES)
+    s.step(0.1, (0, 0, 0), 0.1, 0.5, RANGES)
+    stats.note(s)
+    values = stats.values(PolicyHolder())
+    assert values['last_phase'] == 'policy' and values['policy_steps_last_goal'] == 2
+    s.step(1.5, (0, 0, 0), 0.1, 0.5, RANGES)                      # primary budget used up
+    stats.note(s)
+    assert stats.last_phase == 'fallback' and stats.fallbacks == 1
+    stats.note(EscapeSession(CFG))
+    values = stats.values(PolicyHolder())
+    assert values['last_phase'] == 'scripted' and values['policy_steps_last_goal'] == 0
+
+
+def test_008_R18_holder_reports_sha_and_run_id(tmp_path):
+    holder = PolicyHolder(write_weights(tmp_path, stub_document(2, 'run-7')))
+    assert holder.run_id == ''
+    holder.on_mode('CHARGED')
+    assert holder.poll(0.0) == 'load'
+    values = PolicyStats().values(holder)
+    assert values['policy_run_id'] == 'run-7' and values['policy_sha256'] == holder.sha[:12]
+    assert 'policy_sha' not in values
+
+
+# ---- 008-R13: numbers too large for a float reject the file ----
+
+@pytest.mark.parametrize('field', ['range_cap_m', 'weights', 'bias'])
+def test_008_R13_overflowing_integer_is_a_rejected_file(tmp_path, field):
+    document = stub_document(2)
+    if field == 'range_cap_m':
+        document['range_cap_m'] = 10 ** 400
+    elif field == 'weights':
+        document['layers'][0]['W'][0][0] = 10 ** 400
+    else:
+        document['layers'][0]['b'][0] = 10 ** 400
+    ok, reason = PolicyInference().load(write_weights(tmp_path, document))
+    assert not ok and reason

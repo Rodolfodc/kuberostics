@@ -52,6 +52,10 @@ class PolicyHolder:
     def sha(self) -> str:
         return self.policy.sha256 if self.policy is not None else ''
 
+    @property
+    def run_id(self) -> str:
+        return self.policy.run_id if self.policy is not None else ''
+
     def on_mode(self, mode: str) -> None:
         """Record the last mode received. A change to CHARGED makes a check due at the next `poll`."""
         if mode == self.mode:
