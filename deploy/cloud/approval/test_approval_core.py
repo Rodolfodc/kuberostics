@@ -4,6 +4,7 @@ import hashlib
 import html
 import http.client
 import http.server
+import io
 import json
 import logging
 import re
@@ -22,12 +23,14 @@ log = logging.getLogger("approval-test")
 
 class FakeStore:
     def __init__(self):
-        self.objects, self.writes, self.fail_put = {}, [], None
+        self.objects, self.writes, self.fail_put, self.too_large = {}, [], None, set()
 
     def list_run_ids(self):
         return sorted({k.split("/")[1] for k in self.objects if k.startswith("candidates/")})
 
     def get(self, key):
+        if key in self.too_large:
+            raise core.ObjectTooLarge(f"{key} is too large")
         return self.objects.get(key)
 
     def put(self, key, data):
@@ -43,9 +46,11 @@ class FakeStore:
 
 class FakeTable:
     def __init__(self):
-        self.items = []
+        self.items, self.fail = [], False
 
     def put_item(self, item):
+        if self.fail:
+            raise OSError("table down")
         self.items.append(item)
 
 
@@ -190,6 +195,60 @@ def test_r16_non_finite_numbers_stay_strict_json(world):
     record = store.objects["approved/escape_policy.json.override.json"].decode()
     assert json.loads(record)["eval"] == {"pass": False, "time_median_s": None, "p90": [None]}
     assert "NaN" not in record + table.items[0]["eval_json"]
+
+
+@pytest.mark.parametrize("failing", ["weights", "table"])
+def test_r16_normal_approval_is_traced_before_anything_can_fail(world, caplog, failing):
+    store, table = world
+    weights = add(store, "run1")
+    if failing == "weights":
+        store.fail_put = "approved/escape_policy.json"
+    else:
+        table.fail = True
+    with caplog.at_level(logging.INFO), pytest.raises(OSError):
+        approve(store, table, "run1")
+    messages = [r.getMessage() for r in caplog.records]
+    assert f"approving run_id=run1 sha256={hashlib.sha256(weights).hexdigest()} approver=owner" in messages
+    assert not [m for m in messages if m.startswith("approved ")]
+
+
+BAD_EVALS = {
+    "deep": b'{"pass": true, "x": ' + b"[" * 900 + b"]" * 900 + b"}",
+    "deeper_than_the_parser": b'{"pass": true, "x": ' + b"[" * 100000 + b"]" * 100000 + b"}",
+    "oversized": b'{"pass": true, "x": "' + b"a" * core.MAX_EVAL_BYTES + b'"}',
+    "surrogate": b'{"pass": true, "x": "\\ud800"}',
+}
+
+
+@pytest.mark.parametrize("name", [*BAD_EVALS, "unreadably_large"])
+def test_r16_a_bad_eval_disqualifies_only_its_candidate(world, name):
+    store, table = world
+    add(store, "good")
+    add(store, "zbad", eval_bytes=BAD_EVALS.get(name))
+    if name == "unreadably_large":
+        store.too_large.add("candidates/zbad/eval.json")
+    response = dashboard(store, table).handle("GET", "/", AUTH)
+    response.body.encode("utf-8")   # what the server does with it
+    assert response.status == 200 and 'action="/approve"' in response.body
+    assert response.body.count("Cannot be approved") == 1 and core.load_candidate(store, "zbad").problem
+    with pytest.raises(core.ApprovalError):
+        approve(store, table, "zbad")
+
+
+def test_r16_failure_to_record_a_normal_approval_is_not_reported_as_success(world):
+    store, table = world
+    add(store, "run1")
+    dash = dashboard(store, table)
+    token = form_token(dash.handle("GET", "/", AUTH).body)
+    table.fail = True
+    assert post(dash, "/approve", run_id="run1", token=token).status == 502
+
+
+def test_r16_override_page_warns_that_the_record_is_public(world):
+    store, table = world
+    add(store, "bad", passed=False)
+    page = dashboard(store, table).handle("GET", "/override?run_id=bad", AUTH).body
+    assert "approver name and the reason are publicly readable" in page
 
 
 # ---------------------------------------------------------------- web: auth, forms, pages
@@ -362,6 +421,8 @@ class FakeBoto:
         return [{"CommonPrefixes": [{"Prefix": "candidates/run1/"}]}, {}, {"CommonPrefixes": [{"Prefix": "candidates/run2/"}]}]
 
     def get_object(self, **kw):
+        if kw["Key"] == "huge":
+            return {"Body": io.BytesIO(b"x" * (app.MAX_OBJECT_BYTES + 1))}
         raise _NoSuchKey()
 
     def create_table(self, **kw):
@@ -375,6 +436,8 @@ def test_r16_s3_adapter_lists_run_ids_and_maps_a_missing_object_to_none():
     s3 = app.S3Policies(FakeBoto())
     assert s3.list_run_ids() == ["run1", "run2"]
     assert s3.get("candidates/run1/eval.json") is None
+    with pytest.raises(core.ObjectTooLarge):
+        s3.get("huge")
 
 
 def test_r16_approvals_item_is_typed_for_dynamodb_even_when_the_table_exists():

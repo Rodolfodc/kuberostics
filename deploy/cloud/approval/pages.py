@@ -53,6 +53,8 @@ def override_form(cand: Candidate, token: str, message: str = "") -> str:
     body = (f"{note}<p>Candidate <code>{html.escape(cand.run_id)}</code> is <strong>below the criterion</strong>. "
             "Approving it sends these weights to the robot. Your user name, the time, the reason and these numbers are "
             "recorded next to the approved object.</p>"
+            "<p><strong>The approver name and the reason are publicly readable</strong> (anonymous read of approved/): "
+            "write nothing private.</p>"
             f"{_eval_block(cand)}<p>sha256 {cand.sha256}</p>"
             f'<form method="post" action="/override">{_hidden(run_id=cand.run_id, token=token)}'
             f'<p><label>Reason (required)<br><textarea name="reason" rows="4" cols="60" required '

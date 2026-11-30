@@ -221,8 +221,10 @@ spec:
 ---
 # Approval dashboard (009b-R16). No Service and no Ingress: it listens on loopback inside the Pod, so only a port-forward reaches it:
 #   tools/k3s.sh -n ${namespace} port-forward deployment/approval 8080:8080    then open http://127.0.0.1:8080
-# Basic auth comes from a Secret created out of band:
-#   tools/k3s.sh -n ${namespace} create secret generic ${approval_secret_name} --from-literal=username=<user> --from-literal=password=<generated password>
+# Basic auth comes from a Secret created out of band; the password is read from the terminal, not from the shell history:
+#   printf 'Password: '; read -rs APPROVAL_PASS; echo
+#   printf 'username=<user>\npassword=%s\n' "$APPROVAL_PASS" | tools/k3s.sh -n ${namespace} create secret generic ${approval_secret_name} --from-env-file=/dev/stdin
+#   unset APPROVAL_PASS
 apiVersion: apps/v1
 kind: Deployment
 metadata:

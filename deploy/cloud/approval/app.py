@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 
+import approval_core as core
 import web
 
 log = logging.getLogger("approval")
@@ -41,7 +42,7 @@ class S3Policies:
             return None
         data = body.read(MAX_OBJECT_BYTES + 1)
         if len(data) > MAX_OBJECT_BYTES:
-            raise ValueError(f"{key} is larger than {MAX_OBJECT_BYTES} bytes")
+            raise core.ObjectTooLarge(f"{key} is larger than {MAX_OBJECT_BYTES} bytes")
         return data
 
     def put(self, key: str, data: bytes) -> None:

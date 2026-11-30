@@ -2,7 +2,7 @@
 
 Collaborators, all injected:
   store.list_run_ids() -> list[str]            candidates under candidates/ of the policies bucket
-  store.get(key) -> bytes | None               None when the object does not exist
+  store.get(key) -> bytes | None               None when the object does not exist; ObjectTooLarge above its size cap
   store.put(key, data: bytes) / store.delete(key)
   table.put_item(item: dict)                   DynamoDB table `approvals`
   log                                          a logging.Logger (or anything with info/warning/error)
@@ -25,11 +25,16 @@ OVERRIDE_RECORD_KEY = APPROVED_KEY + ".override.json"   # readable anonymously, 
 WEIGHTS_FORMAT = "vacuum-escape-policy/1"
 MAX_REASON_CHARS = 500
 MAX_EVAL_BYTES = 256 * 1024
+MAX_EVAL_DEPTH = 32
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 
 
 class ApprovalError(Exception):
     """A refused approval. The message is shown to the approver."""
+
+
+class ObjectTooLarge(ApprovalError):
+    """An object the store refuses to read: it disqualifies its candidate only."""
 
 
 @dataclass(frozen=True)
@@ -95,6 +100,21 @@ def _check_pair(weights: bytes | None, sidecar: bytes | None) -> str:
     return digest
 
 
+def _check_renderable(doc: dict) -> None:
+    """The page and the record serialize the whole eval.json: refuse what would fail there and break the whole list."""
+    pending = [(doc, 1)]
+    while pending:   # iterative on purpose: the depth is what is being checked
+        value, depth = pending.pop()
+        if depth > MAX_EVAL_DEPTH:
+            raise ApprovalError("eval.json is nested too deeply")
+        if isinstance(value, (dict, list)):
+            pending.extend((child, depth + 1) for child in (value.values() if isinstance(value, dict) else value))
+    try:
+        json.dumps(doc, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise ApprovalError("eval.json holds text that is not valid Unicode") from None
+
+
 def _check_eval(data: bytes | None) -> dict:
     if data is None:
         raise ApprovalError("not evaluated: no eval.json")
@@ -103,14 +123,14 @@ def _check_eval(data: bytes | None) -> dict:
     doc = _parse_object(data, "eval.json")
     if not isinstance(doc.get("pass"), bool):
         raise ApprovalError('eval.json has no boolean "pass"')
+    _check_renderable(doc)
     return doc
 
 
 def load_candidate(store, run_id: str) -> Candidate:
-    weights = store.get(candidate_key(run_id, WEIGHTS_NAME))
-    sidecar = store.get(candidate_key(run_id, WEIGHTS_NAME + ".sha256"))
-    raw_eval = store.get(candidate_key(run_id, "eval.json"))
+    keys = [candidate_key(run_id, name) for name in (WEIGHTS_NAME, WEIGHTS_NAME + ".sha256", "eval.json")]
     try:
+        weights, sidecar, raw_eval = [store.get(key) for key in keys]
         digest = _check_pair(weights, sidecar)
         doc = _check_eval(raw_eval)
     except ApprovalError as exc:
@@ -140,6 +160,8 @@ def approve(store, table, cand: Candidate, approver: str, now_iso: str, log) -> 
     if not cand.passed:
         raise ApprovalError('the candidate did not pass: "pass" is false')
     item = _item(cand, approver, now_iso, override=False, reason="")
+    # traced before anything changes: if a later step fails, the log still says what may have reached approved/
+    log.info("approving run_id=%s sha256=%s approver=%s", cand.run_id, cand.sha256, approver)
     _publish(store, cand)
     store.delete(OVERRIDE_RECORD_KEY)   # the versioned bucket keeps the old versions
     table.put_item(item)
