@@ -19,8 +19,9 @@ def log_lines(text: str) -> CheckResult:
               'feedback change': 'dock feedback state', 'success result': 'dock goal result: success (0)',
               'failure result': 'FAILED_TO_DETECT_DOCK (904)', 'cancel': 'dock goal canceled'}
     missing = sorted(what for what, needle in wanted.items() if needle not in text)
-    return CheckResult('C21', '012-R75', 'log lines of the runs (who cancelled and "retry n of N" are the '
-                       "supervisor's, not checked here)", 'all of ' + ', '.join(sorted(wanted)),
+    # who cancelled and "retry n of N" are lines of the supervisor, the only goal client: this check runs without it,
+    # test_supervisor_docking_node.py verifies them
+    return CheckResult('C21', '012-R75', 'log lines of the runs (canceller and retry lines: supervisor node test)', 'all of ' + ', '.join(sorted(wanted)),
                        f'missing {missing}' if missing else 'all present', not missing)
 
 

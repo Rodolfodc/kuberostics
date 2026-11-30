@@ -74,7 +74,8 @@ class DockGoals:
             self._retry_timer = None
         handle, self._handle = self._handle, None
         if handle is not None:
-            self._log.info(f'cancelling the {self._kind} goal')
+            why = self._node._machine.reason if self._node._active else 'supervisor deactivated'
+            self._log.info(f'supervisor cancels the {self._kind} goal: {why}')
             handle.cancel_goal_async()
 
     def _start_retry(self, kind: str, delay_s: float) -> None:

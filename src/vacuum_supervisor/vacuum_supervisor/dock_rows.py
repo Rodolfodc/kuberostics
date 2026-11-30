@@ -146,7 +146,7 @@ class DockRows:
         self.goal_active = True
         self.attempts += 1
         self.goals[self.kind] += 1
-        m._log.info(f'{self.kind} goal attempt {self.attempts} of {self.max_attempts[self.kind]}')
+        m._log.info(f'{self.kind} retry {self.attempts} of {self.max_attempts[self.kind]}: sending the goal again')
         return [Effect('send_dock' if self.kind == DOCK else 'send_undock')]
 
     # ------------------------------------------------------------ results
