@@ -14,6 +14,8 @@ from sensor_msgs.msg import LaserScan
 
 QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE)
 MUX = ['teleop', 'stop', 'escape', 'nav', 'coverage', 'docking']
+COMMAND_FRESH_S = 0.3      # the robot follows the last escape command this long (the mux timeout is 0.5 s)
+MAX_STEP_S = 0.1           # longest time one tick integrates over
 
 
 def wait_for(predicate, timeout=20.0, period=0.01):
@@ -78,17 +80,20 @@ class FakeWorld(Node):
             return 0.1 if abs(wrap(self.yaw)) < 0.9 else 3.0
         return 3.0 if abs(wrap(self.yaw - self.door_yaw)) < 0.9 else 0.1
 
-    def _tick(self):
-        # integrate over the time that really passed (capped): a late timer must not slow the robot down, since
-        # the budgets of the node under test are wall clock
-        tick = time.monotonic()
-        dt, self._last_tick = min(tick - self._last_tick, 0.1), tick
-        # the robot follows the last escape command for 0.3 s (the mux timeout is 0.5 s)
-        if time.monotonic() - self.escape_cmd_t < 0.3:
+    def _move(self):
+        """Integrates over the time really elapsed: on a loaded machine the timer fires late, and a fixed step would
+        make the robot slower than the clock that bounds the escape budgets. One step is capped (MAX_STEP_S), so a
+        long stall does not make the robot jump."""
+        now = time.monotonic()
+        dt, self._last_tick = min(now - self._last_tick, MAX_STEP_S), now
+        if now - self.escape_cmd_t < COMMAND_FRESH_S:
             v, w = self.escape_cmd.linear.x, self.escape_cmd.angular.z
             self.x += v * math.cos(self.yaw) * dt
             self.y += v * math.sin(self.yaw) * dt
             self.yaw = wrap(self.yaw + w * dt)
+
+    def _tick(self):
+        self._move()
         now = self.get_clock().now().to_msg()
         if self.with_odom:
             odom = Odometry()

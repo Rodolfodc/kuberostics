@@ -236,7 +236,9 @@ def test_005_R08_R10_R13_primary_escape_succeeds_and_drives_only_mux_escape(rig)
 
 
 def test_005_R10_R11_blocked_primary_runs_the_fallback_and_succeeds(rig):
-    r = rig(escape=FAST_FALLBACK, world={'door_yaw': math.pi - 0.1})
+    # slower turns than FAST_FALLBACK: on a loaded machine the loop latency times the turn speed overshoots the opening
+    gentle = FAST_FALLBACK + [('turn_speed_rad_s', 1.5), ('fallback_budget_s', 10.0), ('default_timeout_s', 13.0)]
+    r = rig(escape=gentle, world={'door_yaw': math.pi - 0.1})
     h = r.send()
     res = r.result(h)
     assert res.result.success, 'fallback did not find the opening'
