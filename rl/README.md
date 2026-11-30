@@ -165,29 +165,68 @@ runs/                                                         gitignored: every 
 Nothing here was checked in CoppeliaSim (008-R19 and R21 are open), so every number is preliminary. Success = front
 clearance at least 0.40 m. `script_primary` and `policy` get 5 s; `script_full` and `policy_fallback` (the policy, then the
 scripted fallback sweep, which is what the node would run) get 16.5 s. Compare like with like. Test seeds 20000 to 20999,
-250 episodes per class, identical episodes for every row. Training is deterministic for a given config and seed (two runs
-of one config gave the same validation lines), so the committed configs reproduce the runs; raw CSVs stay in `rl/runs/`.
+250 episodes per class, identical episodes for every row. Raw CSVs and
+reports stay in `rl/runs/` (local, not committed). PPO training repeated with one config and seed gave identical
+validation lines (the 4 that the second, stopped run reached; logs in `rl/runs/logs/determinism_*`).
 
-**008-R23 criterion not met (the `free_after` guard fails; success and parity pass). The policy is kept by owner decision (spec amendment in progress by the architect); the default strategy stays `scripted`.**
+**008-R23 criterion not met (the `free_after` guard fails; success and parity pass). The policy is kept by owner decision of 2026-11-30 (spec 008-R23 amended); the default strategy stays `scripted`.**
 
 ### Current policy: PPO, then an evolution strategy on the argmax
 
-`configs/es_base_link.yaml` (`scripts/train_es.py`): the actor of a PPO run (seeds 1 to 3 below), tuned on the argmax
-success that the robot uses (R13 and observation v1 unchanged). Disc on `base_link`, test seeds, mean of three pipelines
-with the range; `policy` and `script_primary` get 5 s, `policy_fallback` and `script_full` 16.5 s.
-All three tuning runs stopped on the 45 minute cap (189, 191 and 200 generations; kept generation 180, 180 and 160), so a
-slower machine may stop earlier and keep another checkpoint.
+`configs/es_base_link.yaml` (`scripts/train_es.py`): the actor of a PPO run, tuned on the argmax success that the robot
+uses (R13 and observation v1 unchanged). Disc on `base_link`, test seeds. The test results of the earlier PPO runs and
+variants below had been seen before the strategy was designed; the strategy runs themselves chose their checkpoints on
+validation and were evaluated on test once.
 
-| config | corner | leg | gap | wall | all | free_after |
-|---|---|---|---|---|---|---|
-| script_primary | 74.4% | 84.8% | 0.0% | 97.6% | 64.2% | 11.7% |
-| policy | 97.3% | 98.4% | 89.7% | 98.8% | **96.1%** (95.4 to 96.5) | 2.1 to 4.9% |
-| script_full | 82.8% | 90.0% | 76.4% | 99.2% | 87.1% | 12.1% |
-| policy_fallback | 98.8% | 98.7% | 91.3% | 99.9% | **97.2%** (96.0 to 98.1) | 2.2 to 5.0% |
+The three pipelines, after the three PPO runs of the next section:
+
+| pipeline | strategy seed | starts from PPO seed | generations (kept) | validation success |
+|---|---|---|---|---|
+| 1 | 1 | 3 | 189 (180) | 95.9% |
+| 2 | 2 | 2 | 191 (180) | 96.7% |
+| 3 | 3 | 1 | 200 (160) | 97.0% |
+
+```bash
+for s in 1 2 3; do rl/run.sh python scripts/train.py --config configs/ppo_v1_footprint_base_link_full_val.yaml --seed $s; done
+export RL_CPUS=12 RL_MEMORY=8g
+rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --generations 189
+rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --seed 2 --init full_val_s2 --generations 191
+rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --seed 3 --init full_val_s1 --generations 200
+```
+
+The recorded runs stopped on the 45 minute cap of the config, not on a count. `--generations` replaces that cap with the
+counts they reached. Such a repeat has not been run, so equality with the recorded weights is expected, not verified
+(`--init` also needs exactly one run matching each name).
+
+Mean of the three pipelines; parentheses are the range over them, not a confidence interval. `policy` and
+`script_primary` get 5 s, `policy_fallback` and `script_full` 16.5 s.
+
+| config | corner | leg | gap | wall | all |
+|---|---|---|---|---|---|
+| script_primary | 74.4% | 84.8% | 0.0% | 97.6% | 64.2% |
+| policy | 97.3% | 98.4% | 89.7% | 98.8% | **96.1%** (95.4 to 96.5) |
+| script_full | 82.8% | 90.0% | 76.4% | 99.2% | 87.1% |
+| policy_fallback | 98.8% | 98.7% | 91.3% | 99.9% | **97.2%** (96.0 to 98.1) |
+
+The other measures of 008-R20, per pipeline (times of successful episodes; contact steps are the mean per episode):
+
+| config, pipeline | median s | p90 s | truncated | contact steps | free_after corner / leg / gap / wall / all (%) |
+|---|---|---|---|---|---|
+| script_primary | 2.4 | 3.7 | 35.8% | 15.3 | 7.6 / 14.0 / 0.0 / 25.2 / 11.7 |
+| script_full | 2.5 | 6.0 | 12.9% | 31.0 | 8.8 / 14.0 / 0.0 / 25.6 / 12.1 |
+| policy, 1 | 1.8 | 2.8 | 4.6% | 5.2 | 6.8 / 0.0 / 0.0 / 7.2 / 3.5 |
+| policy, 2 | 1.9 | 2.4 | 3.5% | 3.0 | 4.8 / 0.0 / 0.0 / 3.6 / 2.1 |
+| policy, 3 | 1.8 | 2.4 | 3.7% | 2.8 | 10.8 / 0.0 / 0.0 / 8.8 / 4.9 |
+| policy_fallback, 1 | 1.8 | 2.8 | 4.0% | 9.8 | 7.2 / 0.0 / 0.0 / 7.6 / 3.7 |
+| policy_fallback, 2 | 1.9 | 2.4 | 1.9% | 5.2 | 5.2 / 0.0 / 0.0 / 3.6 / 2.2 |
+| policy_fallback, 3 | 1.8 | 2.4 | 2.6% | 5.7 | 11.2 / 0.0 / 0.0 / 8.8 / 5.0 |
 
 Paired with `script_full`, same 1000 episodes: only `policy_fallback` succeeds in 93 to 112, only `script_full` in 2 to 4.
-The best pipeline on validation (seed 3, 97.0%; test 96.3%, with fallback 97.4%) also reaches 98.6% (100% with fallback)
-with the disc on the axle, where `script_full` has 99.9% and always turning left 99.2%.
+Pipeline 3, the best on validation (test 96.3%, with fallback 97.4%), also reaches 98.6% (100% with fallback) with the
+disc on the axle, where `script_full` has 99.9% and always turning left 99.2%.
+
+Default footprint (disc on the axle), `configs/ppo_v1.yaml`, PPO seeds 1 to 3, no strategy tuning: policy 98.2 to 99.4%,
+with fallback 100%, `script_primary` 71.0%, `script_full` 99.9%, always turning left 99.2%. Not evidence of learning.
 
 ### PPO alone, disc on `base_link` (Q-18 pessimistic)
 
@@ -214,8 +253,7 @@ Paired on the same seeds, `policy_fallback` against `script_full`:
 | 3 | 769 | 82 | 102 | 47 |
 
 The policy phase alone beats the primary phase (74.9 to 83.7 % against 64.2 %), mostly on gaps and corners, and is faster
-when it succeeds. Legs are where it loses. Selecting checkpoints on 1000 validation episodes instead of 200 gave the same
-checkpoints, so these test numbers equal those of the earlier 200-episode runs.
+when it succeeds. Legs are where it loses.
 
 Why `free_after` is lower for the policy: it stops as soon as the front reads 0.40 m, usually by turning in place, while
 the script has backed away first.
@@ -234,12 +272,15 @@ Validation seeds, seed 1 of the runs above, policy phase of 5 s, from `scripts/a
 | random, then the scripted fallback | 18.0% | 81.6% | 53.6% | 38.8% | 48.0% |
 
 A refused move leaves the observation almost unchanged, so the argmax picks the same action again until the episode ends:
-failed leg episodes are a left or right turn repeated 50 times into the obstacle. On legs, even random actions followed by
+failed leg episodes consist almost only of left and right turns into the obstacle. On legs, even random actions followed by
 the fallback (81.6 %) do better than the argmax policy followed by the fallback (48.8 %).
 
 The sampled rows are a diagnosis, not deployable (R13 is deterministic). The evolution strategy above removes the lock.
 
 ### What else was tried (base_link footprint, one seed each, test seeds, 200-episode selection)
+
+No saved artifact: these runs and their reports were lost in a machine shutdown, and the rows are transcribed from the
+output of that evaluation.
 
 | change (config) | corner | leg | gap | wall | policy | policy_fallback |
 |---|---|---|---|---|---|---|
@@ -247,14 +288,14 @@ The sampled rows are a diagnosis, not deployable (R13 is deterministic). The evo
 | entropy coefficient 0.03 (`..._ent03.yaml`) | 96.4% | 46.0% | 54.8% | 97.6% | 73.7% | 75.6% |
 | time -0.002 and contact -0.01 (`..._weak_time.yaml`) | 96.8% | 56.0% | 60.4% | 98.4% | 77.9% | 81.6% |
 
-All three lie inside or below the spread of the three base seeds, so none is shown to help (one seed each).
+None of these beats the range of the base seeds (74.9 to 83.7 %), so none is shown to help.
 
 ### Trying to make the policy deterministic (one seed each, 2 M steps, validation seeds)
 
 | entropy coefficient | policy entropy at the end (nats; uniform is 2.08) | argmax leg / gap | sampled leg / gap | mean top-1 probability, leg / gap |
 |---|---|---|---|---|
 | constant 0.01 (1 M steps, the base run) | 1.01 | 48% / 74% | 100% / 96% | 0.58 / 0.51 |
-| 0.01 to -0.01 linearly (`..._anneal.yaml`) | 0.55 | 55% / 52% | 99% / 96% | - |
+| 0.01 to -0.01 linearly (`..._anneal.yaml`) | 0.55 | 55% / 52% | 99% / 96% | 0.61 / 0.57 |
 | 0.01 to -0.03 by 40 % of the run, then held (`..._anneal_hold.yaml`) | 0.20 | 33% / 48% | 99% / 94% | 0.67 / 0.66 |
 
 The first schedule never made the policy near-deterministic. The stronger one did on corners and walls (mean top-1

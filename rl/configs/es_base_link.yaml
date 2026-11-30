@@ -1,4 +1,9 @@
 # Evolution strategy on the argmax success, started from a PPO actor (base_link footprint). See escape_rl/es.py.
+# The three recorded pipelines ran with this file, after the three PPO runs (seeds 1 to 3) of
+# ppo_v1_footprint_base_link_full_val.yaml. They stopped on max_minutes; --generations repeats the count they reached:
+#   pipeline 1: RL_CPUS=12 RL_MEMORY=8g rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --generations 189
+#   pipeline 2: RL_CPUS=12 RL_MEMORY=8g rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --seed 2 --init full_val_s2 --generations 191
+#   pipeline 3: RL_CPUS=12 RL_MEMORY=8g rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --seed 3 --init full_val_s1 --generations 200
 name: es_base_link
 algo: es
 seed: 1

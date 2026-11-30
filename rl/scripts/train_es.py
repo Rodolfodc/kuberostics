@@ -1,11 +1,15 @@
 """Fine-tunes a PPO actor with an evolution strategy on the argmax success of the escape (escape_rl/es.py).
 
-    rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml [--seed N] [--init <part of run id>]
+    rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml [--seed N] [--init <part of run id>] [--generations N]
 
 It starts from the best checkpoint of a recorded PPO run in the same world and writes the same run directory as
 train.py (record, eval.csv, checkpoints/best_model.zip, weights.json + sha256, golden.json, summary, index), so
 evaluate.py and action_histogram.py work on it. Candidates are scored on train seeds; the kept policy is the one with
-the best validation success. Test seeds are never touched here.
+the best validation success. Test seeds take no part in scoring or selection; as in train.py, test-seed episodes only
+supply the observations of golden.json (008-R12).
+
+A run stops at `generations` or after `max_minutes`, whichever comes first. The time cap depends on the machine, so to
+repeat a run pass `--generations` with the count it reached: that drops the time cap.
 """
 import argparse
 import dataclasses
@@ -82,6 +86,12 @@ def draw_seeds(rng, seed_range, class_names, class_weights, n):
     return out
 
 
+def finished(generation: int, elapsed_s: float, strategy_cfg: dict) -> bool:
+    """True once the generation count is reached or, when there is a time cap, the time is up."""
+    cap_min = strategy_cfg.get('max_minutes')
+    return generation >= strategy_cfg['generations'] or (cap_min is not None and elapsed_s >= 60.0 * cap_min)
+
+
 def validation_result(pool, vector, seeds, workers) -> dict:
     rows = [r for part in pool.map(_validate, [(vector, seeds[i::workers]) for i in range(workers)]) for r in part]
     res = {'success_rate': float(np.mean([ok for ok, _, _ in rows])),
@@ -130,6 +140,7 @@ def main(argv=None) -> int:
     ap.add_argument('--config', default=str(RL / 'configs' / 'es_base_link.yaml'))
     ap.add_argument('--seed', type=int)
     ap.add_argument('--init', help='part of the id of the PPO run to start from (overrides the config)')
+    ap.add_argument('--generations', type=int, help='stop exactly there, ignoring max_minutes (to repeat a run)')
     args = ap.parse_args(argv)
     from stable_baselines3 import PPO
 
@@ -139,6 +150,8 @@ def main(argv=None) -> int:
         cfg['seed'] = args.seed
     if args.init:
         cfg['init_run'] = args.init
+    if args.generations is not None:
+        cfg['es'].update({'generations': args.generations, 'max_minutes': None})
     init = find_init(cfg['init_run'])
     cfg['init_run'] = init.name
     env_path = (cfg_path.parent / cfg['env_config']).resolve()
@@ -171,7 +184,7 @@ def main(argv=None) -> int:
     with mp.get_context('spawn').Pool(workers, initializer=_init_worker, initargs=(env_cfg, robot, shapes)) as pool:
         score = float('nan')
         while True:
-            last = generation >= k['generations'] or time.time() - t0 >= 60.0 * k['max_minutes']
+            last = finished(generation, time.time() - t0, k)
             if generation % ev['every_generations'] == 0 or last:
                 res = validation_result(pool, strategy.theta, val_seeds, workers)
                 key = (res['success_rate'], -res['time_median_s'])
