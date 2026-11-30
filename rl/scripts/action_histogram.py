@@ -2,9 +2,11 @@
 
     rl/run.sh python scripts/action_histogram.py --run <part of run id> [--class leg --class gap] [--split val]
 
-For each class it runs the same episodes twice, policy phase only: with the argmax (what the robot does, 008-R13) and
-with actions sampled from the softmax of the same logits (what PPO did while training). If sampling solves many more
-episodes, the policy is stuck repeating its argmax; if both fail, it never learned the manoeuvre.
+For each class it runs the same episodes three times: with the argmax (what the robot does, 008-R13), with actions
+sampled from the softmax of the same logits (what PPO did while training), and with uniformly random actions (the
+control: sampling only shows learning where it beats this). If sampling solves many more episodes than the argmax, the
+policy is stuck repeating its argmax; if both fail, it never learned the manoeuvre. `--with-fallback` appends the
+scripted fallback sweep, as the node does.
 """
 import argparse
 import collections
@@ -33,6 +35,16 @@ def sampled_actor(policy: PolicyInference, rng: np.random.Generator):
     return act
 
 
+def random_actor(rng: np.random.Generator, n_actions: int):
+    return lambda obs: int(rng.integers(n_actions))
+
+
+def actors(policy: PolicyInference, n_actions: int):
+    """Fresh actors with fixed random seeds, so every class is measured the same way on every call."""
+    return (('argmax', policy.act), ('sampled', sampled_actor(policy, np.random.default_rng(0))),
+            ('random', random_actor(np.random.default_rng(0), n_actions)))
+
+
 def recording(act, counter):
     def wrapped(obs) -> int:
         a = act(obs)
@@ -41,13 +53,13 @@ def recording(act, counter):
     return wrapped
 
 
-def measure(env, act, seeds) -> dict:
+def measure(env, act, seeds, fallback: bool) -> dict:
     """Success rate of `act` over `seeds`, and the action counts of the successful and the failed episodes."""
     hist = {True: collections.Counter(), False: collections.Counter()}
     wins = 0
     for seed in seeds:
         counter = collections.Counter()
-        ok = bool(run_policy(env, seed, recording(act, counter), fallback=False)['success'])
+        ok = bool(run_policy(env, seed, recording(act, counter), fallback=fallback)['success'])
         hist[ok].update(counter)
         wins += ok
     return {'success': wins / len(seeds), 'hist_ok': sorted(hist[True].items()), 'hist_fail': sorted(hist[False].items())}
@@ -66,6 +78,7 @@ def main(argv=None) -> int:
     ap.add_argument('--class', dest='classes', action='append', choices=['corner', 'leg', 'gap', 'wall'])
     ap.add_argument('--split', default='val', choices=['train', 'val'])
     ap.add_argument('--per-class', type=int, default=250)
+    ap.add_argument('--with-fallback', action='store_true')
     args = ap.parse_args(argv)
     run = find_run(args.run)
     overrides = json.loads((run / 'record.json').read_text()).get('robot_overrides', {})
@@ -79,8 +92,8 @@ def main(argv=None) -> int:
     for cls in args.classes or ['leg', 'gap']:
         index = env_cfg['classes'].index(cls)
         seeds = [s for s in range(lo, hi + 1) if s % 4 == index][:args.per_class]
-        for name, act in (('argmax', policy.act), ('sampled', sampled_actor(policy, np.random.default_rng(0)))):
-            print(cls, name, measure(env, act, seeds))
+        for name, act in actors(policy, len(env.robot.action_table)):
+            print(cls, name, measure(env, act, seeds, args.with_fallback), flush=True)
     return 0
 
 
