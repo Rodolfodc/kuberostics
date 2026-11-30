@@ -5,10 +5,10 @@ name: cloud
 on:
   push:
     paths: ['docker/detector/**', 'deploy/**', 'infra/**', 'scripts/check-cloud.sh', 'scripts/check_cloud_manifests.py',
-            'scripts/test-chaos-tools.sh', 'tools/chaos/**', 'tools/tf.sh', 'compose.yaml', '.github/workflows/cloud.yaml']
+            'scripts/test-chaos-tools.sh', 'scripts/test-cloud-services.sh', 'specs/000-system/contracts/schemas/**', 'tools/chaos/**', 'tools/tf.sh', 'compose.yaml', '.github/workflows/cloud.yaml']
   pull_request:
     paths: ['docker/detector/**', 'deploy/**', 'infra/**', 'scripts/check-cloud.sh', 'scripts/check_cloud_manifests.py',
-            'scripts/test-chaos-tools.sh', 'tools/chaos/**', 'tools/tf.sh', 'compose.yaml', '.github/workflows/cloud.yaml']
+            'scripts/test-chaos-tools.sh', 'scripts/test-cloud-services.sh', 'specs/000-system/contracts/schemas/**', 'tools/chaos/**', 'tools/tf.sh', 'compose.yaml', '.github/workflows/cloud.yaml']
 permissions:
   contents: read
 jobs:
@@ -21,3 +21,5 @@ jobs:
         run: scripts/check-cloud.sh
       - name: Chaos analysis unit tests
         run: scripts/test-chaos-tools.sh
+      - name: Cloud services unit tests (ingestion, trap generator)
+        run: scripts/test-cloud-services.sh

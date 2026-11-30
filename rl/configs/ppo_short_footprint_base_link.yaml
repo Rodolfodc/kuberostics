@@ -1,0 +1,32 @@
+# Same as ppo_short.yaml with the footprint disc centred on base_link instead of the axle centre (Q-18, the pessimistic
+# option): turning in place can then scrape an obstacle, which is what makes real corners hard. robot.yaml is not edited;
+# the override is part of the run record and of the config hash.
+name: ppo_short_fp_base_link
+algo: ppo
+seed: 1
+env_config: env_v1.yaml
+robot_config: robot.yaml
+robot_overrides:
+  footprint_offset_x_m: 0.0
+total_timesteps: 300000
+n_envs: 4
+torch_threads: 1
+
+ppo:
+  n_steps: 512
+  batch_size: 256
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  ent_coef: 0.01
+  learning_rate: 0.0003
+  net_arch_pi: [64, 64]
+  net_arch_vf: [64, 64]
+
+evaluation:
+  every_steps: 30000
+  episodes: 200
+  keep_best_by: success_rate
+
+checkpoint_every_steps: 100000
+golden_rows: 300
