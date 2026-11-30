@@ -167,10 +167,7 @@ scripted fallback sweep, which is what the node would run) get 16.5 s. Compare l
 250 episodes per class, identical episodes for every row. Training is deterministic for a given config and seed (two runs
 of one config gave the same validation lines), so the committed configs reproduce the runs; raw CSVs stay in `rl/runs/`.
 
-**Verdict for the 008-R23 go/no-go (2026-12-01): no-go. The scripted escape stays.** With the pessimistic footprint the
-node sequence with the policy solves 79.6 % of the test episodes on average (76.4 to 85.1 over three seeds) against 87.1 %
-for `script_full`, and loses to it on every seed. The `free_after` guard of R23 also fails on all three seeds. With the
-default footprint the numbers are high but say nothing, because always turning left solves 99.2 %.
+**008-R23 criterion not met. The policy is kept by owner decision (spec amendment in progress by the architect); the default strategy stays `scripted`.**
 
 ### Disc centred on `base_link` (Q-18 pessimistic): the informative case
 
@@ -248,12 +245,6 @@ The first schedule never made the policy near-deterministic. The stronger one di
 probability 0.99) but not on legs and gaps (about 0.67): the policy kept its randomness exactly in the aliased states,
 and the argmax got no better. This supports the reading that with observation v1 the good policy is stochastic there. One
 seed each, so it is an indication and not a proof.
-
-### Disc on the axle centre (the Q-18 default): not evidence
-
-`configs/ppo_v1.yaml`, 1 M steps.
-
-Seeds 1 to 3 are being retrained.
 
 ### Open points
 
