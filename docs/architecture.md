@@ -23,7 +23,7 @@ flowchart TB
     DATA["MinIO · DynamoDB Local"]
     TRAINING["Training jobs + digital twin"]
     DASH["Dashboard"]
-    LLM["LLM agent (optional)"]
+    LLM["LLM agent (optional, spec 009c)"]
   end
 
   subgraph ROBOT["ROS 2 container · Jazzy or Lyrical · namespace /myRobot"]
@@ -184,32 +184,33 @@ flowchart LR
 
 ## 4. Cloud and asynchronous cycle (spec 009b, planned)
 
-Stuck events go up at the dock, training produces a candidate policy, the digital twin evaluates it, the dashboard approves it and the robot downloads the weights with a conditional request.
+Stuck events are spooled on the robot and go up only at the dock (CHARGED), ingestion stores and indexes them, the trap generator (and the optional LLM agent, spec 009c) fill the trap pool, the owner's training Job produces a candidate, the 2D digital twin evaluates it on held-out traps (D-33), the dashboard approves a passing candidate, and `cloud_sync` downloads the weights with a conditional request and drops them as a file that `escape_server` loads under its own CHARGED gate (D-32). Source: `docs/diagrams/a4-cloud-async-cycle.mmd`.
 
 ```mermaid
 flowchart TB
   subgraph ROBOT["Robot"]
     STK["stuck_detector<br/>StuckEvent with laser and pose"]
-    LOG[("local stuck<br/>log")]
-    MQB["MQTT bridge<br/>only in CHARGED"]
-    ESC["escape_server strategy: policy<br/>(proposed, spec 008 D-31)<br/>loads weights only in CHARGED"]
-    HMI["interface<br/>user complaint"]
+    SYNC["cloud_sync (spec 009b)<br/>lifecycle_manager_optional<br/>spool JSONL · network only in CHARGED"]
+    LOG[("local spool<br/>stuck_spool.jsonl")]
+    PFILE[("policy_path<br/>weights + .sha256 (atomic rename)")]
+    ESC["escape_server strategy: policy<br/>(proposed, spec 008 D-31)<br/>loads the file only in CHARGED (008-R16)"]
   end
 
   subgraph K3S["Local K3s (Terraform local module)"]
     MQ["Mosquitto"]
-    ING["ingestion"]
-    RAW[("MinIO<br/>raw stuck events")]
-    IDX[("DynamoDB Local<br/>index and history")]
-    LLM["LLM agent (optional)<br/>complaint → trap as validated JSON"]
-    GEN["trap generator"]
-    JOB["Training Job<br/>Gymnasium + Stable-Baselines3"]
-    TWIN["digital twin<br/>headless CoppeliaSim · unseen traps"]
-    DASH["dashboard<br/>human approval"]
-    W[("MinIO<br/>versioned weights (ETag)")]
+    ING["ingestion<br/>schema check · dedup by event_id"]
+    RAW[("MinIO<br/>stuck-raw/")]
+    IDX[("DynamoDB Local<br/>stuck_events · approvals")]
+    LLM["LLM agent (optional, spec 009c)<br/>complaint → trap as validated JSON"]
+    GEN["trap generator Job"]
+    TRAPS[("MinIO traps/<br/>train · held out (sha256 split)")]
+    JOB["Training Job (owner)<br/>Gymnasium + Stable-Baselines3"]
+    TWIN["digital twin Job (D-33)<br/>2D evaluation on held-out traps"]
+    DASH["approval dashboard<br/>human approval, pass only"]
+    W[("MinIO policies/approved/<br/>anonymous read · ETag")]
   end
 
-  subgraph AWS["Same design on AWS (Terraform aws module)"]
+  subgraph AWS["Same design on AWS (future aws module, not deployed)"]
     A1["IoT Core"]
     A2["S3"]
     A3["DynamoDB"]
@@ -217,15 +218,18 @@ flowchart TB
     A5["Bedrock"]
   end
 
-  STK --> LOG --> MQB
-  MQB -->|"MQTT QoS 1"| MQ --> ING
+  USER(["user complaint<br/>(CLI or HTTP)"])
+
+  STK --> SYNC
+  SYNC --> LOG
+  LOG -->|"in CHARGED<br/>MQTT QoS 1, removed after PUBACK"| MQ --> ING
   ING --> RAW
   ING --> IDX
-  HMI -.-> LLM
-  LLM -.-> GEN
-  RAW --> GEN --> JOB --> TWIN --> DASH --> W
-  W -->|"GET with If-None-Match<br/>200 with new weights or 304"| MQB
-  MQB --> ESC
+  USER -.-> LLM
+  LLM -.-> TRAPS
+  RAW --> GEN --> TRAPS --> JOB --> TWIN --> DASH --> W
+  W -->|"in CHARGED: GET with If-None-Match<br/>200 new weights or 304"| SYNC
+  SYNC -->|"file drop (D-32)"| PFILE --> ESC
 
   MQ ~~~ A1
   RAW ~~~ A2
@@ -236,7 +240,7 @@ flowchart TB
   classDef added fill:#E1F5EE,stroke:#0F6E56,color:#04342C
   classDef optional fill:#FFFFFF,stroke:#0F6E56,stroke-dasharray:4 3,color:#04342C
   classDef aws fill:#F1EFE8,stroke:#888780,color:#2C2C2A
-  class STK,MQB,ESC,HMI,MQ,ING,GEN,JOB,TWIN,DASH added
+  class STK,SYNC,ESC,MQ,ING,GEN,JOB,TWIN,DASH added
   class LLM optional
   class A1,A2,A3,A4,A5 aws
 ```
@@ -346,30 +350,38 @@ sequenceDiagram
 
 ## 9. Flow: dock synchronization (spec 009b, planned)
 
-Only in CHARGED. Stuck events go up over MQTT QoS 1 and weights come down with If-None-Match (304 when nothing changed).
+Only in CHARGED. Spooled stuck events go up over MQTT QoS 1 (removed after PUBACK) and weights come down with If-None-Match (304 when nothing changed); the new pair is renamed into `policy_path` and `escape_server` loads it itself (008-R16, D-32). Source: `docs/diagrams/f5-dock-sync.mmd`.
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant BEH as behaviour_server (IA368II)
-  participant MQB as MQTT bridge
+  participant SYNC as cloud_sync (spec 009b)
   participant MQ as Mosquitto (K3s)
-  participant W as MinIO (weights)
+  participant W as MinIO (policies/approved)
+  participant FS as policy_path (file)
   participant ESC as escape_server (strategy policy, proposed D-31)
 
-  BEH->>MQB: /myRobot/behaviour/mode = CHARGED
-  Note over MQB: syncs only at the dock
-  MQB->>MQ: publishes recorded stuck events (MQTT QoS 1)
-  MQ-->>MQB: PUBACK
-  MQB->>W: GET weights with If-None-Match: current ETag
-  alt weights unchanged
-    W-->>MQB: 304 Not Modified
-  else new approved weights
-    W-->>MQB: 200 + weights + new ETag
-    MQB->>ESC: reload weights (still in CHARGED)
-    ESC-->>MQB: weights loaded (version recorded)
+  BEH->>SYNC: /myRobot/behaviour/mode = CHARGED
+  Note over SYNC: network only in CHARGED (009b-R04)<br/>attempt on entering CHARGED, then every sync_period_s
+  loop each spooled stuck event, in order
+    SYNC->>MQ: publish vacuum/robot_id/stuck/v1 (MQTT QoS 1)
+    MQ-->>SYNC: PUBACK
+    Note over SYNC: record removed from the spool only after PUBACK
   end
-  Note over BEH,ESC: if the network fails, tries again the next time it is at the dock<br/>the robot never waits for the cloud to clean
+  SYNC->>W: GET escape_policy.json with If-None-Match: stored ETag
+  alt weights unchanged
+    W-->>SYNC: 304 Not Modified
+  else new approved weights
+    W-->>SYNC: 200 + weights + new ETag
+    SYNC->>W: GET escape_policy.json.sha256
+    Note over SYNC: sha256 and format checked
+    SYNC->>FS: atomic rename: weights, then sidecar, store ETag
+  end
+  Note over ESC: load gate (008-R16): in CHARGED, no goal running,<br/>every policy_check_period_s
+  ESC->>FS: read file + sidecar, reload only on a new sha256
+  Note over ESC: a rejected file keeps the loaded weights (D-32: no reload service)
+  Note over BEH,ESC: if the network fails: spool kept, one WARN CLOUD_SYNC_FAILED per CHARGED episode,<br/>next period or next docking tries again, the robot never waits for the cloud to clean
 ```
 
 ## 10. Lifecycle managers and node classification (spec 005, D-26)
@@ -411,7 +423,7 @@ flowchart TB
   end
 
   subgraph OPT["3. lifecycle_manager_optional · not launched by the skeleton (an empty node list aborts)"]
-    MQ["MQTT bridge, cloud sync (spec 009b, planned)"]:::planned
+    MQ["cloud_sync (spec 009b, planned)<br/>only with cloud:=true"]:::planned
   end
 
   subgraph NOMGR["Lifecycle nodes outside the skeleton managers"]

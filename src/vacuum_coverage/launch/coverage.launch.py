@@ -9,6 +9,8 @@ the module runs alone.
 `waypoint_timeout_s`, `coverage_timeout_s` and `resume_window_s` for a slow simulator (about 0.09x real time with
 the laser model, use_sim_time stays false). Example: `sim_slowdown:=11` makes the 120 s waypoint timeout 1320 s.
 """
+import math
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, EmitEvent, OpaqueFunction, RegisterEventHandler
 from launch.conditions import IfCondition
@@ -23,8 +25,17 @@ from lifecycle_msgs.msg import Transition
 from vacuum_coverage.core.slowdown import scaled_timeout_params
 
 
+def radius_override(value):
+    """{'robot_radius_m': r} for r > 0 (spec 011, from the robot profile), {} for 0.0 (the node default stays)."""
+    radius = float(value)
+    if not math.isfinite(radius) or radius < 0.0:
+        raise ValueError(f'robot_radius_m must be finite and >= 0, got {value!r}')
+    return {'robot_radius_m': radius} if radius > 0.0 else {}
+
+
 def _actions(context, *args, **kwargs):
     overrides = scaled_timeout_params(LaunchConfiguration('sim_slowdown').perform(context))
+    overrides = {**overrides, **radius_override(LaunchConfiguration('robot_radius_m').perform(context))}
     node = LifecycleNode(package='vacuum_coverage', executable='coverage_server', name='coverage_server',
                          namespace='', output='screen', parameters=[overrides] if overrides else [])
     autostart = LaunchConfiguration('autostart')
@@ -46,6 +57,9 @@ def _actions(context, *args, **kwargs):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('autostart', default_value='true'),
+        DeclareLaunchArgument('robot_radius_m', default_value='0.0',
+                              description='coverage_server robot_radius_m from the robot profile (spec 011); '
+                                          '0.0 overrides nothing'),
         DeclareLaunchArgument('sim_slowdown', default_value='1.0',
                               description='factor > 0 that scales the wall-clock timeouts (1.0 = real time)'),
         OpaqueFunction(function=_actions),

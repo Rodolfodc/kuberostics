@@ -253,3 +253,32 @@ def test_odometry_resets_after_a_simulator_error():
     m = odom[-1].pose.pose
     assert (m.position.x, m.position.y) == (0.0, 0.0) and m.orientation.z == 0.0
     node.destroy_node()
+
+
+def test_011_R03_cmd_vel_node_joints_mode_writes_joint_velocities_then_zero_once():
+    sim = FakeSim()
+    now = [100.0]
+    node, probe, ex = make(CmdVelNode, sim, {'write_rate_hz': 1000.0, 'drive_mode': 'joints',
+                                             'wheel_radius': 0.1, 'joint_sign': 1.0, 'wheel_separation': 0.4},
+                           clock=lambda: now[0])
+    pub = probe.create_publisher(Twist, '/cmd_vel', 10)
+    msg = Twist()
+    msg.linear.x = 0.2
+    msg.angular.z = 0.5
+    pub.publish(msg)
+    assert spin_until(ex, lambda: len(sim.joint_writes) >= 3)
+    left_h, right_h, wl, wr = sim.joint_writes[-1]
+    assert (left_h, right_h) == (sim.objects['/myRobot/leftMotor'], sim.objects['/myRobot/rightMotor'])
+    assert wl == pytest.approx((0.2 - 0.5 * 0.2) / 0.1) and wr == pytest.approx((0.2 + 0.5 * 0.2) / 0.1)
+    assert sim.wheel_writes == []                         # no signals in joints mode
+    now[0] += 10.0
+    assert spin_until(ex, lambda: sim.joint_writes[-1][2:] == (0.0, 0.0))
+    stopped = len(sim.joint_writes)
+    spin_until(ex, lambda: False, timeout=0.2)
+    assert len(sim.joint_writes) == stopped               # idle: zero written once, then nothing
+    node.destroy_node()
+
+
+def test_011_R03_unknown_drive_mode_is_refused():
+    with pytest.raises(ValueError):
+        make(CmdVelNode, FakeSim(), {'drive_mode': 'wheels'})

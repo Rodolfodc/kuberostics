@@ -3,7 +3,8 @@
     ros2 launch vacuum_bringup skeleton.launch.py [with_ia368ii:=false] [with_wheel_bridge:=false]
                                                   [with_teleop:=false] [with_sequencer:=true]
                                                   [nav:=true] [real_coverage:=true] [real_nodes:=true] [sim_slowdown:=11]
-                                                  [wheel_bridge:=vacuum] [map_tf:=true] [map_source:=static]
+                                                  [wheel_bridge:=vacuum] [robot:=p3dx] [map_tf:=true] [map_source:=static]
+                                                  [cloud:=true] [cloud_params_file:=<yaml>] [policy_path:=<file>]
 
 Blocks, each built by its own function:
   - IA368II nodes + their lifecycle manager   (with_ia368ii, default true: 001-R01 asks for them)
@@ -18,6 +19,10 @@ Blocks, each built by its own function:
                                                 real stuck/escape launch (real_nodes) and to the supervisor's escape_timeout_s
   - map_tf.launch.py                         (map_tf, default false): static map -> my_robot_odom (dead reckoning only);
                                                 map_source:=slam is a placeholder that fails (slam_toolbox not integrated)
+  - cloud_sync.launch.py + lifecycle_manager_optional (cloud, default false, 009b-R01): the optional cloud sync node
+                                                under its own manager (autostart true; with the sequencer autostart false and
+                                                the manager joins the sequencer's list); policy_path is resolved once to an
+                                                absolute path (009b-R07; escape_server gets it with spec 008 T812)
   - teleop_twist_keyboard                     (with_teleop; needs a terminal on stdin)
   - lifecycle_sequencer + nav manager (with_sequencer, default false): the managers that have nodes start in
     order core -> nav (005-R35; optional is not launched while it has no nodes, see sequencer_nodes()); lifecycle_manager_core then runs with autostart false
@@ -30,9 +35,10 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition, UnlessCondition
+from launch.logging import get_logger
 from launch.substitution import Substitution
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
@@ -96,6 +102,19 @@ def launch_arguments():
                               description='Factor > 0 forwarded to nav and coverage launches: scales their '
                                           'wall-clock timeouts for a slow simulator (1.0 = real time); also the '
                                           'real escape/stuck nodes and the supervisor escape_timeout_s'),
+        DeclareLaunchArgument('cloud', default_value='false',
+                              description='Include cloud_sync.launch.py (with_manager:=false) and start '
+                                          'lifecycle_manager_optional with node_names [cloud_sync] (009b-R01)'),
+        DeclareLaunchArgument('cloud_params_file', default_value='',
+                              description='Parameters file forwarded to cloud_sync (mqtt_host, weights_url, robot_id)'),
+        DeclareLaunchArgument('policy_path', default_value='',
+                              description='Escape policy file shared by cloud_sync and, with spec 008 T812, '
+                                          'escape_server; empty = $ROS_HOME/vacuum/escape_policy.json '
+                                          '(else ~/.ros/vacuum/escape_policy.json); resolved to an absolute path'),
+        DeclareLaunchArgument('robot', default_value='myrobot',
+                              description='Robot profile (spec 011): vacuum_sim_bridge config/robots/<robot>.yaml '
+                                          '(myrobot, p3dx) for the vacuum wheel bridge; its robot_radius_m goes to '
+                                          'coverage_server and the Nav2 costmaps; unknown name fails the launch'),
         DeclareLaunchArgument('with_sequencer', default_value='false',
                               description='Start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true) '
                                           'and let the sequencer (not autostart) start the managers'),
@@ -134,6 +153,38 @@ class SupervisorTimeouts(Substitution):
         return repr(scaled_timeout_params(factor).get(self._name, WALL_CLOCK_PARAMS[self._name]))
 
 
+class RobotProfileFile(Substitution):
+    """Path of the profile file of `robot` (011-R01): the parameters of the vacuum wheel bridge. An unknown name
+    raises ProfileError with the list of names, which fails the launch."""
+
+    def describe(self):
+        return 'RobotProfileFile(robot)'
+
+    def perform(self, context):
+        from vacuum_sim_bridge.robot_profile import profile_path
+        return profile_path(LaunchConfiguration('robot').perform(context))
+
+
+class RobotRadius(Substitution):
+    """robot_radius_m of the profile of `robot` (011-R06), handed to coverage_launch and nav_launch."""
+
+    def describe(self):
+        return 'RobotRadius(robot)'
+
+    def perform(self, context):
+        from vacuum_sim_bridge.robot_profile import robot_radius_m
+        return repr(robot_radius_m(LaunchConfiguration('robot').perform(context)))
+
+
+def check_robot(context, *args, **kwargs):
+    """Resolves the profile at startup so an unknown robot fails the launch whatever else is started (011-R01)."""
+    from vacuum_sim_bridge.robot_profile import load_profile, profile_path
+    robot = LaunchConfiguration('robot').perform(context)
+    loaded = load_profile(profile_path(robot), get_logger('vacuum_bringup.skeleton').info)
+    get_logger('vacuum_bringup.skeleton').info(f'robot {robot}: robot_radius_m {loaded.robot_radius_m}')
+    return []
+
+
 def supervisor_parameters():
     """escape_timeout_s grows with sim_slowdown, like the escape budgets it must stay above (001-R09)."""
     return [{'escape_timeout_s': ParameterValue(SupervisorTimeouts('escape_timeout_s'), value_type=float)}]
@@ -159,14 +210,27 @@ def core_nodes(stub_coverage, stub_nodes):
     return nodes
 
 
-def sequencer_nodes(nav_condition, no_nav_condition):
+class ResolvedPolicyPath(Substitution):
+    """The `policy_path` argument resolved to ONE absolute path (009b-R07), evaluated lazily so that this file still
+    imports without vacuum_cloud_sync (it is only needed when cloud:=true)."""
+
+    def describe(self):
+        return 'ResolvedPolicyPath'
+
+    def perform(self, context):
+        from vacuum_cloud_sync.paths import resolve_policy_path
+        return resolve_policy_path(LaunchConfiguration('policy_path').perform(context))
+
+
+def sequencer_nodes(nav_manager_condition, seq_nav, seq_no_nav, seq_cloud_nav, seq_cloud_no_nav):
     """The sequencer and the managers it starts (autostart false, in their YAML).
 
     A Nav2 lifecycle_manager with `node_names: []` ABORTS at startup (exit -6: the empty YAML array has no
-    type), so a manager without nodes is never launched and never listed: lifecycle_manager_optional (cloud and
-    MQTT nodes, spec 009) is not launched until it has nodes, and lifecycle_manager_nav only with nav:=true. The
-    sequencer's `managers` parameter is overridden to match (ManagerSequencer also skips a live manager that
-    reports no nodes, but that cannot happen with a Nav2 manager)."""
+    type), so a manager without nodes is never launched and never listed: lifecycle_manager_optional is launched
+    (and listed) only with cloud:=true (009b-R01), where it has the node cloud_sync, and lifecycle_manager_nav only
+    with nav:=true. The sequencer's `managers` parameter is overridden to match (ManagerSequencer also skips a live
+    manager that reports no nodes, but that cannot happen with a Nav2 manager). One sequencer per combination of
+    nav and cloud; exactly one has its condition true."""
     def config(name):
         return PathJoinSubstitution([FindPackageShare('vacuum_bringup'), 'config', name])
 
@@ -174,10 +238,33 @@ def sequencer_nodes(nav_condition, no_nav_condition):
         return Node(package='vacuum_bringup', executable='lifecycle_sequencer', name='lifecycle_sequencer',
                     output='screen', parameters=[config('lifecycle_sequencer.yaml'), {'managers': managers}],
                     condition=cond)
-    return [Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_nav',
-                 output='screen', parameters=[config('lifecycle_nav.yaml')], condition=nav_condition),
-            sequencer(['lifecycle_manager_core', 'lifecycle_manager_nav'], nav_condition),
-            sequencer(['lifecycle_manager_core'], no_nav_condition)]
+    nodes = [Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_nav',
+                  output='screen', parameters=[config('lifecycle_nav.yaml')], condition=nav_manager_condition),
+             sequencer(['lifecycle_manager_core', 'lifecycle_manager_nav'], seq_nav),
+             sequencer(['lifecycle_manager_core'], seq_no_nav),
+             sequencer(['lifecycle_manager_core', 'lifecycle_manager_nav', 'lifecycle_manager_optional'],
+                       seq_cloud_nav),
+             sequencer(['lifecycle_manager_core', 'lifecycle_manager_optional'], seq_cloud_no_nav)]
+    return nodes
+
+
+def cloud_actions(condition):
+    """cloud_sync under lifecycle_manager_optional (009b-R01). The node comes from cloud_sync.launch.py with
+    with_manager:=false; this file owns the manager (it must know about the sequencer): autostart true without the
+    sequencer, false with it (the sequencer then starts it after core and nav)."""
+    include = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_cloud_sync'), 'launch',
+                                                            'cloud_sync.launch.py'])),
+        launch_arguments={'with_manager': 'false', 'params_file': LaunchConfiguration('cloud_params_file'),
+                          'policy_path': ResolvedPolicyPath()}.items(), condition=condition)
+    manager = Node(
+        package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_optional',
+        output='screen', condition=condition,
+        # bond_timeout 0: our nodes create no bonds (as lifecycle_core.yaml); a failure here never reaches the core
+        parameters=[{'autostart': ParameterValue(PythonExpression(
+                        ["'", LaunchConfiguration('with_sequencer'), "' != 'true'"]), value_type=bool),
+                     'bond_timeout': 0.0, 'service_timeout': 60.0, 'node_names': ['cloud_sync']}])
+    return [include, manager]
 
 
 def nav_include(condition):
@@ -190,6 +277,7 @@ def nav_include(condition):
             'with_manager': PythonExpression(["'", LaunchConfiguration('with_sequencer'), "' != 'true'"]),
             'autostart': 'true',
             'sim_slowdown': LaunchConfiguration('sim_slowdown'),
+            'robot_radius_m': RobotRadius(),
         }.items(), condition=condition)
 
 
@@ -198,7 +286,8 @@ def coverage_include(condition):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_coverage'), 'launch',
                                                             'coverage.launch.py'])),
-        launch_arguments={'autostart': 'false', 'sim_slowdown': LaunchConfiguration('sim_slowdown')}.items(),
+        launch_arguments={'autostart': 'false', 'sim_slowdown': LaunchConfiguration('sim_slowdown'),
+                          'robot_radius_m': RobotRadius()}.items(),
         condition=condition)
 
 
@@ -238,8 +327,7 @@ def vacuum_wheel_bridge_node(condition):
     # D-27: same executable and node name as the stock bridge, so only one of the two may run.
     return Node(package='vacuum_sim_bridge', executable='my_robot_cmd_vel_node', name='my_robot_cmd_vel_node',
                 output='screen', remappings=[('/cmd_vel', CMD_VEL)], condition=condition,
-                parameters=[PathJoinSubstitution([FindPackageShare('vacuum_sim_bridge'), 'config',
-                                                  'sim_bridge.yaml'])])
+                parameters=[RobotProfileFile()])
 
 
 def teleop_node(condition):
@@ -262,10 +350,12 @@ def generate_launch_description():
     with_teleop = IfCondition(LaunchConfiguration('with_teleop'))
     with_sequencer = IfCondition(LaunchConfiguration('with_sequencer'))
     with_nav = IfCondition(LaunchConfiguration('nav'))
-    seq_and_nav = IfCondition(PythonExpression(
-        ["'", LaunchConfiguration('with_sequencer'), "' == 'true' and '", LaunchConfiguration('nav'), "' == 'true'"]))
-    seq_no_nav = IfCondition(PythonExpression(
-        ["'", LaunchConfiguration('with_sequencer'), "' == 'true' and '", LaunchConfiguration('nav'), "' != 'true'"]))
+    def seq_when(nav, cloud):
+        """with_sequencer true and nav/cloud equal to the given booleans."""
+        return IfCondition(PythonExpression(
+            ["'", LaunchConfiguration('with_sequencer'), "' == 'true' and ('", LaunchConfiguration('nav'),
+             "' == 'true') == ", str(nav), " and ('", LaunchConfiguration('cloud'), "' == 'true') == ", str(cloud)]))
+    with_cloud = IfCondition(LaunchConfiguration('cloud'))
     # real_nodes implies real_coverage
     real_coverage = IfCondition(PythonExpression(
         ["'", LaunchConfiguration('real_coverage'), "' == 'true' or '", LaunchConfiguration('real_nodes'),
@@ -277,9 +367,15 @@ def generate_launch_description():
     stub_nodes = UnlessCondition(LaunchConfiguration('real_nodes'))
     return LaunchDescription([
         *launch_arguments(),
+        OpaqueFunction(function=check_robot),
         *ia368ii_nodes(with_ia368ii),
         *core_nodes(stub_coverage, stub_nodes),
-        *sequencer_nodes(seq_and_nav, seq_no_nav),
+        *sequencer_nodes(
+            # the nav manager runs with nav:=true whatever cloud is
+            IfCondition(PythonExpression(["'", LaunchConfiguration('with_sequencer'), "' == 'true' and '",
+                                          LaunchConfiguration('nav'), "' == 'true'"])),
+            seq_when(True, False), seq_when(False, False), seq_when(True, True), seq_when(False, True)),
+        *cloud_actions(with_cloud),
         nav_include(with_nav),
         coverage_include(real_coverage),
         stuck_escape_include(real_nodes),

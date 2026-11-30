@@ -29,7 +29,7 @@ flowchart TB
   end
 
   subgraph OPT["3. lifecycle_manager_optional · not launched by the skeleton (an empty node list aborts)"]
-    MQ["MQTT bridge, cloud sync (spec 009b, planned)"]:::planned
+    MQ["cloud_sync (spec 009b, planned)<br/>only with cloud:=true"]:::planned
   end
 
   subgraph NOMGR["Lifecycle nodes outside the skeleton managers"]

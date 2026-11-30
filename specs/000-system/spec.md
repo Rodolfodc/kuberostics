@@ -35,8 +35,10 @@ RGB-D camera and bumper. The system covers the six modules of the course assignm
 | 007-interface | Map, room editing, notifications | 6 |
 | 008-rl-escape | Gymnasium environment, training, validation, implementation swap | 5 (innovation) |
 | 009a-offload | Offloading the YOLO detector to K3s, with circuit breaker and local fallback (reference architecture: FogROS2) | 3 + innovation (professor's suggestion) |
-| 009b-cloud | MQTT bridge, K3s, retraining cycle | innovation |
-| 010-llm-agent | User complaint → training trap, as validated JSON | optional |
+| 009b-cloud | Dock sync over MQTT (`cloud_sync`), ingestion, traps, retraining Job, 2D twin, approval, weights download (lowest priority, not cut) | innovation |
+| 009c-llm-agent | User complaint → training trap, as validated JSON (no ROS interface; lowest priority, first cut candidate, not cut) | optional |
+| 010 | Retired: was `010-llm-agent`, moved to `009c-llm-agent` on 2026-11-29 (part of the cloud cycle). References to "the LLM agent (010)", e.g. in spec 008, mean 009c. | - |
+| 011-robot-descriptor | `robot:=<name>` profile files for myRobot (primary) and the Pioneer P3-DX (smoke test only); what is configuration and what is code (lowest priority, not cut) | infrastructure |
 
 ## 4. Inherited contract (frozen)
 
@@ -98,6 +100,12 @@ The complete machine-readable list is in `contracts/topics.yaml`.
 | D-29 (**proposed**, spec 008, PR #55, branch `docs/spec-008-rl`, not on the integration branch) | The escape policy is trained in a 2D Gymnasium environment (`rl/`) calibrated against CoppeliaSim and validated in CoppeliaSim on the T515 poses; not trained in CoppeliaSim. | D-11's 200 steps/s rule is not met by any robot with the laser: one 452-beam sweep costs about 0.22 s of wall time (3.96 steps/s at a sweep per step, GUI mode, `.sim/laser_sweep_bench.out`, local); the 319 steps/s of D-11 was a robot without laser and Kinect. Awaiting the project owner (D-11 leaves the choice to them). |
 | D-30 (**proposed**, spec 008, PR #55) | The policy replaces only the primary phase of the escape within `primary_budget_s`; then the same deterministic fallback of `EscapeScript` runs (005-R11); the budgets of 005-R10 to R12 do not change. | Art. VI.3 (deterministic fallback). Awaiting the project owner. |
 | D-31 (**proposed**, spec 008, PR #55) | Observation builder, action table and inference live in one pure-Python module, `vacuum_coverage/core/escape_policy.py` (numpy, no ROS, no torch), owned by ros-dev and imported (not copied) by `rl/`. | One implementation of the observation for training and run time. As built: the module and its tests exist on the integration branch (PR #62), but `escape_server` does not use it yet (no `strategy` or `policy_path` parameter; its result `strategy` is always `"scripted"`). |
+
+| D-32 (**proposed**, spec 009b) | `cloud_sync` hands new weights to `escape_server` only as a file at `policy_path` (atomic rename, `.sha256` sidecar); no reload service or topic. `escape_server`'s CHARGED load gate (008-R16) does the loading. | 008-R16 already re-checks the file in CHARGED and keeps the old weights on a rejected file; no new contract entry, and 009b does not wait for spec 008. Architect default, 2026-11-29. |
+| D-33 (**proposed**, spec 009b) | The digital twin is the 2D evaluation of spec 008 on held-out traps, run as a Kubernetes Job; its pass flag (008-R23 rule) gates approval. A CoppeliaSim twin is future work. | D-11, D-29: no laser robot runs headless in CoppeliaSim at a useful rate. |
+| D-34 (**proposed**, spec 009b) | Stuck events and traps cross the robot/cloud boundary as JSON validated by committed JSON Schemas (`contracts/schemas/`); the trap generator and the LLM agent emit the same trap schema. | Art. I for non-ROS interfaces; one validator for both producers. |
+| D-35 (**proposed**, spec 009c) | The LLM agent has no ROS interface: a cloud-side service with a pure `TrapParser` and an injected backend (`bedrock`, `openai_compatible` for a local model, `fixture` for CI); its only output is a trap validated against the shared schema (D-34). | Out of the safety path by construction (Art. VI); CI needs no model or network. |
+| D-36 (**proposed**, spec 011) | A robot profile is `vacuum_sim_bridge/config/robots/<name>.yaml` (every `sim_bridge` key plus `robot_radius_m`), selected by `robot:=<name>`; the launch hands `robot_radius_m` explicitly to `coverage_server` and the Nav2 costmaps. Two code changes make the P3-DX pure configuration: `drive_mode` (signals or joint velocities) and `forward_yaw_offset` (replaces the hard-coded +90 deg). | Model differences stay in configuration (owner request, 2026-11-24); reuses the existing `params_file` mechanism of D-27. |
 
 D-23, D-24 and D-25 are copied from specs 003 and 005 (contract batch 2). D-09 is amended above (Q-09). D-29 to D-31 are
 recorded here as proposals only; spec 008 itself is not on the integration branch.
@@ -234,7 +242,8 @@ shell). Ranges are inclusive and taken from the code on `main_local` (contract b
 | 175-189 | `vacuum_detection`, launch tests | `src/vacuum_detection/test/launch_support.py` |
 | 190-219 | `vacuum_contract_tests` (T022 live launch test) | `src/vacuum_contract_tests/vacuum_contract_tests/graph.py` |
 | 220-229 | `vacuum_mapping` (proposed; today 220-232) | `src/vacuum_mapping/test/conftest.py` |
-| 230-232 | manual tools (proposed): 230 `tools/probes/mux_lock_probe.sh`, 231 `tools/sim_bench/bridge_live_up.sh` and `bridge_live_checks.py`, 232 spare | the scripts |
+| 230-231 | manual tools (proposed): 230 `tools/probes/mux_lock_probe.sh`, 231 `tools/sim_bench/bridge_live_up.sh` and `bridge_live_checks.py` | the scripts |
+| 232 | `vacuum_cloud_sync` tests (spec 009b; takes the former spare) | `src/vacuum_cloud_sync/test/conftest.py` (planned) |
 
 Known collisions (to fix by the owners listed in the batch-2 PR): `tools/probes/mux_lock_probe.sh` uses **93** and
 the sim-bridge live-check scripts use **77**, both inside the `vacuum_supervisor` range. They run by hand, with
@@ -245,8 +254,8 @@ draw a new domain per test from the range, 10 values are enough).
 **The space 1-232 is now fully allocated.** 232 is the highest domain ID that the default DDS port mapping supports on
 Linux (port base 7400 + 250 x domain must stay below 65535; ROS 2 concept page "The ROS_DOMAIN_ID", not re-checked in this change; IDs above 101 may also clash with the ephemeral port range,
 not verified for our vendors, see plan 001). A new package that brings up a graph shall therefore **share** an existing
-range and serialize with its owner (run in the same `colcon test` invocation, never concurrently), or take the spare
-232, and shall add its row here in the same change.
+range and serialize with its owner (run in the same `colcon test` invocation, never concurrently), and shall add its
+row here in the same change. The spare 232 was taken by `vacuum_cloud_sync` (spec 009b); no spare is left.
 
 ## 8. Future work (not scheduled)
 

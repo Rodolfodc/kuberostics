@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vacuum-stuck-event/1",
+  "title": "Stuck event as sent from the robot to the cloud (spec 009b, 009b-R03)",
+  "description": "One record of the cloud_sync spool, published as the MQTT payload (UTF-8 JSON, QoS 1) on vacuum/<robot_id>/stuck/v1. Built from vacuum_interfaces/msg/StuckEvent plus the metadata of the last /scan. Non-finite ranges are encoded as null (JSON has no inf/NaN).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "event_id", "robot_id", "robot", "stamp", "cause", "pose", "scan"],
+  "properties": {
+    "schema": {"const": "vacuum-stuck-event/1"},
+    "event_id": {"type": "string", "pattern": "^[0-9a-f]{32}$", "description": "uuid4 hex, made once when the event is spooled; the cloud de-duplicates on it (MQTT QoS 1 is at least once)"},
+    "robot_id": {"type": "string", "pattern": "^[a-z0-9_-]{1,32}$", "description": "parameter robot_id of cloud_sync; also the MQTT topic segment"},
+    "robot": {"type": "string", "pattern": "^[a-z0-9_]{1,32}$", "description": "robot profile name (spec 011, robot:=<name>), e.g. myrobot or p3dx"},
+    "stamp": {"type": "number", "minimum": 0, "description": "StuckEvent.stamp in seconds (sim time when use_sim_time)"},
+    "cause": {"enum": ["NO_PROGRESS", "BUMPER"]},
+    "pose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "x", "y", "yaw"],
+      "properties": {
+        "frame": {"type": "string"},
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "yaw": {"type": "number", "minimum": -3.1416, "maximum": 3.1416}
+      }
+    },
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["angle_min", "angle_increment", "range_max", "ranges"],
+      "properties": {
+        "angle_min": {"type": ["number", "null"], "description": "null when no /scan was seen before the event"},
+        "angle_increment": {"type": ["number", "null"]},
+        "range_max": {"type": ["number", "null"]},
+        "ranges": {"type": "array", "maxItems": 2048, "items": {"type": ["number", "null"]}, "description": "StuckEvent.scan_ranges; inf, NaN and values <= 0 become null; empty when the event had no fresh scan (005-R04)"}
+      }
+    },
+    "spooled_at": {"type": "number", "description": "robot wall clock (s since epoch) when spooled; informational"}
+  }
+}

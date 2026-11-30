@@ -38,3 +38,13 @@ class WheelCommandCore:
         half = self._p.wheel_separation / 2.0
         # counter-clockwise (positive) angular.z: the right wheel (ahead of the turn) is faster
         return self._v - self._w * half, self._v + self._w * half
+
+
+DRIVE_MODES = ('signals', 'joints')
+
+
+def joint_velocities(left: float, right: float, profile: RobotProfile) -> Tuple[float, float]:
+    """Wheel linear speeds (m/s, forward positive) -> joint target velocities (rad/s) for drive_mode 'joints'
+    (011-R03): joint_sign * v / wheel_radius. Pure conversion; the caps are those of WheelCommandCore."""
+    k = profile.joint_sign / profile.wheel_radius
+    return left * k, right * k

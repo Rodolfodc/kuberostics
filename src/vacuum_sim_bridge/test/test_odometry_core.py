@@ -96,3 +96,34 @@ def test_velocity_is_zero_without_time_progress():
     o.update(pose(0, 0, 0), 1.0)
     s = o.update(pose(0.1, 0, 0), 1.0)
     assert s.vx == 0.0
+
+
+# ---- 011-R04: forward_yaw_offset (T1102) ----
+from dataclasses import replace
+
+
+def test_011_R04_default_offset_is_pi_over_2_and_output_is_unchanged():
+    assert RobotProfile().forward_yaw_offset == math.pi / 2.0      # the exact value the code used to hard-code
+    o = GroundTruthOdometry(P)
+    o.update(pose(1.0, 2.0, 0.3), 0.0)
+    s = o.update(pose(1.0 - 0.5 * math.sin(0.3), 2.0 + 0.5 * math.cos(0.3), 0.3 + 0.2), 1.0)
+    # forward (local +Y) is the odom +x of the first pose: 0.5 m ahead, 0.2 rad left
+    assert math.isclose(s.x, 0.5, abs_tol=1e-9) and abs(s.y) < 1e-9 and math.isclose(s.yaw, 0.2, abs_tol=1e-9)
+
+
+def test_011_R04_zero_offset_is_the_p3_convention_forward_is_model_x():
+    o = GroundTruthOdometry(replace(P, forward_yaw_offset=0.0))
+    o.update(pose(0.0, 0.0, math.pi / 2), 0.0)                    # facing world +Y
+    s = o.update(pose(0.0, 1.0, math.pi / 2 + 0.1), 2.0)          # 1 m along its local +X, turned 0.1 rad left
+    assert math.isclose(s.x, 1.0, abs_tol=1e-9) and abs(s.y) < 1e-9 and math.isclose(s.yaw, 0.1, abs_tol=1e-9)
+    assert math.isclose(s.vx, 0.5 * math.cos(0.1)) and math.isclose(s.wz, 0.05)
+
+
+def test_011_R04_default_matches_the_old_formula_on_a_sweep():
+    o = GroundTruthOdometry(P)
+    for i, yaw in enumerate([-3.0, -1.2, 0.0, 0.7, 2.9]):
+        s = o.update(pose(0.1 * i, -0.2 * i, yaw), 0.5 * i)
+        old = (yaw + math.pi / 2.0 + math.pi) % (2 * math.pi) - math.pi
+        first = (-3.0 + math.pi / 2.0 + math.pi) % (2 * math.pi) - math.pi
+        diff = (old - first + math.pi) % (2 * math.pi) - math.pi
+        assert math.isclose(s.yaw, diff, abs_tol=1e-9)

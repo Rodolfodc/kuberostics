@@ -1,0 +1,44 @@
+# Robot profile of the Pioneer P3-DX (robot:=p3dx, spec 011), model .sim/p3dxLaser.ttm (local, not committed; built by
+# T1105 from p3_slam_toolbox.ttt: Braitenberg child script removed, laser sweep script swapped in).
+# Values marked "PLACEHOLDER (T1105)" are NOT measured yet: the sim-operator task T1105 measures them and T1107 replaces
+# them. The others come from the local measurement report (.sim/robot_report.txt, not committed). Smoke test only
+# (spec 011): no mission, coverage or Nav2 validation on this robot.
+/**:
+  ros__parameters:
+    wheel_radius: 0.0975
+    wheel_separation: 0.331
+    axle_offset_x: 0.0445     # wheels at x 0.0445 in the model frame (base_link = model origin)
+    max_linear: 0.5           # PLACEHOLDER (T1105): the myRobot cap on purpose (Q-26), both robots on the same limits
+    max_angular: 1.5707963267948966   # PLACEHOLDER (T1105): the myRobot cap (Q-26)
+    cmd_timeout: 0.5
+    joint_sign: 1.0           # PLACEHOLDER (T1105): stock P3 scripts drive forward with positive joint velocities, not measured
+    drive_mode: 'joints'      # no python_controler on this model; the Braitenberg child script is removed (011-R08)
+    forward_yaw_offset: 0.0   # the P3 model drives along local +X (verify in T1105)
+    scan_num_beams: 452
+    scan_angle_min: -1.5707963267948966
+    scan_angle_increment: 0.006981317007977318
+    scan_range_min: 0.055
+    scan_range_max: 10.0
+    laser_xyz: [0.0776, 0.0, 0.1611]    # LaserScanner_2D in the model frame; same 452-beam script, so scan_* are the myRobot values
+    camera_width: 640
+    camera_height: 480
+    camera_fx: 589.4
+    camera_near: 0.01
+    camera_far: 3.5
+    camera_xyz: [0.1293, 0.0141, 0.2638]
+    camera_quat: [-0.5, 0.5, -0.5, 0.5]   # PLACEHOLDER (T1105): looking +X with no pitch; the real pitch is not measured
+    camera_flip_horizontal: false
+    camera_flip_vertical: true
+    odom_frame: 'my_robot_odom'
+    footprint_frame: 'base_footprint'
+    base_frame: 'base_link'
+    laser_frame: 'laser_link'
+    camera_frame: 'camera_link'
+    footprint_to_base_z: 0.14   # PLACEHOLDER (T1105): wheel radius 0.0975 + 0.0413 wheel z offset, computed from the report, not measured
+    robot_path: '/myRobot'
+    left_motor_path: '/myRobot/leftMotor'
+    right_motor_path: '/myRobot/rightMotor'
+    rgb_sensor_path: '/myRobot/kinect/rgb'
+    depth_sensor_path: '/myRobot/kinect/depth'
+    scan_signal: 'signal.distSignal'
+    robot_radius_m: 0.34      # PLACEHOLDER (T1105): circumscribed radius of the 0.519 x 0.415 m chassis (about 0.333), computed

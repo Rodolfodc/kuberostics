@@ -41,7 +41,7 @@ def include_of(entities, fragment):
 
 def args_of(include, **configs):
     context = LaunchContext()
-    context.launch_configurations.update({'with_sequencer': 'false', 'sim_slowdown': '1.0', **configs})
+    context.launch_configurations.update({'with_sequencer': 'false', 'sim_slowdown': '1.0', 'robot': 'myrobot', **configs})
     return {text(k, context): text(v, context) for k, v in include.launch_arguments}, context
 
 
@@ -94,30 +94,53 @@ def test_005_R35_real_coverage_replaces_the_stub_and_is_off_by_default(entities)
 
 
 def test_005_R35_no_manager_without_nodes_is_launched_or_listed(entities):
-    """A Nav2 lifecycle_manager with node_names [] aborts, so the sequencer lists only managers that have nodes."""
+    """A Nav2 lifecycle_manager with node_names [] aborts, so the sequencer lists only managers that have nodes;
+    lifecycle_manager_optional has one (cloud_sync) only with cloud:=true (009b-R01)."""
     from launch_ros.actions import Node
     managers = [e for e in entities if isinstance(e, Node) and e.node_executable == 'lifecycle_manager'
                 and 'lifecycle_manager_nav' in text(e._Node__node_name)]
     assert len(managers) == 1
     sequencers = [e for e in entities if isinstance(e, Node) and e.node_executable == 'lifecycle_sequencer']
-    assert len(sequencers) == 2
+    assert len(sequencers) == 4                          # one per combination of nav and cloud
     listed = {}
     for with_nav in ('true', 'false'):
-        context = LaunchContext()
-        context.launch_configurations.update({'with_sequencer': 'true', 'nav': with_nav})
-        active = [s for s in sequencers if s.condition.evaluate(context)]
-        assert len(active) == 1
-        (value,) = [v for k, v in active[0]._Node__parameters[-1].items() if text(list(k)) == 'managers']
-        listed[with_nav] = [text(item).split()[0].strip('"') for item in value]
-    assert listed['true'] == ['lifecycle_manager_core', 'lifecycle_manager_nav']
-    assert listed['false'] == ['lifecycle_manager_core']
+        for cloud in ('true', 'false'):
+            context = _ctx('true', with_nav, cloud)
+            active = [s for s in sequencers if s.condition.evaluate(context)]
+            assert len(active) == 1
+            (value,) = [v for k, v in active[0]._Node__parameters[-1].items() if text(list(k)) == 'managers']
+            listed[(with_nav, cloud)] = [text(item).split()[0].strip('"') for item in value]
+    assert listed[('true', 'false')] == ['lifecycle_manager_core', 'lifecycle_manager_nav']
+    assert listed[('false', 'false')] == ['lifecycle_manager_core']
+    assert listed[('true', 'true')] == ['lifecycle_manager_core', 'lifecycle_manager_nav',
+                                        'lifecycle_manager_optional']
+    assert listed[('false', 'true')] == ['lifecycle_manager_core', 'lifecycle_manager_optional']
     assert managers[0].condition.evaluate(_ctx('true', 'true')) and not managers[0].condition.evaluate(_ctx('true', 'false'))
-    assert not any('optional' in text(e._Node__node_name) for e in entities if isinstance(e, Node))
+    optional = [e for e in entities if isinstance(e, Node) and 'optional' in text(e._Node__node_name)]
+    assert len(optional) == 1                            # launched only with cloud:=true
+    assert not optional[0].condition.evaluate(_ctx('false', 'false', 'false'))
+    assert optional[0].condition.evaluate(_ctx('false', 'false', 'true'))
 
 
-def _ctx(with_sequencer, nav):
+def test_009b_R01_cloud_is_off_by_default_and_wires_cloud_sync_without_its_own_manager(entities):
+    from launch_ros.actions import Node
+    assert declared(entities)['cloud'] == 'false' and declared(entities)['policy_path'] == ''
+    include = include_of(entities, 'cloud_sync.launch.py')
+    assert not include.condition.evaluate(_ctx('false', 'false', 'false'))
+    assert include.condition.evaluate(_ctx('false', 'false', 'true'))
+    args, _ = args_of(include, cloud_params_file='/p.yaml', policy_path='/x/y.json')
+    assert args['with_manager'] == 'false' and args['params_file'] == '/p.yaml'
+    assert args['policy_path'] == '/x/y.json'            # resolved once, absolute, the same string for every user
+    (optional,) = [e for e in entities if isinstance(e, Node) and 'optional' in text(e._Node__node_name)]
+    for sequencer, expected in (('false', True), ('true', False)):
+        context = _ctx(sequencer, 'false', 'true')
+        (autostart,) = [v for k, v in optional._Node__parameters[0].items() if text(list(k)) == 'autostart']
+        assert text(autostart.value if hasattr(autostart, 'value') else autostart, context).lower() == str(expected).lower()
+
+
+def _ctx(with_sequencer, nav, cloud='false'):
     context = LaunchContext()
-    context.launch_configurations.update({'with_sequencer': with_sequencer, 'nav': nav})
+    context.launch_configurations.update({'with_sequencer': with_sequencer, 'nav': nav, 'cloud': cloud})
     return context
 
 

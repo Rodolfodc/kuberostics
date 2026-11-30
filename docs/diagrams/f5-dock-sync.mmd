@@ -1,21 +1,29 @@
 sequenceDiagram
   autonumber
   participant BEH as behaviour_server (IA368II)
-  participant MQB as MQTT bridge
+  participant SYNC as cloud_sync (spec 009b)
   participant MQ as Mosquitto (K3s)
-  participant W as MinIO (weights)
+  participant W as MinIO (policies/approved)
+  participant FS as policy_path (file)
   participant ESC as escape_server (strategy policy, proposed D-31)
 
-  BEH->>MQB: /myRobot/behaviour/mode = CHARGED
-  Note over MQB: syncs only at the dock
-  MQB->>MQ: publishes recorded stuck events (MQTT QoS 1)
-  MQ-->>MQB: PUBACK
-  MQB->>W: GET weights with If-None-Match: current ETag
-  alt weights unchanged
-    W-->>MQB: 304 Not Modified
-  else new approved weights
-    W-->>MQB: 200 + weights + new ETag
-    MQB->>ESC: reload weights (still in CHARGED)
-    ESC-->>MQB: weights loaded (version recorded)
+  BEH->>SYNC: /myRobot/behaviour/mode = CHARGED
+  Note over SYNC: network only in CHARGED (009b-R04)<br/>attempt on entering CHARGED, then every sync_period_s
+  loop each spooled stuck event, in order
+    SYNC->>MQ: publish vacuum/robot_id/stuck/v1 (MQTT QoS 1)
+    MQ-->>SYNC: PUBACK
+    Note over SYNC: record removed from the spool only after PUBACK
   end
-  Note over BEH,ESC: if the network fails, tries again the next time it is at the dock<br/>the robot never waits for the cloud to clean
+  SYNC->>W: GET escape_policy.json with If-None-Match: stored ETag
+  alt weights unchanged
+    W-->>SYNC: 304 Not Modified
+  else new approved weights
+    W-->>SYNC: 200 + weights + new ETag
+    SYNC->>W: GET escape_policy.json.sha256
+    Note over SYNC: sha256 and format checked
+    SYNC->>FS: atomic rename: weights, then sidecar, store ETag
+  end
+  Note over ESC: load gate (008-R16): in CHARGED, no goal running,<br/>every policy_check_period_s
+  ESC->>FS: read file + sidecar, reload only on a new sha256
+  Note over ESC: a rejected file keeps the loaded weights (D-32: no reload service)
+  Note over BEH,ESC: if the network fails: spool kept, one WARN CLOUD_SYNC_FAILED per CHARGED episode,<br/>next period or next docking tries again, the robot never waits for the cloud to clean

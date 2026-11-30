@@ -24,6 +24,9 @@ class SimClient(Protocol):
     def set_wheel_speeds(self, robot: int, left: float, right: float) -> None:
         """Write both wheel speed signals (m/s) in ONE call so the controller never sees only one of them."""
 
+    def set_joint_velocities(self, left_handle: int, right_handle: int, left: float, right: float) -> None:
+        """drive_mode 'joints': joint target velocities (rad/s) of the two motors (011-R03)."""
+
     def handle_vision_sensor(self, handle: int) -> None:
         """Render one frame of a sensor that is set to explicit handling."""
 
@@ -166,6 +169,12 @@ class ZmqSimClient:
             sim.setFloatSignal(names[1], right)     # the pair used in .sim/p3/verify3.py
             sim.setFloatSignal(names[0], left)
         self._call(write)
+
+    def set_joint_velocities(self, left_handle, right_handle, left, right):
+        def write(sim):
+            sim.setJointTargetVelocity(right_handle, right)
+            sim.setJointTargetVelocity(left_handle, left)
+        self._call(write)       # same reconnect and API-error handling as set_wheel_speeds
 
     def handle_vision_sensor(self, handle):
         self._call(lambda sim: sim.handleVisionSensor(handle))
