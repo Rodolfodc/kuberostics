@@ -4,10 +4,10 @@ name: cloud
 # Separate from ci.yaml on purpose. No cluster, no apply, no secrets, no weights.
 on:
   push:
-    paths: ['docker/detector/**', 'deploy/**', 'infra/**', 'scripts/check-cloud.sh', 'scripts/check_cloud_manifests.py',
+    paths: ['docker/detector/**', 'deploy/**', 'infra/**', 'scripts/check-cloud.sh', 'scripts/check_cloud_manifests.py', 'scripts/render-job.sh',
             'scripts/test-chaos-tools.sh', 'scripts/test-cloud-services.sh', 'specs/000-system/contracts/schemas/**', 'tools/chaos/**', 'tools/tf.sh', 'compose.yaml', '.github/workflows/cloud.yaml']
   pull_request:
-    paths: ['docker/detector/**', 'deploy/**', 'infra/**', 'scripts/check-cloud.sh', 'scripts/check_cloud_manifests.py',
+    paths: ['docker/detector/**', 'deploy/**', 'infra/**', 'scripts/check-cloud.sh', 'scripts/check_cloud_manifests.py', 'scripts/render-job.sh',
             'scripts/test-chaos-tools.sh', 'scripts/test-cloud-services.sh', 'specs/000-system/contracts/schemas/**', 'tools/chaos/**', 'tools/tf.sh', 'compose.yaml', '.github/workflows/cloud.yaml']
 permissions:
   contents: read
@@ -21,5 +21,5 @@ jobs:
         run: scripts/check-cloud.sh
       - name: Chaos analysis unit tests
         run: scripts/test-chaos-tools.sh
-      - name: Cloud services unit tests (ingestion, trap generator)
+      - name: Cloud services unit tests (ingestion, trap generator, approval)
         run: scripts/test-cloud-services.sh

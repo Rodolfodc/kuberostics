@@ -149,6 +149,18 @@ variable "trap_generator_image" {
   default     = "vacuum-cloud-trap-generator:local"
 }
 
+variable "approval_image" {
+  description = "Built locally (docker build -f deploy/cloud/approval/Dockerfile .) and imported with k3d image import."
+  type        = string
+  default     = "vacuum-cloud-approval:local"
+}
+
+variable "approval_secret_name" {
+  description = "Secret created out of band with keys username, password (HTTP basic auth of the approval dashboard)."
+  type        = string
+  default     = "approval-credentials"
+}
+
 variable "ingestion_secret_name" {
   description = "Secret created out of band with keys mqtt-user, mqtt-password, aws-access-key-id, aws-secret-access-key (the last two: any value, DynamoDB Local does not check)."
   type        = string
