@@ -6,6 +6,7 @@ import time
 
 from action_msgs.msg import GoalStatusArray
 from diagnostic_msgs.msg import DiagnosticArray
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 
 from vacuum_dock.core.monitor_core import TERMINAL_STATUSES, DockMonitorCore
@@ -121,7 +122,7 @@ class DockMonitorNode(LifecycleNode):
 
 
 def main(args=None) -> None:
-    spin(DockMonitorNode, args)
+    spin(DockMonitorNode, args, SingleThreadedExecutor)
 
 
 if __name__ == '__main__':

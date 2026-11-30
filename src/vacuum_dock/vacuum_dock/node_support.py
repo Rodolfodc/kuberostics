@@ -7,10 +7,12 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 QOS_IA368II = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE)
 
 
-def spin(node_factory, args=None) -> None:
+def spin(node_factory, args=None, executor_factory=MultiThreadedExecutor) -> None:
+    """`executor_factory`: a node without blocking callbacks should pass `SingleThreadedExecutor`, which costs much
+    less CPU for high-rate subscriptions."""
     rclpy.init(args=args)
     node = node_factory()
-    executor = MultiThreadedExecutor()
+    executor = executor_factory()
     executor.add_node(node)
     try:
         executor.spin()

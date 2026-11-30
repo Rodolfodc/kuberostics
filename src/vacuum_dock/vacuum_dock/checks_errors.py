@@ -1,12 +1,9 @@
 """Conformance rows about logs and explicit errors: C21 (log lines of the runs), C22 (a missing dependency is named in
 the error text), C23 (the telemetry carries it). The fake world mutes one input at a time."""
-from diagnostic_msgs.msg import DiagnosticArray
-
 from vacuum_dock import check_graph as graph
 from vacuum_dock.check_result import CheckResult
 from vacuum_dock.core.strategy import StrategyError, resolve_strategy
 
-TELEMETRY = '/myRobot/telemetry/docking_server'
 BOUND_S = 25.0
 # dependency name, named code, what the text must mention
 CASES = (('beacon', 'NO_BEACON', '/myRobot/charging_base/strengthSignal', 'beacon_timeout_s'),
@@ -29,8 +26,7 @@ def log_lines(text: str) -> CheckResult:
 
 def missing_dependencies(h, adapter) -> list:
     """C22 and C23 for each dependency in turn; the world is restored after each."""
-    seen = []
-    sub = h.node.create_subscription(DiagnosticArray, TELEMETRY, seen.append, 10)
+    seen = h.telemetry
     texts, fields = {}, {}
     for name, code, subject, parameter in CASES:
         values = _lose_and_read(h, adapter, name, seen)
@@ -39,7 +35,6 @@ def missing_dependencies(h, adapter) -> list:
         fields[name] = (values.get('missing_dependency'), values.get('last_error_code'),
                         values.get('last_error_component')) == (name, code, 'dock_monitor')
         _restore(h, adapter, name, seen)
-    h.node.destroy_subscription(sub)
     bad_text = sorted(n for n, ok in texts.items() if not ok)
     bad_field = sorted(n for n, ok in fields.items() if not ok)
     return [CheckResult('C22', '012-R76, R70', 'a missing dependency gives an explicit error with a named code, and an '

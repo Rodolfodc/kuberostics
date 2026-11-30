@@ -59,6 +59,7 @@ class Harness:
         self.proc: Optional[subprocess.Popen] = None
         self.node = None
         self.twists = []
+        self.telemetry = []              # of dock_monitor, collected from the start
         self.log_path = ''
 
     def start(self) -> None:
@@ -76,6 +77,8 @@ class Harness:
         rclpy.init()
         self.node = rclpy.create_node('dock_conformance_probe')
         self.node.create_subscription(Twist, '/myRobot/mux/docking', self.twists.append, 10)
+        from diagnostic_msgs.msg import DiagnosticArray
+        self.node.create_subscription(DiagnosticArray, '/myRobot/telemetry/docking_server', self.telemetry.append, 10)
         from vacuum_dock.node_support import QOS_IA368II
         from std_msgs.msg import Float32
         self.beam = self.node.create_publisher(Float32, '/myRobot/charging_base/strengthSignal', QOS_IA368II)
@@ -301,11 +304,7 @@ def _graph_checks(h: Harness, DockRobot, UndockRobot) -> List[CheckResult]:
 
 def _wait_for_monitor(h: Harness) -> None:
     """Goals sent before `dock_monitor` is active would not be counted: waits for its first telemetry."""
-    from diagnostic_msgs.msg import DiagnosticArray
-    seen = []
-    sub = h.node.create_subscription(DiagnosticArray, '/myRobot/telemetry/docking_server', seen.append, 10)
-    h.spin_for(60.0, lambda: bool(seen))
-    h.node.destroy_subscription(sub)
+    h.spin_for(60.0, lambda: bool(h.telemetry))
 
 
 def _brief(accepted: bool, res) -> str:
@@ -317,14 +316,11 @@ def _brief(accepted: bool, res) -> str:
 
 
 def _telemetry_check(h: Harness, goals_total: int) -> CheckResult:
-    from diagnostic_msgs.msg import DiagnosticArray
-    seen = []
-    h.node.create_subscription(DiagnosticArray, '/myRobot/telemetry/docking_server', seen.append, 10)
     def counted() -> bool:               # the count follows the goals; the monitor may lag a loaded machine
-        return bool(seen) and any(kv.key == 'goals_total' and kv.value == str(goals_total)
-                                  for kv in seen[-1].status[0].values)
-    h.spin_for(15.0, counted)
-    values = {kv.key: kv.value for kv in seen[-1].status[0].values} if seen else {}
+        return bool(h.telemetry) and any(kv.key == 'goals_total' and kv.value == str(goals_total)
+                                         for kv in h.telemetry[-1].status[0].values)
+    h.spin_for(30.0, counted)
+    values = {kv.key: kv.value for kv in h.telemetry[-1].status[0].values} if h.telemetry else {}
     wanted = {'active', 'state', 'goals_total', 'goals_succeeded', 'goals_failed', 'last_error_code',
               'last_error_msg', 'strategy', 'missing_dependency'}
     return CheckResult('C20', '012-R72, R77', 'dock_monitor telemetry at 1 Hz with the keys and goals_total',
