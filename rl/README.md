@@ -175,6 +175,8 @@ of one config gave the same validation lines), so the committed configs reproduc
 `configs/es_base_link.yaml` (`scripts/train_es.py`): the actor of a PPO run (seeds 1 to 3 below), tuned on the argmax
 success that the robot uses (R13 and observation v1 unchanged). Disc on `base_link`, test seeds, mean of three pipelines
 with the range; `policy` and `script_primary` get 5 s, `policy_fallback` and `script_full` 16.5 s.
+All three tuning runs stopped on the 45 minute cap (189, 191 and 200 generations; kept generation 180, 180 and 160), so a
+slower machine may stop earlier and keep another checkpoint.
 
 | config | corner | leg | gap | wall | all | free_after |
 |---|---|---|---|---|---|---|
@@ -257,8 +259,8 @@ All three lie inside or below the spread of the three base seeds, so none is sho
 
 The first schedule never made the policy near-deterministic. The stronger one did on corners and walls (mean top-1
 probability 0.99) but not on legs and gaps (about 0.67): the policy kept its randomness exactly in the aliased states,
-and the argmax got no better. This supports the reading that with observation v1 the good policy is stochastic there. One
-seed each, so it is an indication and not a proof.
+and the argmax got no better. The evolution strategy above later found a deterministic policy over observation v1, so the limit was PPO's sampled
+objective, not the observation.
 
 ### Open points
 
