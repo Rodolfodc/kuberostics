@@ -89,12 +89,15 @@ if [ "$MODE" = repeat ]; then
   pass=0; failn=0
   for i in $(seq 1 "${REPEAT:-10}"); do
     tag=$(printf '%03d' "$i")
+    # Results of the previous run must not count for this one: with a -k that selects nothing, a stale XML would still say "N tests".
+    rm -rf "build/$TEST_PKG/test_results" "build/$TEST_PKG/pytest.xml"
     set +e
     colcon test --base-paths src --packages-select "$TEST_PKG" --event-handlers console_direct+ \
       --pytest-args -k "${TEST_K:-.}" "${PYTEST_ARGS[@]}" >"/tmp/run-$tag.log" 2>&1
     colcon test-result --all >"/tmp/run-$tag.result" 2>&1; trc=$?
     set -e
-    ntests=$(sed -n 's/^Summary: \([0-9]*\) tests.*/\1/p' "/tmp/run-$tag.result" | tail -1)
+    # scripts/test_count.py: executed tests (summary minus skipped; pytest "no tests ran" counts as 0). 0 is a FAILURE.
+    ntests=$(python3 -I /ws/scripts/test_count.py "/tmp/run-$tag.result" "/tmp/run-$tag.log") || ntests=0
     if [ "$trc" -eq 0 ] && [ "${ntests:-0}" -ge 1 ]; then
       pass=$((pass+1)); echo "run $tag: PASS"
     else
