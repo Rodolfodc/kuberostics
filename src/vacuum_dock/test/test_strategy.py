@@ -118,3 +118,12 @@ def test_012_R71_manager_node_names_get_the_docking_server_appended():
     stub = resolve_strategy('stub', STRATEGIES)
     assert stub.node_names_for('core') == ['docking_server'] and stub.node_names_for('nav') == []
     assert isinstance(stub, Manifest)
+
+
+def test_012_R23_every_node_a_strategy_appends_is_listed_in_node_classification():
+    path = os.path.join(HERE, '..', '..', 'vacuum_bringup', 'config', 'node_classification.yaml')
+    if not os.path.exists(path):
+        pytest.skip('vacuum_bringup sources not available in this tree')
+    listed = set(yaml.safe_load(open(path))['appended_by_strategy'])
+    appended = {n.name for name in available_strategies(STRATEGIES) for n in resolve_strategy(name, STRATEGIES).nodes}
+    assert appended | {'dock_monitor'} == listed
