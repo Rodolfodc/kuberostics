@@ -3,6 +3,7 @@
 Pure Python, no ROS. The launch merges the dict with `config/opennav_docking.yaml`; no number is copied by hand
 (012-R25). `scale_timeouts` stretches the wall-clock bounds for a slow simulator (012-R24).
 """
+import copy
 import math
 from typing import Any, Dict, Iterable
 
@@ -38,3 +39,24 @@ def scale_timeouts(params: Dict[str, Any], names: Iterable[str], sim_slowdown: f
         if name in out:
             out[name] = out[name] * sim_slowdown
     return out
+
+
+def merge(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
+    """Recursive merge of two parameter dicts (`extra` wins); neither input is changed."""
+    out = copy.deepcopy(base)
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def server_parameters(static: Dict[str, Any], dock: DockProfile, timeout_names: Iterable[str],
+                      sim_slowdown: float) -> Dict[str, Any]:
+    """The parameters of `docking_server` for one launch: the static file, the profile part, the scaled timeouts
+    (012-R24, R25). `static` is the loaded `config/opennav_docking.yaml`."""
+    merged = merge(static, opennav_params(dock))
+    params = merged['docking_server']['ros__parameters']
+    merged['docking_server']['ros__parameters'] = scale_timeouts(params, timeout_names, sim_slowdown)
+    return merged

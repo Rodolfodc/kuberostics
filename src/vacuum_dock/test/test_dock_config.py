@@ -47,3 +47,24 @@ def test_012_R24_slowdown_one_changes_nothing_and_invalid_factors_are_refused():
 
 def test_012_R24_a_timeout_listed_by_the_manifest_but_absent_is_skipped():
     assert scale_timeouts({'dock_approach_timeout': 30.0}, TIMEOUTS, 2.0) == {'dock_approach_timeout': 60.0}
+
+
+def test_012_R24_R25_server_parameters_merge_the_static_file_the_profile_and_the_scaled_timeouts():
+    import os
+    import yaml
+    from vacuum_dock.core.dock_config import server_parameters
+    path = os.path.join(os.path.dirname(__file__), '..', 'config', 'opennav_docking.yaml')
+    static = yaml.safe_load(open(path))
+    out = server_parameters(static, DockProfile(), TIMEOUTS, 8.0)['docking_server']['ros__parameters']
+    assert out['dock_approach_timeout'] == 240.0 and out['simple_charging_dock']['staging_x_offset'] == -1.0
+    assert out['simple_charging_dock']['use_external_detection_pose'] is True      # the static part survives the merge
+    assert out['home_dock']['frame'] == 'map'
+    assert static['docking_server']['ros__parameters']['dock_approach_timeout'] == 30.0      # input untouched
+
+
+def test_012_R25_Art_X_the_static_file_sets_the_distro_dependent_defaults_explicitly():
+    import os
+    import yaml
+    path = os.path.join(os.path.dirname(__file__), '..', 'config', 'opennav_docking.yaml')
+    p = yaml.safe_load(open(path))['docking_server']['ros__parameters']
+    assert p['enable_stamped_cmd_vel'] is False and p['fixed_frame'] == 'my_robot_odom' and p['odom_topic']

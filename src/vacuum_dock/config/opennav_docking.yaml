@@ -1,0 +1,27 @@
+# Stock opennav_docking server configured for the course beacon (spec 012, D-40). The dock database entry and
+# staging_x_offset are generated from the robot profile (vacuum_dock.core.dock_config.opennav_params) and merged by
+# the launch; the timeouts named by the manifest are scaled by sim_slowdown. Remaps (set by the launch):
+#   cmd_vel -> /myRobot/mux/docking, dock_robot -> /myRobot/dock, undock_robot -> /myRobot/undock,
+#   battery_state -> /myRobot/battery_state, detected_dock_pose -> /myRobot/dock/detected_pose
+docking_server:
+  ros__parameters:
+    enable_stamped_cmd_vel: false          # D-13: Lyrical defaults to true, Jazzy to false; Twist on both
+    odom_topic: /myrobot/odom              # Lyrical only (D-07); Jazzy has no such parameter and ignores it
+    fixed_frame: my_robot_odom             # the default is "odom" on both
+    base_frame: base_link
+    dock_plugins: [simple_charging_dock]
+    simple_charging_dock:
+      plugin: opennav_docking::SimpleChargingDock
+      use_external_detection_pose: true
+      external_detection_rotation_roll: 0.0    # defaults are -1.57, 1.57 (camera-style frames)
+      external_detection_rotation_pitch: 0.0
+      external_detection_rotation_yaw: 0.0
+      external_detection_translation_x: 0.0    # default -0.2
+      use_battery_status: true             # 012-R16: charge confirmation only, never the arrival criterion
+    max_retries: 1                         # the supervisor adds its own bounded attempts (012-R53)
+    dock_approach_timeout: 30.0
+    initial_perception_timeout: 5.0
+    wait_charge_timeout: 5.0
+    controller:
+      v_linear_max: 0.25                   # 012-R11
+      v_angular_max: 0.75
