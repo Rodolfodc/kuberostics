@@ -37,6 +37,16 @@ def test_012_R20_decide_logs_an_error_for_a_fallback_and_raises_for_an_explicit_
     assert decision.strategy.name == 'ia368ii' and log.errors and 'DOCK_STRATEGY_FALLBACK' in log.errors[0]
 
 
+def installed() -> bool:
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        get_package_share_directory('vacuum_dock')
+        return True
+    except Exception:               # noqa: B902
+        return False
+
+
+@pytest.mark.skipif(not installed(), reason='vacuum_dock is not installed (run through colcon)')
 def test_012_R26_dock_launch_description_declares_its_arguments_and_starts_the_stub_by_default():
     from launch import LaunchContext
     from launch.utilities import perform_substitutions
