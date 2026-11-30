@@ -97,7 +97,7 @@ def expanded_nodes(module, **arguments):
     context = LaunchContext()
     context.launch_configurations.update({
         'params_file': str(PKG / 'config' / 'nav2_params.yaml'), 'bt_xml': str(PKG / 'config' / 'nav_bt.xml'),
-        'autostart': 'true', 'with_manager': 'true', 'sim_slowdown': '1.0'})
+        'autostart': 'true', 'with_manager': 'true', 'sim_slowdown': '1.0', 'robot_radius_m': '0.0'})
     context.launch_configurations.update(arguments)
     return [e for e in module._nodes(context) if isinstance(e, Node)]
 

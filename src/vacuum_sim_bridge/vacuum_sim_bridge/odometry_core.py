@@ -58,7 +58,7 @@ class WheelOdometry:
 
 class GroundTruthOdometry:
     """Converts the world pose of the model frame (x, y, z, qx, qy, qz, qw) into base_link odometry relative to
-    the first sample. The ROS heading is the model yaw + 90 deg because the model drives along local +Y."""
+    the first sample. The ROS heading is the model yaw + `forward_yaw_offset` (default 90 deg: the myRobot model drives along local +Y)."""
 
     def __init__(self, profile: RobotProfile):
         self._p = profile
@@ -67,7 +67,7 @@ class GroundTruthOdometry:
 
     def update(self, pose, sim_time: float) -> OdomState:
         x, y, _z, qx, qy, qz, qw = pose
-        yaw = wrap_angle(yaw_from_quaternion(qx, qy, qz, qw) + math.pi / 2.0)
+        yaw = wrap_angle(yaw_from_quaternion(qx, qy, qz, qw) + self._p.forward_yaw_offset)
         if self._origin is None:
             self._origin = (x, y, yaw)
         ox, oy, oyaw = self._origin
