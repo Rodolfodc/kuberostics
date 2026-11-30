@@ -18,6 +18,7 @@ from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from vacuum_interfaces.action import CoverRoom, Escape, Explore
@@ -58,10 +59,15 @@ class SupervisorNode(LifecycleNode):
         # 005-R30 and dock-when-idle (owner decision 2026-11-29): on by default, an idle robot must be on the dock.
         self.declare_parameter('dock_after_coverage', True)
         self.declare_parameter('dock_request_timeout_s', 30.0)
+        # The dock request is retried indefinitely: dock_request_timeout_s between attempts 1 to 3, then this period.
+        self.declare_parameter('dock_retry_period_s', 30.0)
         # 005-R30: in CLEANING the IA368II behaviour_server answers "stop" with AUTODOCKING (and sets
         # stop_requested, so after charging it ends in CHARGED instead of resuming CLEANING).
         self.declare_parameter('start_stop_service', '/myRobot/start_stop')
         self.declare_parameter('dock_command', 'stop')
+        # Fraction 0..1 (0.0 disables): at or below it in CLEANING the supervisor requests docking itself (the IA368II
+        # BATTERY_LOW 0.25 is hard-coded and read-only). Same request path as dock-when-idle.
+        self.declare_parameter('battery_dock_threshold', 0.5)
         # 003-R14: EXPLORING rows; off by default (spec 001 holds unchanged until amendment A1).
         self.declare_parameter('explore_on_start', False)
         self.declare_parameter('explore_action', '/myRobot/explore')
@@ -79,7 +85,8 @@ class SupervisorNode(LifecycleNode):
         # cleanup/configure cycle (001-R22). Only a process restart starts unlocked.
         self._machine = SubmodeMachine(
             logger=self.get_logger(), dock_after_coverage=bool(self.get_parameter('dock_after_coverage').value),
-            explore_on_start=bool(self.get_parameter('explore_on_start').value))
+            explore_on_start=bool(self.get_parameter('explore_on_start').value),
+            battery_dock_threshold=float(self.get_parameter('battery_dock_threshold').value))
         self._last_stuck: Optional[StuckEvent] = None
         self._cover_handle = None
         self._escape_handle = None
@@ -113,6 +120,8 @@ class SupervisorNode(LifecycleNode):
             DiagnosticArray, '/myRobot/telemetry/supervisor', 10)
         self._sub_mode = self.create_subscription(
             String, self.get_parameter('mode_topic').value, self._on_mode, QOS_IA368II)
+        self._sub_battery = self.create_subscription(
+            BatteryState, '/myRobot/battery_state', self._on_battery, QOS_IA368II)
         self._sub_stuck = self.create_subscription(StuckEvent, '/myRobot/stuck', self._on_stuck, 10)
         self._cover_client = ActionClient(self, CoverRoom, self.get_parameter('cover_room_action').value)
         self._escape_client = ActionClient(self, Escape, self.get_parameter('escape_action').value)
@@ -154,6 +163,7 @@ class SupervisorNode(LifecycleNode):
         for pub in (self._pub_submode, self._pub_lock, self._pub_notify, self._pub_telemetry):
             self.destroy_publisher(pub)
         self.destroy_subscription(self._sub_mode)
+        self.destroy_subscription(self._sub_battery)
         self.destroy_subscription(self._sub_stuck)
         self.destroy_service(self._srv_reset)
         self._cover_client.destroy()
@@ -172,6 +182,10 @@ class SupervisorNode(LifecycleNode):
     def _on_mode(self, msg: String) -> None:
         if self._active:
             self._apply(self._machine.on_mode(msg.data))
+
+    def _on_battery(self, msg: BatteryState) -> None:
+        if self._active:
+            self._apply(self._machine.on_battery(msg.percentage))
 
     def _on_stuck(self, msg: StuckEvent) -> None:
         if self._active:
@@ -209,15 +223,16 @@ class SupervisorNode(LifecycleNode):
         elif effect.kind == 'request_dock':
             self._request_dock()
         elif effect.kind == 'start_dock_timer':
-            self._start_dock_timer()
+            self._start_dock_timer(effect.value)
         elif effect.kind == 'cancel_dock_timer':
             self._stop_dock_timer()
         elif effect.kind == 'lock_stop':
             self.get_logger().warning(f'lock_stop = {self._machine.locked}')
             self._pub_lock.publish(Bool(data=self._machine.locked))
         elif effect.kind == 'notify':
-            severity, code = effect.value
-            self._notify(severity, code, f'{code}: submode {self._machine.submode} ({self._machine.reason})')
+            severity, code, *detail = effect.value
+            text = detail[0] if detail else f'submode {self._machine.submode} ({self._machine.reason})'
+            self._notify(severity, code, f'{code}: {text}')
         else:
             self.get_logger().error(f'unknown effect {effect.kind}')
 
@@ -447,9 +462,10 @@ class SupervisorNode(LifecycleNode):
             level(f'docking request answered: accepted={resp.accepted} ({resp.message})')
         self._dock_client.call_async(request).add_done_callback(done)
 
-    def _start_dock_timer(self) -> None:
+    def _start_dock_timer(self, kind=None) -> None:
         self._stop_dock_timer()
-        timeout_s = float(self.get_parameter('dock_request_timeout_s').value)
+        name = 'dock_retry_period_s' if kind == 'retry' else 'dock_request_timeout_s'
+        timeout_s = float(self.get_parameter(name).value)
         self._dock_timer = self.create_timer(timeout_s, self._on_dock_timeout)
 
     def _stop_dock_timer(self) -> None:
