@@ -17,6 +17,8 @@ class DockWorld:
     def __init__(self, dock: DockProfile, pose: Pose):
         self._dock = dock
         self.pose = pose
+        self.blocked = False             # an obstacle holds the robot: commands arrive, nothing moves
+        self.beacon_on = True            # off: the charging base is dead and the signal reads 0.0
         self.max_linear = 0.0
         self.max_angular = 0.0
         self._command = (0.0, 0.0)
@@ -28,7 +30,7 @@ class DockWorld:
         self.max_angular = max(self.max_angular, abs(angular))
 
     def step(self, dt: float, now: float) -> None:
-        if now - self._command_time > COMMAND_TIMEOUT_S:
+        if self.blocked or now - self._command_time > COMMAND_TIMEOUT_S:
             return
         linear, angular = self._command
         x, y, yaw = self.pose
@@ -43,7 +45,7 @@ class DockWorld:
         dy = dock.y - (y + dock.sensor_forward_m * math.sin(yaw))
         distance = math.hypot(dx, dy)
         off_axis = abs(wrap_angle(math.atan2(-dy, -dx) - dock.yaw))
-        if distance >= dock.beam_range_m or off_axis > math.radians(dock.beam_half_angle_deg):
+        if not self.beacon_on or distance >= dock.beam_range_m or off_axis > math.radians(dock.beam_half_angle_deg):
             return (0.0, 0.0)
         return (1.0 - distance / dock.beam_range_m, wrap_angle(math.atan2(dy, dx) - yaw))
 

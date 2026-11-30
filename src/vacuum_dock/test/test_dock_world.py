@@ -41,3 +41,17 @@ def test_012_R35_outside_the_wedge_or_the_range_there_is_no_beam(pose):
 def test_012_R16_charging_starts_before_contact():
     assert not DockWorld(DockProfile(), (-1.0, 0.0, 0.0)).charging()
     assert DockWorld(DockProfile(), (-0.3, 0.0, 0.0)).charging()
+
+
+def test_012_R12_a_blocked_robot_records_the_command_but_does_not_move():
+    world = DockWorld(DockProfile(), (0.0, 0.0, 0.0))
+    world.blocked = True
+    world.command(-0.2, 0.0, now=0.0)
+    world.step(0.1, now=0.1)
+    assert world.pose == (0.0, 0.0, 0.0) and world.max_linear == 0.2
+
+
+def test_012_R10_a_dead_beacon_reads_zero_even_inside_the_wedge():
+    world = DockWorld(DockProfile(), (-1.0, 0.0, 0.0))
+    world.beacon_on = False
+    assert world.beam() == (0.0, 0.0)

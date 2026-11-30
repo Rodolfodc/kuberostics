@@ -2,9 +2,9 @@
 
 Black box: the strategy is started with `dock.launch.py` as a subprocess (its own manager, no simulator) and probed
 over the ROS graph with a fake beacon (stub) or, for the stock server (`opennav`), the kinematic world `DockWorld`
-without Nav2 staging. Every check returns a `CheckResult` with the id of the conformance row, the
-requirement IDs, what was checked, the expected and the measured value. Rows that are not run (they need a
-fake `NavigateToPose`, lifecycle control or log capture) are listed in `NOT_IMPLEMENTED` and reported as such by
+and a fake `NavigateToPose`. Every check returns a `CheckResult` with the id of the conformance row, the
+requirement IDs, what was checked, the expected and the measured value. Rows that are not run are
+listed in `NOT_IMPLEMENTED` and reported as such by
 `dock_strategy_check`, never as passed.
 """
 import math
@@ -13,17 +13,19 @@ import random
 import signal
 import subprocess
 import time
-from dataclasses import dataclass
 from typing import Callable, List, Optional
 
+from vacuum_dock.check_result import CheckResult
+
+ONLY_STOCK = 'run for opennav only: the stub never moves or navigates'
 NOT_IMPLEMENTED = {
-    'C03': 'goal rejected while inactive (needs lifecycle control of a manager-owned node)',
-    'C06': 'cancel during staging cancels the fake Nav2 goal (needs the fake NavigateToPose)',
-    'C07': 'no staging and approach at once (needs the fake NavigateToPose)',
-    'C08': 'feedback rate in CONTROLLING',
-    'C09': 'bounded run without beam or with a hanging Nav2 (needs the fake NavigateToPose)',
-    'C12': 'speed caps over a run (run for opennav only: the stub never moves)',
-    'C13': 'undock from the docked pose (run for opennav only; the refusing fake planner is not there)',
+    'C06': ONLY_STOCK,
+    'C07': ONLY_STOCK,
+    'C08': ONLY_STOCK,
+    'C09': ONLY_STOCK,
+    'C12': ONLY_STOCK,
+    'C13': ONLY_STOCK,
+    'C17': ONLY_STOCK,
     'C21': 'log lines over a full run',
     'C22': 'explicit errors for missing dependencies',
     'C23': 'telemetry error fields after each failure',
@@ -31,23 +33,15 @@ NOT_IMPLEMENTED = {
 }
 
 
+# Rows the stock server fails, waiting for a decision of the owner (spec 012: a failing row is a finding, resolved by
+# configuration, a supervisor rule or a recorded exemption). The check still reports them as FAIL.
+KNOWN_STOCK_FINDINGS = {
+    ('C06', 'deactivate during staging cancels the NavigateToPose goal'):
+        'a deactivation does not cancel the staging navigation: the stock server only watches cancel and preemption',
+}
+
 UNKNOWN_ERROR = 999
 TF_WARMUP_ATTEMPTS = 4
-
-
-@dataclass(frozen=True)
-class CheckResult:
-    id: str
-    requirements: str
-    checked: str
-    expected: str
-    measured: str
-    ok: bool
-
-    def line(self) -> str:
-        verdict = 'PASS' if self.ok else 'FAIL'
-        return (f'{verdict} {self.id} [{self.requirements}] {self.checked}: expected {self.expected}, '
-                f'measured {self.measured}')
 
 
 def domain_in_range() -> str:
@@ -146,23 +140,62 @@ def run_checks(strategy: str) -> List[CheckResult]:
 
 
 def _server_checks(h: Harness) -> List[CheckResult]:
-    """The stock server without the fake kinematic world and Nav2: it starts with the generated parameters, serves
-    the action pair under our names, and its only output is unstamped Twist on its mux input (D-13)."""
+    """The stock server in the kinematic fake world with a fake `NavigateToPose`: the graph rows first, then the dock
+    runs. Rows that change a node's state restore it."""
+    from vacuum_dock import checks_bounds, checks_interface, checks_staging
+    from vacuum_dock.fake_nav import FakeNavigateToPose
     out = [_action_pair_check(h)]
+
     def publishers():
         return h.node.get_publishers_info_by_topic('/myRobot/mux/docking')
     h.spin_for(30.0, lambda: bool(publishers()) and all('UNKNOWN' not in p.node_name for p in publishers()))
-    found = [(p.node_name, p.topic_type) for p in publishers()]
-    wanted = [('docking_server', 'geometry_msgs/msg/Twist')]
-    out.append(CheckResult('C28', '012-R20, R21, D-13', 'docking_server is the publisher of mux/docking, unstamped',
-                           str(wanted), str(found), found == wanted))
+    out.append(checks_interface.explicit_parameters_and_unstamped(h))
+    out.append(checks_interface.only_twist_is_mux_docking(h))
+    out.append(checks_interface.owns_no_policy(h))
     h.spin_for(1.0)
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking while idle', '0 messages',
                            f'{len(h.twists)} messages', not h.twists))
-    approach, goals_sent = _approach_checks(h)
+    docked, staging = _dock_poses()
+    world = _start_world(h, staging)
+    approach, goals = _approach_checks(h, world, docked, staging)
     out += approach
-    out.append(_telemetry_check(h, goals_total=goals_sent))
+    out.append(_telemetry_check(h, goals_total=goals))
+    nav = FakeNavigateToPose(on_arrive=lambda _: setattr(world, 'pose', staging))
+    try:
+        out.append(checks_staging.cancel_during_staging(h, world, nav))
+        out.append(checks_staging.deactivate_during_staging(h, world, nav))
+        world.pose = staging
+        out.append(checks_staging.staging_and_approach_never_overlap(h, world, nav, staging))
+        out.append(checks_bounds.hanging_navigation_is_bounded(h, world, nav))
+        out.append(checks_bounds.feedback_rate(h, world, staging))
+        out.append(checks_bounds.no_beam_and_no_prior(h, world, staging))
+        out.append(checks_bounds.blocked_undock_is_bounded(h, world, docked))
+        out.append(checks_interface.goal_rejected_while_inactive(h))
+        out.append(checks_interface.lifecycle_cycles(h))
+    finally:
+        nav.close()
     return out
+
+
+def _dock_poses():
+    """(docked base pose, staging pose) of the robot profile, in map."""
+    from vacuum_sim_bridge.robot_profile import load_profile, profile_path
+    dock = load_profile(profile_path('myrobot'), lambda msg: None).dock
+    docked = (dock.docked_base_x, dock.docked_base_y, dock.docked_base_yaw)
+    staging = (docked[0] - dock.staging_distance_m * math.cos(docked[2]),
+               docked[1] - dock.staging_distance_m * math.sin(docked[2]), docked[2])
+    return docked, staging
+
+
+def _start_world(h: Harness, pose):
+    from vacuum_sim_bridge.robot_profile import load_profile, profile_path
+
+    from vacuum_dock.core.dock_world import DockWorld
+    from vacuum_dock.dock_world_adapter import DockWorldAdapter
+    dock = load_profile(profile_path('myrobot'), lambda msg: None).dock
+    world = DockWorld(dock, pose)
+    h.world = DockWorldAdapter(h.node, world)
+    return world
 
 
 def _dock_once_tf_is_ready(h: Harness, goal, world, start):
@@ -179,22 +212,12 @@ def _dock_once_tf_is_ready(h: Harness, goal, world, start):
     return ok, res, sent
 
 
-def _approach_checks(h: Harness):
+def _approach_checks(h: Harness, world, docked, staging):
     """Returns (results, goals sent).
 
-    A dock and an undock of the stock server in the kinematic fake world, from the staging pose, without Nav2
+    A dock and an undock of the stock server from the staging pose, without navigation
     (`navigate_to_staging_pose` false)."""
     from nav2_msgs.action import DockRobot, UndockRobot
-    from vacuum_sim_bridge.robot_profile import load_profile, profile_path
-
-    from vacuum_dock.core.dock_world import DockWorld
-    from vacuum_dock.dock_world_adapter import DockWorldAdapter
-    dock = load_profile(profile_path('myrobot'), lambda msg: None).dock
-    docked = (dock.docked_base_x, dock.docked_base_y, dock.docked_base_yaw)
-    staging = (docked[0] - dock.staging_distance_m * math.cos(docked[2]),
-               docked[1] - dock.staging_distance_m * math.sin(docked[2]), docked[2])
-    world = DockWorld(dock, staging)
-    h.world = DockWorldAdapter(h.node, world)
     goal = DockRobot.Goal(use_dock_id=True, dock_id='home_dock', navigate_to_staging_pose=False)
     ok, res, dock_goals = _dock_once_tf_is_ready(h, goal, world, staging)
     error = world.distance_to(docked)
@@ -228,6 +251,7 @@ def _action_pair_check(h: Harness) -> CheckResult:
 
 
 def _graph_checks(h: Harness, DockRobot, UndockRobot) -> List[CheckResult]:
+    from vacuum_dock import checks_interface
     out: List[CheckResult] = [_action_pair_check(h)]
     h.spin_for(1.0)
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking while idle', '0 messages',
@@ -245,6 +269,11 @@ def _graph_checks(h: Harness, DockRobot, UndockRobot) -> List[CheckResult]:
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking after the goals ended', '0 messages',
                            f'{len(h.twists)} messages', not h.twists))
     out.append(_telemetry_check(h, goals_total=3))
+    # after the telemetry count: these send a goal or restart the node
+    out.append(checks_interface.only_twist_is_mux_docking(h))
+    out.append(checks_interface.owns_no_policy(h))
+    out.append(checks_interface.goal_rejected_while_inactive(h))
+    out.append(checks_interface.lifecycle_cycles(h))
     return out
 
 
