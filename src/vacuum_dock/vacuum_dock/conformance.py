@@ -31,6 +31,10 @@ NOT_IMPLEMENTED = {
 }
 
 
+UNKNOWN_ERROR = 999
+TF_WARMUP_ATTEMPTS = 4
+
+
 @dataclass(frozen=True)
 class CheckResult:
     id: str
@@ -155,13 +159,30 @@ def _server_checks(h: Harness) -> List[CheckResult]:
     h.spin_for(1.0)
     out.append(CheckResult('C05', '012-R04', 'no Twist on mux/docking while idle', '0 messages',
                            f'{len(h.twists)} messages', not h.twists))
-    out += _approach_checks(h)
-    out.append(_telemetry_check(h, goals_total=2))
+    approach, goals_sent = _approach_checks(h)
+    out += approach
+    out.append(_telemetry_check(h, goals_total=goals_sent))
     return out
 
 
-def _approach_checks(h: Harness) -> List[CheckResult]:
-    """A dock and an undock of the stock server in the kinematic fake world, from the staging pose, without Nav2
+def _dock_once_tf_is_ready(h: Harness, goal, world, start):
+    """Sends the dock goal, again (bounded) while the server aborts with UNKNOWN before the robot moved: its TF buffer
+    has not received the fake world yet (seen under load as `"map" ... does not exist`). Returns (accepted, result,
+    goals sent)."""
+    from nav2_msgs.action import DockRobot
+    ok, res, sent, warming_up = False, None, 0, True
+    while warming_up and sent < TF_WARMUP_ATTEMPTS:
+        h.spin_for(3.0)
+        ok, res = h.call(DockRobot, '/myRobot/dock', goal, None, timeout=60.0)
+        sent += 1
+        warming_up = bool(res and res.result.error_code == UNKNOWN_ERROR and world.distance_to(start) < 0.01)
+    return ok, res, sent
+
+
+def _approach_checks(h: Harness):
+    """Returns (results, goals sent).
+
+    A dock and an undock of the stock server in the kinematic fake world, from the staging pose, without Nav2
     (`navigate_to_staging_pose` false)."""
     from nav2_msgs.action import DockRobot, UndockRobot
     from vacuum_sim_bridge.robot_profile import load_profile, profile_path
@@ -174,9 +195,8 @@ def _approach_checks(h: Harness) -> List[CheckResult]:
                docked[1] - dock.staging_distance_m * math.sin(docked[2]), docked[2])
     world = DockWorld(dock, staging)
     h.world = DockWorldAdapter(h.node, world)
-    h.spin_for(3.0)                       # TF and the detected pose reach the server
     goal = DockRobot.Goal(use_dock_id=True, dock_id='home_dock', navigate_to_staging_pose=False)
-    ok, res = h.call(DockRobot, '/myRobot/dock', goal, None, timeout=60.0)
+    ok, res, dock_goals = _dock_once_tf_is_ready(h, goal, world, staging)
     error = world.distance_to(docked)
     out = [CheckResult('C10', '012-R09', 'DockRobot from the staging pose reaches the docked pose',
                        'success true, within 0.10 m', f'{_brief(ok, res)}, {error:.3f} m away',
@@ -192,7 +212,7 @@ def _approach_checks(h: Harness) -> List[CheckResult]:
     out.append(CheckResult('C12', '012-R11', 'speed caps over the dock and undock run', '<= 0.25 m/s, <= 0.75 rad/s',
                            f'{world.max_linear:.3f} m/s, {world.max_angular:.3f} rad/s',
                            world.max_linear <= 0.2501 and world.max_angular <= 0.7501))
-    return out
+    return out, dock_goals + 1
 
 
 def _action_pair_check(h: Harness) -> CheckResult:
