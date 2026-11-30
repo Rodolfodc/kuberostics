@@ -1,6 +1,7 @@
 """Beacon bridge core (spec 012, D-41): the float signals of the scene dock script as strength and angle.
 
-Pure Python, no ROS. The dock script (tools/sim_bench/dock_beacon.lua) answers only while the Int32 signal `Beacon`
+Pure Python, no ROS. The beacon child script of the course dock model (`/chargingBase/beacon`, added to a working
+copy of the scene) answers only while the Int32 signal `Beacon`
 holds the robot handle, and sets `<handle>StrengthSignal` and `<handle>RelativeAngle` while the beam hits the robot;
 outside the beam the signals are absent. This class sets `Beacon`, reads both signals, clears them, and returns the
 continuous reading `(strength, angle)` with `(0.0, 0.0)` meaning no beam. The sign of the angle is the scene
