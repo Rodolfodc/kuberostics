@@ -36,8 +36,9 @@ from world_fixtures import QOS, FakeWorld, forward_command_publisher, wait_for  
 _domains = itertools.cycle(range(1, 6))
 IGNORED = {'use_sim_time', 'start_type_description_service'}     # rclpy's own parameters
 FAST_STUCK = [('window_s', 1.0), ('cooldown_s', 1.5)]
-# a quick fallback: speeds raised with their limits so that validate() holds (sweep 2.1 s + 1.05 s + 1.0 s < 5 s)
-FAST_FALLBACK = [('primary_budget_s', 1.0), ('fallback_budget_s', 5.0), ('default_timeout_s', 8.0),
+# a quick fallback: speeds raised with their limits (sweep 2.1 s + facing 1.05 s + advance 1.0 s). The budget leaves
+# a wide margin: a loaded Jazzy test process was seen needing more than twice the nominal times.
+FAST_FALLBACK = [('primary_budget_s', 1.0), ('fallback_budget_s', 12.0), ('default_timeout_s', 15.0),
                  ('turn_speed_rad_s', 3.0), ('max_angular_speed_rad_s', 3.0),
                  ('reverse_speed_m_s', 0.3), ('max_linear_speed_m_s', 0.3)]
 
