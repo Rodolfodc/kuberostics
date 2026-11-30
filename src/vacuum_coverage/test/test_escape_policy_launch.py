@@ -130,7 +130,9 @@ class TestEscapePolicyLaunch(unittest.TestCase):
         type(self).mode = 'CHARGED'
         self._wait_telemetry('policy_rejects', '1')
         self.assertEqual(self.telemetry['policy_loaded'], 'false')
+        sent = self.world.count('escape')
         self.assertEqual(self._escape().strategy, 'scripted')
+        self.assertGreater(self.world.count('escape'), sent, 'the scripted fallback commanded nothing')
 
         # 008-R16: good weights written outside CHARGED stay unread
         type(self).mode = 'CLEANING'
