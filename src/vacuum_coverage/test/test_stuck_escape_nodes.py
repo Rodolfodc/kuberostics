@@ -41,6 +41,9 @@ FAST_STUCK = [('window_s', 1.0), ('cooldown_s', 1.5)]
 FAST_FALLBACK = [('primary_budget_s', 1.0), ('fallback_budget_s', 12.0), ('default_timeout_s', 15.0),
                  ('turn_speed_rad_s', 3.0), ('max_angular_speed_rad_s', 3.0),
                  ('reverse_speed_m_s', 0.3), ('max_linear_speed_m_s', 0.3)]
+# for the tests whose sweep must stop inside a narrow opening: on a loaded machine the loop latency times the turn
+# speed overshoots it (sweep 4.2 s + facing 2.1 s + advance 1.0 s, inside the budgets of FAST_FALLBACK)
+GENTLE_FALLBACK = FAST_FALLBACK + [('turn_speed_rad_s', 1.5)]
 
 
 class Rig:
@@ -236,9 +239,7 @@ def test_005_R08_R10_R13_primary_escape_succeeds_and_drives_only_mux_escape(rig)
 
 
 def test_005_R10_R11_blocked_primary_runs_the_fallback_and_succeeds(rig):
-    # slower turns than FAST_FALLBACK: on a loaded machine the loop latency times the turn speed overshoots the opening
-    gentle = FAST_FALLBACK + [('turn_speed_rad_s', 1.5), ('fallback_budget_s', 10.0), ('default_timeout_s', 13.0)]
-    r = rig(escape=gentle, world={'door_yaw': math.pi - 0.1})
+    r = rig(escape=GENTLE_FALLBACK, world={'door_yaw': math.pi - 0.1})
     h = r.send()
     res = r.result(h)
     assert res.result.success, 'fallback did not find the opening'

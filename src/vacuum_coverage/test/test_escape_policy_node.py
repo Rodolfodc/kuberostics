@@ -15,7 +15,7 @@ rclpy = pytest.importorskip('rclpy')
 from rclpy.action.client import GoalStatus  # noqa: E402
 from rclpy.lifecycle import TransitionCallbackReturn  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
-from test_stuck_escape_nodes import FAST_FALLBACK, rig  # noqa: E402,F401  (the rig fixture)
+from test_stuck_escape_nodes import FAST_FALLBACK, GENTLE_FALLBACK, rig  # noqa: E402,F401  (the rig fixture)
 from vacuum_coverage.core.escape_script import EscapeConfig  # noqa: E402
 from world_fixtures import QOS, wait_for  # noqa: E402
 
@@ -67,7 +67,7 @@ def test_008_R14_policy_phase_drives_only_mux_escape_and_reports_rl(rig, tmp_pat
 
 def test_008_R14_R17_policy_that_never_clears_the_front_falls_back_to_the_sweep(rig, tmp_path):
     path = write_weights(tmp_path, stub_document(1))             # reverse only: the front never clears
-    r = rig(escape=policy_params(path, **dict(FAST_FALLBACK)), world={'door_yaw': math.pi - 0.1})
+    r = rig(escape=policy_params(path, **dict(GENTLE_FALLBACK)), world={'door_yaw': math.pi - 0.1})
     Mode(r, 'CHARGED')
     assert wait_for(lambda: loaded(r), 20.0)
     res = r.result(r.send())
@@ -88,13 +88,21 @@ def test_008_R17_non_finite_logit_starts_the_fallback_at_once(rig, tmp_path):
     assert wait_for(lambda: telemetry(r, 'policy_fallbacks') == '1', 10.0)
 
 
-def test_008_R15_no_weights_runs_the_scripted_escape(rig, tmp_path):
+def test_008_R15_no_weights_runs_the_scripted_escape(rig, tmp_path, monkeypatch):
     r = rig(escape=policy_params(tmp_path / 'missing.json'), world={})
+    warnings = []
+    monkeypatch.setattr(r.escape.get_logger(), 'warning', warnings.append)
+
+    def scripted_warnings():
+        return [w for w in warnings if 'running the scripted escape' in w]
     Mode(r, 'CHARGED')
     assert wait_for(lambda: telemetry(r, 'policy_rejects') == '1', 20.0)
     res = r.result(r.send())
     assert res.result.success and res.result.strategy == 'scripted'
     assert telemetry(r, 'policy_loaded') == 'false' and telemetry(r, 'policy_goals') == '0'
+    assert len(scripted_warnings()) == 1
+    r.result(r.send())
+    assert len(scripted_warnings()) == 2                              # one WARN per goal
 
 
 def test_008_R15_empty_policy_path_and_scripted_default_behave_as_spec_005(rig):
