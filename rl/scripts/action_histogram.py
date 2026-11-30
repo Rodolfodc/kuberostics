@@ -45,6 +45,16 @@ def actors(policy: PolicyInference, n_actions: int):
             ('random', random_actor(np.random.default_rng(0), n_actions)))
 
 
+def top_probability(policy: PolicyInference, shares: list):
+    """The argmax actor, noting how much probability the softmax gives the chosen action (1.0: deterministic)."""
+    def act(obs) -> int:
+        z = np.asarray(policy.logits(obs), dtype=np.float64)
+        p = np.exp(z - z.max())
+        shares.append(float(p.max() / p.sum()))
+        return policy.act(obs)
+    return act
+
+
 def recording(act, counter):
     def wrapped(obs) -> int:
         a = act(obs)
@@ -94,6 +104,9 @@ def main(argv=None) -> int:
         seeds = [s for s in range(lo, hi + 1) if s % 4 == index][:args.per_class]
         for name, act in actors(policy, len(env.robot.action_table)):
             print(cls, name, measure(env, act, seeds, args.with_fallback), flush=True)
+        shares = []
+        measure(env, top_probability(policy, shares), seeds, fallback=False)
+        print(cls, 'mean top-1 probability along the argmax episodes: %.3f' % np.mean(shares), flush=True)
     return 0
 
 

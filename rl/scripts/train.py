@@ -254,7 +254,8 @@ def main(argv=None) -> int:
         evaluator = ValidationEval(run, env_cfg, robot, ev['every_steps'], ev['episodes'], t0)
         callback_list = [EpisodeLogger(run), evaluator, CheckpointEvery(run, cfg['checkpoint_every_steps'])]
         if 'ent_coef_final' in pk:
-            callback_list.append(EntropyAnneal(pk['ent_coef'], pk['ent_coef_final'], cfg['total_timesteps']))
+            anneal_steps = int(pk.get('ent_anneal_fraction', 1.0) * cfg['total_timesteps'])      # then hold the final value
+            callback_list.append(EntropyAnneal(pk['ent_coef'], pk['ent_coef_final'], anneal_steps))
         if args.render:
             callback_list.append(WatchTraining(env_cfg, robot, args.render_every, args.fps))
         callbacks = CallbackList(callback_list)
