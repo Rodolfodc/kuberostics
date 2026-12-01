@@ -18,7 +18,6 @@ def _need(module):
 
 
 rclpy = _need('rclpy')
-_need('nav2_msgs')
 
 from vacuum_supervisor.supervisor_node import SupervisorNode  # noqa: E402
 
