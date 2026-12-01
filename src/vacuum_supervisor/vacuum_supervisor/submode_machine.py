@@ -164,12 +164,25 @@ class SubmodeMachine:
         undock result (012-R58), when the lock and the coverage_blocked flag are checked again."""
         if self.locked or self.coverage_blocked or self.mode != 'CLEANING' or self.submode != NONE:
             return []
+        undock = self._undock_instead('mode CLEANING')
+        if undock is not None:
+            return undock
         self._dock.on_cleaning_started()
         if self.explore_on_start and not self.explored and not self.exploration_done:
             self._go(EXPLORING, 'mode CLEANING, map not explored')     # 003-R14
             return [Effect('send_explore')]
         self._go(COVERING, 'mode CLEANING')               # 001-R06
         return [Effect('send_cover_room')]
+
+    def _undock_instead(self, why: str) -> Optional[List[Effect]]:
+        """012-R58, D-43: the guard of every entry into coverage or exploration. None when the robot is not docked;
+        else the submode leaves what it was and the effects are those of the undock row (none after UNDOCK_FAILED)."""
+        if not (self._dock.enabled and self._dock.docked):
+            return None
+        if self.submode != NONE:
+            self._go(NONE, f'{why}: robot docked, no coverage from the dock')
+        self.resume_submode = NONE
+        return self._dock.maybe_undock() or []
 
     def on_explored(self, explored: bool) -> List[Effect]:
         """Latched `/myRobot/map/explored`. Recorded only: the Explore result decides the transition."""
@@ -185,6 +198,9 @@ class SubmodeMachine:
             return []
         self._metrics['explore_results'] += 1
         self.exploration_done = True
+        undock = self._undock_instead('explore ended')
+        if undock is not None:
+            return undock
         self._go(COVERING, 'explore succeeded' if success else 'explore failed, covering with the partial map')
         return [Effect('send_cover_room')]
 
@@ -404,6 +420,10 @@ class SubmodeMachine:
             self._metrics['escapes_succeeded'] += 1
             if self.resume_submode == DOCKING:                # 012-R54
                 return self._dock.on_escape_success()
+            if self.resume_submode in (COVERING, EXPLORING):
+                undock = self._undock_instead('escape succeeded')
+                if undock is not None:
+                    return undock
             self._go(self.resume_submode, 'escape succeeded')
             if self.submode == COVERING:
                 return [Effect('send_cover_room')]
