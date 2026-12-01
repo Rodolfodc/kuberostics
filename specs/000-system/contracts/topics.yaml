@@ -521,7 +521,7 @@ parameters:
     dock.angle_signal: {type: string, default: RelativeAngle}
     dock.rate_hz: {type: double, default: 10.0, note: "beacon bridge rate"}
   my_robot_charging_base_node:
-    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, sets the Int32 signal Beacon to the robot handle, clears the signals after each read; also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
+    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, clears only the strength after a read (so a strength and its angle are never torn), sets the Int32 signal Beacon to the robot handle while there is no reading; nothing is published for a torn reading; the achieved rate is below dock.rate_hz when the simulator is slow (logged every 30 s); also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
   my_robot_scan_node:
     rate_hz: {type: double, default: 10.0}
   my_robot_vision_node:
