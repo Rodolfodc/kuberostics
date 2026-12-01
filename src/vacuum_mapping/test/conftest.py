@@ -17,7 +17,9 @@ os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
 os.environ.pop('ROS_LOCALHOST_ONLY', None)
 _RANGE = (220, 230)
 _base = random.SystemRandom().randrange(*_RANGE)
-_count = [0]
+# launch_testing items get no fixtures: without this, a launch test run alone has no domain (or the user's one).
+os.environ['ROS_DOMAIN_ID'] = str(_base)
+_count = [1]
 
 
 @pytest.fixture(autouse=True)
