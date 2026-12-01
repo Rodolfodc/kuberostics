@@ -463,5 +463,4 @@ Deployment view and the main sequences as built, with planned parts in grey. Sou
 | End of cleaning, docking, sync (sync planned) | `docs/diagrams/built-so-far-seq4-dock-sync.mmd` | `docs/diagrams/render/built-so-far-seq4-dock-sync.svg` |
 | Ordered shutdown | `docs/diagrams/built-so-far-seq5-shutdown.mmd` | `docs/diagrams/render/built-so-far-seq5-shutdown.svg` |
 
-`docs/diagrams/built-so-far-tooling.mmd`, `end-to-end-architecture.mmd` and `end-to-end-sequence.mmd` were not refreshed
-in this change and may lag behind the code.
+`docs/diagrams/built-so-far-tooling.mmd` was not refreshed in this change and may lag behind the code.
