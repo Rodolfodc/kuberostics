@@ -223,7 +223,7 @@ else:
         goal = DockRobot.Goal(use_dock_id=True, dock_id='home_dock')
     else:
         client = ActionClient(node, UndockRobot, '/myRobot/undock')
-        goal = UndockRobot.Goal(dock_type='simple_charging_dock', max_undocking_time=a.max_undock_s)
+        goal = UndockRobot.Goal(dock_type='beacon_dock', max_undocking_time=a.max_undock_s)
     assert client.wait_for_server(30.0), 'action server not available'
     phases = []
 

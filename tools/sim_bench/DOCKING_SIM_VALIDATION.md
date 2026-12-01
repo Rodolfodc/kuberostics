@@ -1,4 +1,71 @@
-# Docking in CoppeliaSim: validation results (spec 012, 2026-11-30)
+# Docking in CoppeliaSim: validation results (spec 012)
+
+## Re-validation after the fixes (2026-12-01)
+
+Code: `feat/dock` aa1848a, stock configuration (no container patch; collision detection on), Jazzy (`nav2dev:jazzy`),
+CoppeliaSim 4.10.0 GUI mode with the display off, same House copy, dock and robot as below. Local-only (Art. V). Machine:
+32 threads, load 1.3 to 2.0, llama-server up (Qwen3.5-9B), one unrelated container running. Real-time factor 0.17 to
+0.20. `sim_slowdown` 11, free map, ground-truth odometry. Read back in the running nodes: `transform_tolerance` 1.1,
+`external_detection_timeout` 11, `signal_timeout_s` 6.6, `dock_feedback_stale_s` 110, `undock_timeout_s` 660,
+`use_collision_detection` true, `dock_collision_threshold` 0.4, `k_delta` 3.0, plugin `SimpleNonChargingDock`.
+
+**Verdict: the three scenarios work on the stock code; two defects remain and one new edge case was found.**
+
+| Scenario | Result |
+|---|---|
+| Matrix, isolated goals, poses A, B, C x 2 (undock limit 60 s) | dock 6/6, 0 retries; undock 6/6; 0 collision aborts; 0 StuckEvent; 0 of 58 to 88 replayed poses per trace overlap `/house` |
+| Supervisor cycle (undock, cover, battery 0.50, dock, CHARGING, CHARGED) | 2/2; DockRobot succeeds first attempt |
+| CHARGING flip, sensor distance to the dock point | 0.32 and 0.40 m (cycles), 0.40 m (injected-failure return) |
+| Undock from the docked pose, never-docked server | accepted 3/3, succeeded 2/3 |
+
+Matrix: dock 58 to 87 wall s (10.7 to 15.3 sim s), end offset at most 1 mm, end yaw at most 0.007 rad, sensor distance
+0.08 to 0.10 m, first strength above 0.8 at 0.39 to 0.40 m. Undock 26 wall s, ends 1.05 to 1.07 m out, yaw at most
+0.11 rad (B2). Dock-phase poses of the first cycle and of the injected-failure session also show no overlap.
+
+The one failed undock (first goal of the session) was FAILED_TO_CONTROL after 0.48 m: no new `base_link` to
+`my_robot_odom` transform for 1.1 s (= `transform_tolerance`). Not seen again; odometry runs at 2.4 Hz here (largest
+gap 0.7 s in a later 40 s sample). The following dock from -0.51 m succeeded.
+
+Injected undock failure (test only: `undock_timeout_s` set to 9 at runtime): exactly 2 goals, `UNDOCK_FAILED`, no third
+goal while CLEANING was republished; then `stop` sent DockRobot with `navigate_to_staging_pose` false from 0.81 m,
+which succeeded.
+
+### The eight defects
+
+| # | Status |
+|---|---|
+| 1 beacon not sunk | fixed: one publisher on each checked topic |
+| 2 undock refused from a docked start | fixed |
+| 3 beacon bridge race | **partly: see below**. No torn-reading log; rate 2.2 to 3.5 Hz of 10 |
+| 4 timeouts not scaled | fixed (values read back; undock goal accepted with the long limit) |
+| 5 watchdog kills slow undock | not seen again (26 s undocks; the scaled 110 s bound alone would also pass them) |
+| 6 unbounded undock retries | fixed (injected failure) |
+| 7 stranded after an interrupted undock | fixed for AUTODOCKING after a failed undock; **edge case below**; battery interrupt during an undock not exercised |
+| 8 final heading, blind undock, pocket collisions | fixed in effect: yaw at most 0.007 rad, no abort, no overlap; the undock is still blind |
+
+### Open, for ros-dev
+
+- **False "no beam" readings (defect 3).** `vacuum_sim_bridge/beacon_core.py` `_read` (lines 45 to 48) returns
+  `(0.0, 0.0)` on one missing strength signal. The bridge clears the signal and can poll again before the scene script
+  has run, so a docked, static robot published 74 of 215 strengths as 0.0 (34 %). In the matrix undocks 389 of 973 were
+  0.0, against 21 to 25 % on the old code. The static detected pose alternated by 5 mm. Docking still succeeded.
+  Suggestion: report no beam only after several misses or a time bound.
+- **Stop within a few seconds of start strands the robot.** `vacuum_supervisor/dock_rows.py` line 91
+  (`('DOCKING', 'undock')`) and `_after_cancel` (line 121). With the robot still near the base and the battery full,
+  `behaviour_server` goes AUTODOCKING, CHARGING, CHARGED within about 2 s; the supervisor saw CHARGING, cancelled the
+  undock, and `_after_cancel` sends no dock goal for CHARGING or CHARGED. The robot stayed 0.19 m out (sensor 0.27 m),
+  submode NONE, mode CHARGED. Seen once.
+
+Not run: `dock_strategy:=ia368ii`, Lyrical, a map with the house walls, Nav2 inflation at the pocket.
+
+Steps: `dock_run_up.sh`; `SIM_HEADLESS=0 tools/sim.sh start`; `dock_run_sim.py load-robot`; `dock_scene_setup.py add`
+and `dock-robot`; `dock_run_sim.py start-paused`; `dock_run_stack.sh`; `resume`; `display off`; `dock_run_goal.py
+precheck`; `UNDOCK_LIMIT=60 dock_run_matrix.sh`. For the cycle: `dock_run_restart.sh`, `dock_run_goal.py watch`, then
+`start_stop`.
+
+## First validation, old code (2026-11-30, `feat/dock` 78f34e2)
+
+The container-only helpers it names (`dock_run_remap_workaround.sh`, `dock_run_tune.sh`) are removed.
 
 Code under test: `feat/dock` 78f34e2, Jazzy (`nav2dev:jazzy`, opennav_docking 1.3.14), CoppeliaSim 4.10.0 GUI mode with
 the display disabled during the runs, House scene working copy with the course dock at world (4.100, 5.386) and
@@ -14,19 +81,19 @@ not commanding (behaviour mode CHARGED).
 2. `dock_run_tune.sh` and `dock_run_restart.sh`: `controller.transform_tolerance` 0.1 to 1.5 s,
    `external_detection_timeout` 1.0 to 5.0 s, `dock_pose_estimator.signal_timeout_s` 0.6 to 3.0 s.
 
-## Verdict
+### Verdict
 
 **Not validated.** Not met on the stock code; not met with the container-only changes either: with collision detection on
 4 of 6 dockings succeed; with it off 6 of 6 dock and 6 of 6 undocks report success, but 2 of those undocks put the robot
 body through the house geometry. The supervisor-driven cycle fails at the undock.
 
-## Pre-checks (passed, after the remap workaround)
+### Pre-checks (passed, after the remap workaround)
 
 One publisher each on `/myRobot/charging_base/strengthSignal` (`my_robot_charging_base_node`), `/myRobot/mux/docking`
 (`docking_server`) and `/myRobot/cmd_vel` (`twist_mux`); docked strength 0.958 to 0.961; `dock_pose_estimator` telemetry
 shows the beam; `docking_server` telemetry `missing_dependency` empty; `lock_stop` false; no other mux input active.
 
-## Beacon strength (stepping, `dock_run_sim.py table`)
+### Beacon strength (stepping, `dock_run_sim.py table`)
 
 Distance from the beam origin to the docking sensor front face; robot facing the dock.
 
@@ -42,7 +109,7 @@ Distance from the beam origin to the docking sensor front face; robot facing the
 
 The visible wedge is 15 to 20 deg half angle (relaxed robot rule, 28 cm Kinect), not the 7 deg of the profile.
 
-## Matrix 1: collision detection on (stock value)
+### Matrix 1: collision detection on (stock value)
 
 Start poses (world x, y, heading): A (3.20, 4.20, 0), B (3.00, 4.45, 180), C (3.35, 4.30, -90). Times are wall s / sim s.
 "0.8 at" is the sensor distance where the strength first exceeds 0.8, the `near_base` rule of `behaviour_server`.
@@ -59,7 +126,7 @@ Start poses (world x, y, heading): A (3.20, 4.20, 0), B (3.00, 4.45, 180), C (3.
 Dock 4 of 6, undock 3 of 4. StuckEvent count 0 in every goal; `/myRobot/mux/docking` publisher count 1 in every dock.
 Every failure is the controller's "Collision detected" inside the pocket (local costmap), none is a real contact.
 
-## Matrix 2: `controller.use_collision_detection` false (everything else equal)
+### Matrix 2: `controller.use_collision_detection` false (everything else equal)
 
 | Run | Dock total (wall / sim s) | to staging | controlling | end pose map (x, y, yaw rad) | strength | sensor d (m) | 0.8 at (m) | Undock | body overlaps /house |
 |---|---|---|---|---|---|---|---|---|---|
@@ -75,7 +142,7 @@ so a dock can end 23 deg off; the blind reverse then drifts sideways (A2 ends 0.
 replay of the 1 Hz poses (`dock_run_replay_check.py`): the House shapes do not stop the robot. The matrix 1 successful
 docks and undocks show no overlap.
 
-## Supervisor-driven cycle (collision detection off)
+### Supervisor-driven cycle (collision detection off)
 
 - Dock with an isolated goal, then `start_stop start`: the supervisor enters DOCKING (undock) and cancels the goal after
   10 s (`FEEDBACK_STALE`). Retries are then refused ("not in the dock") without end: 14 undock goals, 14 failures, no
@@ -86,13 +153,13 @@ docks and undocks show no overlap.
   probably `docked` was not re-read at configure (not verified). Stopped there.
 - So the **distance at the real CHARGING flip was not measured**. Proxy: strength first above 0.8 at 0.38 to 0.41 m.
 
-## Single runs before the matrix
+### Single runs before the matrix
 
 - Dock from (4.10, 3.95), inside the pre-staging tolerance: success, 29.6 / 5.2, end pose map (-0.008, 0.000, 0.004).
 - Undock after it: success, 25.8 / 4.4, at most 5 mm off the pocket centre line, ending at map (-0.983, -0.002).
 - Two earlier attempts without the tuning failed with 905 (TF extrapolation, stale detection).
 
-## Defects found (not patched in `src/`)
+### Defects found (not patched in `src/`)
 
 1. **Beacon not sunk (blocker, ros-dev).** `vacuum_bringup/dock_wiring.py` `ia368ii_remaps` keys the remaps `'myrobot'`;
    `skeleton.launch.py` `ia368ii_nodes` looks them up by executable, `'myrobot_server'`. The process runs with no `-r`
@@ -114,7 +181,7 @@ docks and undocks show no overlap.
 8. **Final heading is not controlled and undock is blind (Q-43, ros-dev/architect).** See matrix 2; collision detection
    on gives false or early aborts in the 0.59 m pocket (3 of 10 goals in matrix 1), off lets the robot cut the partition.
 
-## Remaining to validate (after the fixes)
+### Remaining to validate (after the fixes)
 
 - Stock run with no container patch; rerun the 6 dockings and undocks with collision detection on.
 - Full supervisor cycle: start (undock), cover, stop, dock, CHARGING flip distance, CHARGED, undock again.
@@ -122,7 +189,7 @@ docks and undocks show no overlap.
 - T1218(a) `dock_strategy:=ia368ii beacon:=sim`: not run. Lyrical: not run in the simulator.
 - A map with the house walls instead of the free map.
 
-## Procedure notes
+### Procedure notes
 
 - A second simulation start in one simulator session hung the Remote API (twice). Stop and start the simulator, or
   keep the simulation running and use `dock_run_restart.sh`.
