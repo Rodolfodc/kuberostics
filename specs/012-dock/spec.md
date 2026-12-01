@@ -523,7 +523,12 @@ Requirements below are unchanged: an unmet one is recorded here, not weakened.
 
 - **012-R59: a `StuckEvent` during the return dock goal** (after an unfinished undock) still sends `escape` near the
   pocket (`dock_rows.py` `on_stuck`).
-- **Not green:** Lyrical dock conformance, and the 005-R34 budget flake (also on `main`).
+- **Test status.** Lyrical full run: 1566 tests, 0 failures, after T1216 (`dock_pose_estimator` on a
+  `SingleThreadedExecutor`), T1206 (conformance fake world on its own thread) and T512/T513 (005-R34: cancel sent before
+  any log; test fake on its own executor; budget unchanged). Jazzy full run showed 5 failures in `vacuum_bringup`,
+  `vacuum_coverage` and `vacuum_mapping` (load-sensitive graph tests, also flaky on `main`); not re-confirmed.
+- **Not run in the simulator:** the fixes after `aa1848a`. The D-45 acceptance (5 of 5 docks from 3 start poses, Jazzy
+  only) is not met.
 - **012-R05 (C06) is not met by the stock server on deactivation.** Deactivating `docking_server` during staging does not
   cancel its `NavigateToPose` goal; cancelling the dock goal does. `dock_strategy_check` reports FAIL
   (`conformance.KNOWN_STOCK_FINDINGS`). No exemption is recorded; it needs a decision of the owner.
