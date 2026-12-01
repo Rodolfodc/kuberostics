@@ -5,6 +5,7 @@ import pathlib
 
 import pytest
 from launch import LaunchContext
+from launch.conditions import IfCondition
 from launch.utilities import perform_substitutions
 from launch_ros.actions import Node
 
@@ -44,7 +45,7 @@ def test_012_R20_implicit_default_without_nav_falls_back_to_ia368ii_and_keeps_D0
     module, ctx = context()
     r = remaps(ctx, module)
     assert r['autodocking_server'] == [('/myRobot/cmd_vel', '/myRobot/mux/docking')]
-    assert all(a == b for a, b in r['myrobot'])                         # beacon:=ia368ii after the fallback
+    assert all(a == b for a, b in r['myrobot_server'])                         # beacon:=ia368ii after the fallback
     assert dock_wiring.DockGoalEnabled().perform(ctx) == 'false'
     assert dock_wiring.StartDocked().perform(ctx) == 'false'
 
@@ -53,7 +54,7 @@ def test_012_R21_R22_stub_strategy_sends_autodocking_to_the_sink_and_scopes_the_
     module, ctx = context(dock_strategy='stub', beacon='sim')
     r = remaps(ctx, module)
     assert r['autodocking_server'] == [('/myRobot/cmd_vel', dock_wiring.LEGACY_DOCKING)]
-    assert r['myrobot'] == [(dock_wiring.STRENGTH, dock_wiring.LEGACY_STRENGTH),
+    assert r['myrobot_server'] == [(dock_wiring.STRENGTH, dock_wiring.LEGACY_STRENGTH),
                             (dock_wiring.ANGLE, dock_wiring.LEGACY_ANGLE)]
     assert 'behaviour_server' not in r or r['behaviour_server'] == module.IA368II_REMAPS.get('behaviour_server', [])
     assert dock_wiring.DockGoalEnabled().perform(ctx) == 'true' and dock_wiring.StartDocked().perform(ctx) == 'true'
@@ -101,6 +102,33 @@ def test_012_R20_a_robot_without_a_dock_block_cannot_start_a_strategy_but_ia368i
         dock_wiring.strategy_actions(ctx)
     module, ctx = context(dock_strategy='ia368ii', robot='p3dx')
     assert dock_wiring.strategy_actions(ctx) == []
+
+
+def launched_remaps(ctx, module):
+    """The remappings of the IA368II Node actions the skeleton launches, by executable."""
+    out = {}
+    for node in module.ia368ii_nodes(IfCondition('true')):
+        pairs = node._Node__remappings or []
+        out[node._Node__node_executable] = [(perform(ctx, a), perform(ctx, b)) for a, b in pairs]
+    return out
+
+
+@pytest.mark.parametrize('overrides, sunk', [
+    ({'dock_strategy': 'stub'}, True),
+    ({'dock_strategy': 'opennav', 'nav': 'true', 'with_sequencer': 'true'}, True),
+    ({'dock_strategy': 'ia368ii', 'beacon': 'sim'}, True),
+    ({}, False),                                            # implicit default without nav: beacon ia368ii
+])
+def test_012_R22_the_launched_myrobot_server_node_sinks_its_beacon_outputs(overrides, sunk):
+    module, ctx = context(**overrides)
+    nodes = launched_remaps(ctx, module)
+    legacy = (dock_wiring.LEGACY_STRENGTH, dock_wiring.LEGACY_ANGLE) if sunk else (dock_wiring.STRENGTH,
+                                                                                   dock_wiring.ANGLE)
+    assert nodes['myrobot_server'] == [(dock_wiring.STRENGTH, legacy[0]), (dock_wiring.ANGLE, legacy[1])]
+    charging = {dock_wiring.STRENGTH, dock_wiring.ANGLE}
+    for executable, pairs in nodes.items():                 # node-scoped: nobody else is remapped off the beacon
+        if executable != 'myrobot_server':
+            assert not charging & {a for a, _ in pairs}, executable
 
 
 def beacon_nodes(ctx):
