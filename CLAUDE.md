@@ -8,7 +8,7 @@ Spec-driven project (final project of IA368II, FEEC/UNICAMP: autonomous vacuum r
 
 - **Core packages:** `vacuum_interfaces`, `vacuum_supervisor`, `vacuum_safety` (`stop_guard`, D-22, `docs/stop-guard.md`), `vacuum_bringup` (`twist_mux`, lifecycle managers and sequencer, Nav2 and static map TF launches, `skeleton.launch.py`), `vacuum_contract_tests`.
 - **Modules:** `vacuum_coverage` (coverage, stuck detection, scripted escape, escape-policy toolbox), `vacuum_stubs` (still the skeleton default), `vacuum_mapping` (cores, `room_segmenter`, `exploration_server`), `vacuum_grid`, `vacuum_detection` (`detector`, `detection_selector`, `image_throttle`, `projector`), `vacuum_sim_bridge` (D-27), `vacuum_cloud_sync` (spec 009b, robot side).
-- **Outside `src/`:** `rl/` (2D escape training, evaluation, cloud Jobs; not checked in CoppeliaSim, see `rl/README.md`), `docker/` (jazzy, lyrical, detector), `deploy/` (K3s templates, ingestion, trap generator and approval services, bridge, measurements), `infra/` (Terraform for the local k3d cluster), `tools/` (chaos, probes, `sim_bench`, wrappers).
+- **Outside `src/`:** `rl/` (2D escape training, evaluation, cloud Jobs; not checked in CoppeliaSim, see `rl/README.md`), `docker/` (jazzy, lyrical, detector), `deploy/` (K3s templates, ingestion, trap generator and approval services, bridge, measurements), `infra/` (Terraform for the local k3d cluster), `tools/` (chaos, probes, `sim_bench`, wrappers), `scripts/` (setup, Docker tests, local CI, cloud checks).
 - **Not on `main`:** the learned policy in `escape_server` (strategy is always `scripted`), the spec 012 dock (`vacuum_dock`), SLAM (`map_source:=slam` is a placeholder), the LLM agent (spec 009c).
 
 Raw logs and CSVs of the measurements are gitignored; only the written results are tracked.
@@ -56,7 +56,7 @@ Everything in the repository is written in **English** (D-21): specs, docs, comm
 - Spec 009a splits detection: `detector` (YOLO, RGB → `Detection2DArray`, copying the image header; runs local `yolo11n` or in K3s `yolo11x`), `detection_selector` (circuit breaker + age/watermark filters), and `projector` (always on the robot: 2D detection + depth + TF at the photo timestamp → `/detections_markers` for the unchanged 2025S2 semantic node, D-16). Only compressed RGB leaves the robot; robot↔cloud transport (Q-06: `rmw_zenoh` vs `zenoh-bridge-ros2dds`) is undecided and health is measured at the application layer.
 - Open questions that affect code are tracked in `specs/000-system/spec.md` §6 (e.g. Lyrical compatibility of the IA368II package, pip wheels on Python 3.14, robot↔cloud transport).
 
-Contract tests (`vacuum_contract_tests`) are generated from `topics.yaml` and check existence, type, QoS, `max_publishers` and `sink` topics, including `Twist` on `/myRobot/cmd_vel`. Tests needing CoppeliaSim run locally and must be marked as such (Art. V).
+Contract tests (`vacuum_contract_tests`) are generated from `topics.yaml` and check existence, type, QoS, `max_publishers` and `sink` topics, including `Twist` on `/myRobot/cmd_vel`; `VACUUM_CONTRACT_LIVE=1` runs them against a graph you started. Tests needing CoppeliaSim run locally and must be marked as such (Art. V); they are skipped unless `VACUUM_SIM_LIVE=1`.
 
 ## Local LLM for operational chores
 
@@ -108,18 +108,23 @@ Claude Code reads `.claude/` (agents, settings, hooks) and `CLAUDE.md` from the 
 
 ## Building and testing here (verified)
 
-Use Docker (see "Docker first" above). The repo is mounted read-only and copied inside the container, so nothing is written to the working tree.
+Use Docker (see "Docker first" above). `test-docker.sh` mounts the repo read-only and copies it inside the container; some other scripts write gitignored outputs (`.tf-render/`, `rl/runs/`, `local-logs/`).
 
 ```bash
 scripts/test-docker.sh               # both distros: Jazzy (osrf/ros:jazzy-desktop-full) and Lyrical (ros:lyrical-ros-base)
 scripts/test-docker.sh lyrical       # one distro; prints "Summary: N tests, 0 errors, 0 failures"
 tools/probes/mux_lock_probe.sh lyrical   # the REAL twist_mux with our config (also: jazzy); needs only Docker
 scripts/render-diagrams.sh           # docs/diagrams/*.mmd -> docs/diagrams/render/*.svg, via the mermaid-cli image
-scripts/ci-local.sh <pr|branch>      # local CI, both distros, status ci/local (--no-status); ci.yaml is manual only
+scripts/ci-local.sh <pr|branch>      # local CI, both distros; publishes status ci/local on the PR head unless --no-status; ci.yaml is manual only
 scripts/check-cloud.sh               # Terraform and manifests, offline, no cluster
 scripts/test-cloud-services.sh       # unit tests of deploy/cloud services
 scripts/test-chaos-tools.sh          # unit tests of the chaos analysis
 rl/run.sh python -m pytest           # tests of rl/ in the training image
+```
+
+Not run as part of the above; they need the local cluster or the host simulator:
+
+```bash
 tools/chaos/kill_detector.sh         # 009a fault injection; needs the local cluster and robot stack (see its header)
 python3 tools/sim_bench/bench.py     # steps/s via ZeroMQ; needs a running simulator (tools/sim.sh)
 ```
