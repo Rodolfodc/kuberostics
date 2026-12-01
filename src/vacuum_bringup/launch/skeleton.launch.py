@@ -116,7 +116,7 @@ def launch_arguments():
                               description='Run the real escape_server and stuck_detector of vacuum_coverage instead '
                                           'of the stubs (same node names); implies real_coverage'),
         DeclareLaunchArgument('sim_slowdown', default_value='1.0',
-                              description='Factor > 0 forwarded to nav and coverage launches: scales their '
+                              description='Factor > 0 forwarded to mapping, nav and coverage launches: scales their '
                                           'wall-clock timeouts for a slow simulator (1.0 = real time); also the '
                                           'real escape/stuck nodes and the supervisor escape_timeout_s'),
         DeclareLaunchArgument('cloud', default_value='false',

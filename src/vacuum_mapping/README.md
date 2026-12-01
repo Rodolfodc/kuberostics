@@ -147,7 +147,7 @@ Test names carry the requirement id (`test_003_R17_...`). Test grids are tiny sy
 ## Known limits and open questions
 
 - `map_io.read_map` follows the thresholds of the file, except that pixel 205 (the `map_saver` unknown grey)
-  is always unknown in non-negated maps; `write_map` writes the standard 0.65 / 0.25 thresholds.
+  is always unknown in non-negated maps; `write_map` writes occupied 0.65 and free 0.196, so `map_server` also keeps it unknown.
 - Requirement gap for the room tracker node: `RoomTracker` can only match rooms when the previous and the new label
   rasters have the same shape. When the map grows (new shape) it logs a WARNING and every room gets a new
   index, losing labels. Architect to rule whether to match by world-coordinate centroid; not implemented.

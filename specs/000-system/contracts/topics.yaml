@@ -160,7 +160,7 @@ topics:
   - {name: /myRobot/coverage/covered, type: nav_msgs/msg/OccupancyGrid, qos: latched, owner: coverage_server, since: "005", note: "100 = covered, 0 = not covered, -1 = outside the coverable region (005-R21); 1 Hz"}
 
   # ---- mapping and rooms (spec 003) ----
-  - {name: /map, type: nav_msgs/msg/OccupancyGrid, qos: latched, owner: [slam_toolbox, map_server], since: "003", note: "exactly one of them runs (vacuum_mapping mapping.launch.py: map_file selects map_server, else slam_toolbox 2.8.5 Jazzy / 2.10.0 Lyrical); the contract test shall accept either owner"}
+  - {name: /map, type: nav_msgs/msg/OccupancyGrid, qos: latched, owner: [slam_toolbox, map_server], max_publishers: 1, since: "003", note: "exactly one of them runs (vacuum_mapping mapping.launch.py: map_file selects map_server, else slam_toolbox 2.8.5 Jazzy / 2.10.0 Lyrical); the contract test shall accept either owner"}
   - {name: /myRobot/map/explored,    type: std_msgs/msg/Bool, qos: latched, owner: exploration_server, max_publishers: 1, since: "003", note: "003-R13; published by exploration_server (false, or true with map_loaded)"}
   - {name: /myRobot/map/room_labels, type: nav_msgs/msg/OccupancyGrid, qos: latched, owner: room_segmenter, since: "003", note: "003-R18: value = Room.index from 1, 0 = no room, -1 = unknown; same geometry as /map"}
   - {name: /myRobot/map/rooms,       type: vacuum_interfaces/msg/RoomArray, qos: latched, owner: room_segmenter, since: "003"}
@@ -221,8 +221,8 @@ tf:
 
 lifecycle:
   ia368ii_manager: [myrobot, behaviour_server, cleaning_server, autodocking_server, charging_server, charged_server]
-  # spec 003: room_segmenter and exploration_server exist (vacuum_mapping) but are in no manager config yet (each has its own
-  # launch with autostart; T316 adds them here); odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF)
+  # odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF); exploration_server is in
+  # no manager config yet (exploration.launch.py autostarts it)
   lifecycle_manager_core: [supervisor, stop_guard, stuck_detector, escape_server, coverage_server]
   # spec 003: with skeleton mapping:=true the core manager also lists, just before supervisor, [slam_toolbox, map_saver,
   # room_segmenter] (SLAM) or [map_server, room_segmenter] (map_file); alone, mapping.launch.py with_manager:=true does it
@@ -553,7 +553,7 @@ parameters:
     map_name: {type: string, default: "", requirement: 003-R07, note: "forwarded to mapping_launch"}
     maps_dir: {type: string, default: "", requirement: 003-R07, note: "forwarded to mapping_launch"}
     real_coverage: {type: bool, default: false, requirement: 005-R26, note: "real coverage_server of vacuum_coverage (coverage_launch with autostart false, same node name under lifecycle_manager_core) instead of the stub"}
-    sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
+    sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to mapping_launch (with mapping), nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
     real_nodes: {type: bool, default: false, requirement: 005-R26, note: "real escape_server and stuck_detector of vacuum_coverage (stuck_escape_launch with autostart false, same node names under lifecycle_manager_core) instead of the stubs; implies real_coverage"}
     with_sequencer: {type: bool, default: false, requirement: 005-R35, note: "start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true); the sequencer, not autostart, starts the managers"}
     robot: {type: string, default: myrobot, requirement: 011-R01, note: "robot profile (spec 011): the skeleton does not include sim_bridges.launch.py; it passes the resolved robots/<robot>.yaml as the parameters of the vacuum my_robot_cmd_vel_node it starts (wheel_bridge vacuum; today config/sim_bridge.yaml), its robot_radius_m to coverage_launch and nav_launch, and the name to cloud_sync robot; ignored by the stock bridge"}
