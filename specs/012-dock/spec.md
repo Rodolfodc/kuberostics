@@ -6,9 +6,9 @@ Status: revision 2 (2026-11-29: the owner chose `opennav_docking` as the default
 005-R30 dock request), 011 (robot profile) · Used by: 009b
 (CHARGED is the sync window), 006 (the dock job that sends `start`)
 
-Numbering: spec 012 (009b, 009c and 011 exist only on `origin/docs/spec-009b-and-agents`). Decisions **D-37 to D-45**
-(D-32 to D-36 are taken by proposals of 009b, 009c and 011 on that branch) and open questions **Q-27 to Q-43** (Q-25 and
-Q-26 are the highest on that branch). Tasks are T12xx.
+Numbering: spec 012. Decisions **D-37 to D-45**
+(D-32 to D-36 are taken by proposals of 009b, 009c and 011) and open questions **Q-27 to Q-43** (Q-25 and
+Q-26 are the highest used by those specs). Tasks are T12xx.
 
 Position in the cut order (Art. IX.3): docking is **not** one of the six core modules and is not in the cut list, but it
 is not on the critical path either. Today (2026-11-29) is five days before the 2026-12-04 deadline. **`opennav` is the
@@ -71,13 +71,14 @@ the sources is marked unverified**. `rosdep resolve opennav_docking` gives `ros-
 | `UndockRobot` goal / result | `string dock_type`, `float32 max_undocking_time` (30.0); result `success`, `error_code` (NONE 0, DOCK_NOT_VALID 902, FAILED_TO_CONTROL 905, UNKNOWN 999), `error_msg`; no feedback | the same plus GOAL_REJECTED, SEND_GOAL_FAILURE, TIMEOUT 907 |
 | First call without TF | goal accepted, aborted, `error_code` 999 (log: `"map" ... does not exist`) | the same, with the message in `error_msg` |
 
-**Unverified** (only in the `.cpp` sources, not installed): how `isDocked()` of `SimpleChargingDock` decides (the
+**Unverified** (only in the `.cpp` sources, not installed): how `isDocked()` of the stock dock plugin decides (the
 parameter `docking_threshold` 0.05 and `use_stall_detection` suggest: distance from the base to the dock pose, or stall);
 how `isCharging()` decides (`use_battery_status` and `charging_threshold` suggest: `BatteryState` status or current); the
 orientation convention of the dock pose yaw and the sign of `staging_x_offset` for a forward dock (the upstream README
 says negative is behind the dock pose; not read here); whether `use_external_detection_pose` makes `getRefinedPose` fail
 when no message is newer than `external_detection_timeout`; the exact feedback rate outside CONTROLLING. T1216 checks each
-on both distros. With the plugin of 012-R16 the `isCharging()` item no longer affects this configuration.
+on both distros. With the plugin of 012-R16 the `isCharging()` item no longer affects this configuration. The yaw convention and the sign of
+`staging_x_offset` behaved as assumed in the fake world (PR #89).
 
 ### From the repository and the owner's measurements
 
@@ -289,7 +290,7 @@ explicitly (as for `robot_radius_m`, D-36).
 
 | ID | Requirement | Verification |
 |---|---|---|
-| 012-R50 | Where `dock_goal_enabled` is true, **while** the mode is AUTODOCKING, **or** (after an interrupted undock) AUTODOCKING, CHARGING or CHARGED, and the submode is NONE, the stop lock is off, no goal runs, the robot is not docked or an undock ended unfinished, and the attempts of this episode are not exhausted (R53), the supervisor shall publish the `DOCKING` submode within 0.5 s and send a `DockRobot` goal (`use_dock_id: true`, `dock_id` from its parameter) on `/myRobot/dock`; a `cover_room` goal is cancelled first (001-R21). An undock is **interrupted** when it had no success and was cancelled by a mode change, or another rule (for example the battery rule) took the submode out of `DOCKING`; the robot is then not docked, until a dock or undock succeeds or coverage or exploration starts. An undock that ends in `UNDOCK_FAILED` is not interrupted in this sense (the robot stays docked, R59), so only AUTODOCKING asks for the dock. `navigate_to_staging_pose` is true, except after an unfinished (interrupted or failed) undock, where it is false (R63); that dock goal has its own attempt count. Level-triggered: it also covers an escape that began in CLEANING and ends after the mode became AUTODOCKING (resume `DOCKING`), a lock reset in AUTODOCKING, and a supervisor activated while the mode is already AUTODOCKING. | unit + node |
+| 012-R50 | Where `dock_goal_enabled` is true, **while** the mode is AUTODOCKING, **or** (after an interrupted undock) AUTODOCKING, CHARGING or CHARGED, and the submode is NONE, the stop lock is off, no goal runs, the robot is not docked or an undock ended unfinished, and the attempts of this episode are not exhausted (R53), the supervisor shall publish the `DOCKING` submode within 0.5 s and send a `DockRobot` goal (`use_dock_id: true`, `dock_id` from its parameter) on `/myRobot/dock`; a `cover_room` goal is cancelled first (001-R21). An undock is **interrupted** when it had no success and was cancelled by a mode change, or another rule (for example the battery rule) took the submode out of `DOCKING`; the robot is then not docked, and the undock counts as interrupted until a dock or undock succeeds or coverage or exploration starts (the latter does not mark the robot docked). An undock that ends in `UNDOCK_FAILED` is not interrupted in this sense (the robot stays docked, R59), so only AUTODOCKING asks for the dock. `navigate_to_staging_pose` is true, except after an unfinished (interrupted or failed) undock, where it is false (R63); that dock goal has its own attempt count. Level-triggered: it also covers an escape that began in CLEANING and ends after the mode became AUTODOCKING (resume `DOCKING`), a lock reset in AUTODOCKING, and a supervisor activated while the mode is already AUTODOCKING. | unit + node |
 | 012-R51 | The supervisor shall **not** cancel the dock goal when the mode changes from AUTODOCKING to CHARGING or from CHARGING to CHARGED (D-39); the 001 cancel rule reads "mode not in {CLEANING, AUTODOCKING, CHARGING, CHARGED} while DOCKING". | unit |
 | 012-R52 | When the mode is CLEANING, IDLE or unknown while DOCKING (a user `start` gives CLEANING), the supervisor shall cancel the dock goal within 0.5 s and publish NONE (the stock server does not read the mode). | unit |
 | 012-R53 | When the result has `success = true` the supervisor shall publish NONE and an INFO `Notification` `DOCKED`. When `success = false` it shall retry the goal up to `dock_max_attempts` (default 2, `dock_retry_delay_s` 3 s apart), then publish an ERROR `Notification` `DOCK_FAILED` (with the error code) and NONE, and send no further goal in this episode (Art. VI.3); the orchestrator mode is not touched. The server's own `max_retries` is 1, so the worst case is `(1 + max_retries) * dock_max_attempts` approaches. | unit |
@@ -496,7 +497,7 @@ with the real server in the pocket (T1223).
 - **Q-29 (resolved, A):** the dock pose is in `map`, derived from the measured start pose and yaw (profile table). The `opennav_docking` server uses `fixed_frame: my_robot_odom` (odometry and controller) and the dock database frame `map`; the transform between them is the static identity from 003-R30. **To verify (T1216, T1223):** that the server accepts a dock frame different from `fixed_frame` through that static transform, and that `/myrobot/odom` is expressed in the same frame as the recorded start (not in the world frame), otherwise the derivation changes. **Future work:** a real SLAM `map` frame is not anchored at the start pose, so the dock pose would have to be relearned (for example from the first dock detection); spec 000 section 8 already lists the frame anchoring.
 - **Q-30 (answered, PR #84):** beacon protocol and robot facts; exact signal names to read in T1214.
 - **Q-31 (sim-operator, ros-dev):** docked strength 0.96 against the 0.95 contact strength (margin 0.01); how `isDocked` of
-  `SimpleChargingDock` decides (unverified): tune `docking_threshold` (0.05) against the pose estimate; the stuck detector's
+  the stock plugin decides (unverified): tune `docking_threshold` (0.05) against the pose estimate; the stuck detector's
   reaction to the last approach (`v_linear_min` 0.1 is above its 0.05 floor, but the server stops at the dock).
 - **Q-32 (ros-dev):** sign convention: our bridge gives positive angle = dock on the left (R35); the IA368II placeholder
   steers with `-0.5 * angle` (a sink in non-`ia368ii` runs).
