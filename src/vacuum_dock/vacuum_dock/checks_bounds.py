@@ -62,7 +62,7 @@ def blocked_undock_is_bounded(h, world, docked) -> CheckResult:
     h.spin_for(2.0)
     begun = time.monotonic()
     outcome = graph.Goal(h, UndockRobot, '/myRobot/undock',
-                         UndockRobot.Goal(dock_type='simple_charging_dock', max_undocking_time=5.0)).wait(40.0)
+                         UndockRobot.Goal(max_undocking_time=5.0)).wait(40.0)
     took = time.monotonic() - begun
     h.spin_for(SILENCE_S)
     late = []

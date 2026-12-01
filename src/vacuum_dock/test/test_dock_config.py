@@ -15,14 +15,14 @@ def test_012_R25_params_come_from_the_profile_not_from_hand_copied_numbers():
                        frame_id='map')
     params = opennav_params(dock)['docking_server']['ros__parameters']
     assert params['docks'] == ['home_dock']
-    assert params['home_dock'] == {'type': 'simple_charging_dock', 'frame': 'map', 'pose': [1.5, -2.0, 0.5]}
-    assert params['simple_charging_dock']['staging_x_offset'] == -1.2
+    assert params['home_dock'] == {'type': 'beacon_dock', 'frame': 'map', 'pose': [1.5, -2.0, 0.5]}
+    assert params['beacon_dock']['staging_x_offset'] == -1.2
 
 
 def test_012_R25_undock_distance_equals_staging_distance_in_the_generated_entry():
     # the stock undock target is the staging pose: staging_x_offset is the only distance the server knows
     dock = DockProfile(staging_distance_m=1.0, undock_distance_m=1.0)
-    assert opennav_params(dock)['docking_server']['ros__parameters']['simple_charging_dock']['staging_x_offset'] == -1.0
+    assert opennav_params(dock)['docking_server']['ros__parameters']['beacon_dock']['staging_x_offset'] == -1.0
 
 
 def test_012_R25_a_profile_whose_undock_and_staging_distances_differ_is_refused():
@@ -59,8 +59,8 @@ def test_012_R24_R25_server_parameters_merge_the_static_file_the_profile_and_the
     path = os.path.join(os.path.dirname(__file__), '..', 'config', 'opennav_docking.yaml')
     static = yaml.safe_load(open(path))
     out = server_parameters(static, DockProfile(), TIMEOUTS, 8.0)['docking_server']['ros__parameters']
-    assert out['dock_approach_timeout'] == 240.0 and out['simple_charging_dock']['staging_x_offset'] == -1.0
-    assert out['simple_charging_dock']['use_external_detection_pose'] is True      # the static part survives the merge
+    assert out['dock_approach_timeout'] == 240.0 and out['beacon_dock']['staging_x_offset'] == -1.0
+    assert out['beacon_dock']['use_external_detection_pose'] is True      # the static part survives the merge
     assert out['home_dock']['frame'] == 'map'
     assert static['docking_server']['ros__parameters']['dock_approach_timeout'] == 30.0      # input untouched
 
@@ -73,9 +73,10 @@ def test_012_R25_Art_X_the_static_file_sets_the_distro_dependent_defaults_explic
     assert p['enable_stamped_cmd_vel'] is False and p['fixed_frame'] == 'my_robot_odom' and p['odom_topic']
 
 
-def test_012_R09_the_battery_status_is_not_used_so_the_early_charging_flip_cannot_end_the_approach():
+def test_012_R09_R63_the_dock_plugin_does_not_depend_on_charging_state_so_a_fresh_server_can_undock():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config', 'opennav_docking.yaml')
     with open(path) as handle:
         params = yaml.safe_load(handle)['docking_server']['ros__parameters']
-    assert params['simple_charging_dock']['use_battery_status'] is False
+    assert params['beacon_dock']['plugin'] == 'opennav_docking::SimpleNonChargingDock'
+    assert params['dock_plugins'] == ['beacon_dock'] and 'use_battery_status' not in params['beacon_dock']
     assert params['enable_stamped_cmd_vel'] is False                                     # D-13

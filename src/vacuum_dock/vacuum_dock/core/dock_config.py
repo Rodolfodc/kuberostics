@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterable
 from vacuum_sim_bridge.dock_profile import DockProfile
 
 DOCK_NAME = 'home_dock'
-PLUGIN_NAME = 'simple_charging_dock'
+PLUGIN_NAME = 'beacon_dock'
 
 
 def opennav_params(dock: DockProfile) -> Dict[str, Any]:
