@@ -141,3 +141,109 @@ def test_012_R34_a_poll_costs_as_few_remote_api_calls_as_possible(beam, calls):
     before = sim.calls
     b.poll()
     assert sim.calls - before == calls
+
+
+# ---------------------------------------------------------------- 012-R34: one missed script write is not "no beam"
+class Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+class SlowScriptSim(FakeSim):
+    """The scene script writes once per simulation step, which is slower than the bridge polls: it writes before every
+    `every`-th reading of the strength, and the others find the signal the bridge itself cleared."""
+
+    def __init__(self, every):
+        super().__init__()
+        self.every, self.reads = every, 0
+
+    def read_float_signal(self, name):
+        if name.endswith('StrengthSignal'):
+            if self.reads % self.every == 0 and 'Beacon' in self.int_signals:
+                h = self.int_signals['Beacon']
+                self.signals.update({f'{h}StrengthSignal': 0.9, f'{h}RelativeAngle': 0.02})
+            self.reads += 1
+        return super().read_float_signal(name)
+
+
+def held(sim=None, hold_s=1.0):
+    clock = Clock()
+    b, sim, logs = bridge(sim, hold_s=hold_s, clock=clock)
+    return b, sim, logs, clock
+
+
+def beam(sim, strength=0.9, angle=0.02):
+    h = handle_of(sim)
+    sim.signals.update({f'{h}StrengthSignal': strength, f'{h}RelativeAngle': angle})
+
+
+def test_012_R34_a_static_robot_polled_faster_than_the_script_runs_never_reads_no_beam():
+    b, _, logs, clock = held(SlowScriptSim(every=3))
+    b.poll()                                                    # sets Beacon: the script answers from now on
+    readings = []
+    for _ in range(30):
+        clock.t += 0.3
+        readings.append(b.poll())
+    first = readings.index((0.9, 0.02))
+    assert set(readings[first:]) == {(0.9, 0.02)}
+    assert not any('beam lost' in line for line in logs)
+
+
+def test_012_R34_the_held_pair_expires_after_hold_s_and_the_beam_is_lost_once():
+    b, sim, logs, clock = held(hold_s=1.0)
+    beam(sim, 0.7, -0.1)
+    assert b.poll() == (0.7, -0.1)
+    clock.t += 0.9
+    assert b.poll() == (0.7, -0.1)                              # exactly the last valid pair
+    clock.t += 0.2                                              # 1.1 s after the last valid reading, not the last poll
+    assert b.poll() == (0.0, 0.0)
+    assert b.poll() == (0.0, 0.0)
+    assert b.held == 1
+    assert sum('beam lost' in line for line in logs) == 1
+
+
+def test_012_R34_the_robot_handle_signal_is_still_set_while_a_pair_is_held():
+    b, sim, _, _ = held()
+    beam(sim)
+    b.poll()
+    b.poll()
+    assert sim.int_signals == {'Beacon': handle_of(sim)}
+
+
+def test_012_R34_an_invalid_strength_is_a_real_no_beam_and_nothing_is_held_after_it():
+    b, sim, _, _ = held()
+    beam(sim)
+    b.poll()
+    beam(sim, -0.2, 0.1)
+    assert b.poll() == (0.0, 0.0)
+    assert b.poll() == (0.0, 0.0)
+
+
+def test_012_R34_a_torn_reading_is_still_skipped_while_holding():
+    b, sim, _, _ = held()
+    beam(sim)
+    b.poll()
+    sim.signals[f'{handle_of(sim)}StrengthSignal'] = 0.8
+    sim.signals.pop(f'{handle_of(sim)}RelativeAngle')
+    assert b.poll() is None
+
+
+def test_012_R34_a_simulator_error_drops_the_held_pair():
+    b, sim, _, _ = held()
+    beam(sim)
+    b.poll()
+    sim.signals.clear()
+    sim.fail = True
+    with pytest.raises(RuntimeError):
+        b.poll()
+    sim.fail = False
+    assert b.poll() == (0.0, 0.0)
+
+
+@pytest.mark.parametrize('hold_s', [-0.1, float('nan'), float('inf')])
+def test_012_R34_the_hold_time_must_be_finite_and_not_negative(hold_s):
+    with pytest.raises(ValueError):
+        bridge(hold_s=hold_s)

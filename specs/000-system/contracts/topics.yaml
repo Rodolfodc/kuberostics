@@ -44,7 +44,7 @@ topics:
     qos: ia368ii
     owner: [myrobot, my_robot_charging_base_node]
     frozen: true
-    note: "012 (D-41): with beacon:=sim (default) the owner is my_robot_charging_base_node, published continuously at dock.rate_hz, 0.0 = no beam, strength = 1 - d / beam_range_m; with beacon:=ia368ii the IA368II myrobot_server publishes random values. Exactly one of them runs"
+    note: "012 (D-41): with beacon:=sim (default) the owner is my_robot_charging_base_node, published continuously at dock.rate_hz, 0.0 = no beam (after beam_hold_s without a scene reading), strength = 1 - d / beam_range_m; with beacon:=ia368ii the IA368II myrobot_server publishes random values. Exactly one of them runs"
   - name: /myRobot/charging_base/relativeAngle
     type: std_msgs/msg/Float32
     qos: ia368ii
@@ -522,7 +522,8 @@ parameters:
     dock.angle_signal: {type: string, default: RelativeAngle}
     dock.rate_hz: {type: double, default: 10.0, note: "beacon bridge rate"}
   my_robot_charging_base_node:
-    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, clears only the strength after a read (so a strength and its angle are never torn), sets the Int32 signal Beacon to the robot handle while there is no reading; nothing is published for a torn reading; the achieved rate is below dock.rate_hz when the simulator is slow (logged every 30 s); also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
+    beam_hold_s: {type: double, default: 1.0, requirement: 012-R34, note: "wall seconds the last valid strength and angle are repeated while the scene signal is missing; 0.0 reports no beam on the first miss; finite, not negative; a lost beam is reported this much later"}
+    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, clears only the strength after a read (so a strength and its angle are never torn), sets the Int32 signal Beacon to the robot handle while there is no reading; nothing is published for a torn reading; a missing strength signal repeats the last valid pair for up to beam_hold_s before 0.0 / 0.0 is published (the scene script writes once per simulation step, slower than the polls); the achieved rate is below dock.rate_hz when the simulator is slow (logged every 30 s); also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
   my_robot_scan_node:
     rate_hz: {type: double, default: 10.0}
   my_robot_vision_node:
