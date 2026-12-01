@@ -102,3 +102,11 @@ def test_012_R09_R63_the_dock_plugin_does_not_depend_on_charging_state_so_a_fres
     assert params['beacon_dock']['plugin'] == 'opennav_docking::SimpleNonChargingDock'
     assert params['dock_plugins'] == ['beacon_dock'] and 'use_battery_status' not in params['beacon_dock']
     assert params['enable_stamped_cmd_vel'] is False                                     # D-13
+
+
+def test_012_R09_R11_the_approach_controller_keeps_collision_detection_on_and_aligns_the_heading_sooner():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config', 'opennav_docking.yaml')
+    with open(path) as handle:
+        controller = yaml.safe_load(handle)['docking_server']['ros__parameters']['controller']
+    assert controller['use_collision_detection'] is True
+    assert controller['k_delta'] == 3.0 and controller['v_linear_max'] == 0.25
