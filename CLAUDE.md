@@ -115,6 +115,11 @@ scripts/test-docker.sh               # both distros: Jazzy (osrf/ros:jazzy-deskt
 scripts/test-docker.sh lyrical       # one distro; prints "Summary: N tests, 0 errors, 0 failures"
 tools/probes/mux_lock_probe.sh lyrical   # the REAL twist_mux with our config (also: jazzy); needs only Docker
 scripts/render-diagrams.sh           # docs/diagrams/*.mmd -> docs/diagrams/render/*.svg, via the mermaid-cli image
+```
+
+Also available but **not verified here** (not run when this section was written; read each script header first):
+
+```bash
 scripts/ci-local.sh <pr|branch>      # local CI, both distros; publishes status ci/local on the PR head unless --no-status; ci.yaml is manual only
 scripts/check-cloud.sh               # Terraform and manifests, offline, no cluster
 scripts/test-cloud-services.sh       # unit tests of deploy/cloud services
@@ -122,7 +127,7 @@ scripts/test-chaos-tools.sh          # unit tests of the chaos analysis
 rl/run.sh python -m pytest           # tests of rl/ in the training image
 ```
 
-Not run as part of the above; they need the local cluster or the host simulator:
+Not verified here either; they need the local cluster or the host simulator:
 
 ```bash
 tools/chaos/kill_detector.sh         # 009a fault injection; needs the local cluster and robot stack (see its header)
