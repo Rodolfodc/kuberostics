@@ -6,10 +6,9 @@ Only the sim bridge publishes `my_robot_odom -> base_footprint` (plus the static
 so without this launch nothing connects `map` to the robot.
 
   - static (default): identity static transform map -> my_robot_odom. The map frame is then a dead-reckoning-only
-    frame: it drifts with the odometry, nothing corrects it. This is the documented fallback while slam_toolbox
-    is not integrated.
-  - slam: placeholder. slam_toolbox is NOT integrated; the launch fails at startup with a clear message instead of
-    silently running without a map frame.
+    frame: it drifts with the odometry, nothing corrects it. For runs without mapping.
+  - slam: not a transform of this file. slam_toolbox runs in vacuum_mapping mapping.launch.py (skeleton.launch.py
+    mapping:=true), which then owns map -> my_robot_odom; the launch fails at startup and says so.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
@@ -32,8 +31,8 @@ def _select_source(context):
     if source == 'static':
         return [static_map_tf_node()]
     if source == 'slam':
-        raise RuntimeError('map_source:=slam is not available: slam_toolbox is not integrated yet. '
-                           'Use map_source:=static (identity map -> my_robot_odom, dead-reckoning only).')
+        raise RuntimeError('map_source:=slam is not available here: use skeleton.launch.py mapping:=true (without '
+                           'map_tf) or vacuum_mapping mapping.launch.py, where slam_toolbox owns map -> my_robot_odom.')
     raise RuntimeError(f"map_source must be 'static' or 'slam', got '{source}'")
 
 
@@ -41,6 +40,6 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('map_source', default_value='static',
                               description="static: identity map -> my_robot_odom (dead reckoning only); "
-                                          "slam: placeholder, fails (slam_toolbox not integrated)"),
+                                          "slam: fails, use mapping:=true instead"),
         OpaqueFunction(function=_select_source),
     ])

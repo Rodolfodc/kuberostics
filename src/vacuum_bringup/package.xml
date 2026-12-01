@@ -27,6 +27,7 @@
   <exec_depend>vacuum_cloud_sync</exec_depend>
   <exec_depend>vacuum_coverage</exec_depend>
   <exec_depend>vacuum_interfaces</exec_depend>
+  <exec_depend>vacuum_mapping</exec_depend>
   <exec_depend>vacuum_safety</exec_depend>
   <exec_depend>vacuum_sim_bridge</exec_depend>
   <exec_depend>vacuum_stubs</exec_depend>
@@ -36,6 +37,7 @@
   <test_depend>nav2_map_server</test_depend>
   <test_depend>nav_msgs</test_depend>
   <test_depend>sensor_msgs</test_depend>
+  <test_depend>tf2_msgs</test_depend>
   <test_depend>tf2_ros_py</test_depend>
   <test_depend>geometry_msgs</test_depend>
   <test_depend>launch_testing</test_depend>

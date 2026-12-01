@@ -1,0 +1,75 @@
+# slam_toolbox, online asynchronous mapping (003-R05). Every value that matters is explicit (Art. X, D-13).
+# Frames and scan are those of vacuum_sim_bridge (contract `tf`): /scan, 452 beams over 180 deg, frame laser_link,
+# TF my_robot_odom -> base_footprint -> base_link -> laser_link.
+# use_sim_time is false: the bridges stamp with wall time and publish no /clock, so every time below is wall time.
+# transform_timeout, minimum_time_interval and map_update_interval are overridden by mapping.launch.py from
+# sim_slowdown (vacuum_mapping/core/mapping_plan.py); the values here are those of factor 1.0.
+slam_toolbox:
+  ros__parameters:
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+
+    mode: mapping
+    odom_frame: my_robot_odom
+    map_frame: map
+    base_frame: base_footprint        # the planar child of the odom TF; base_link (0.08 m up) would tilt map -> odom in z
+    scan_topic: /scan
+    map_name: /map
+    use_sim_time: false
+    use_lifecycle_manager: false      # no bond: our lifecycle managers run with bond_timeout 0.0
+    use_map_saver: true
+    enable_interactive_mode: false
+    debug_logging: false
+
+    resolution: 0.05
+    min_laser_range: 0.055            # scan_range_min of the robot profile
+    max_laser_range: 10.0             # scan_range_max of the robot profile
+
+    # Odometry arrives at about 2 Hz of wall time and scans at about 5 Hz. A scan waits for the TF at its stamp for
+    # at most transform_timeout, in a queue of scan_queue_size: the timeout must exceed the odometry period and the
+    # queue must hold the scans that arrive meanwhile, or every scan is dropped.
+    transform_timeout: 1.0
+    scan_queue_size: 10
+    tf_buffer_duration: 30.0
+    transform_publish_period: 0.05
+    restamp_tf: false
+    throttle_scans: 1
+    minimum_time_interval: 0.5
+    map_update_interval: 2.0
+    stack_size_to_use: 40000000
+
+    # A scan is added after this much motion (the upstream 0.5 is coarse for an indoor robot of radius 0.18 m).
+    minimum_travel_distance: 0.2
+    minimum_travel_heading: 0.2
+    use_scan_matching: true
+    use_scan_barycenter: true
+    scan_buffer_size: 10
+    scan_buffer_maximum_scan_distance: 10.0
+    link_match_minimum_response_fine: 0.1
+    link_scan_maximum_distance: 1.5
+    do_loop_closing: true
+    loop_search_maximum_distance: 3.0
+    loop_match_minimum_chain_size: 10
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+    correlation_search_space_dimension: 0.5
+    correlation_search_space_resolution: 0.01
+    correlation_search_space_smear_deviation: 0.1
+    loop_search_space_dimension: 8.0
+    loop_search_space_resolution: 0.05
+    loop_search_space_smear_deviation: 0.03
+    distance_variance_penalty: 0.5
+    angle_variance_penalty: 1.0
+    fine_search_angle_offset: 0.00349
+    coarse_search_angle_offset: 0.349
+    coarse_angle_resolution: 0.0349
+    minimum_angle_penalty: 0.9
+    minimum_distance_penalty: 0.5
+    use_response_expansion: true
+    min_pass_through: 2
+    occupancy_threshold: 0.1

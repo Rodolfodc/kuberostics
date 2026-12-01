@@ -5,7 +5,8 @@ All decisions live in the pure cores. This node converts `/map` to a `Raster`, r
 `room_labels` and `rooms` (003-R18), serves `set_label` (003-R23), feeds the labeler from the
 `observations_topic` markers (003-R22) and publishes telemetry (D-20).
 
-Files: `<dir>/<map_name>_rooms.yaml` with `<dir>` = directory of `map_file` when set, else `maps`.
+Files: `<dir>/<map_name>_rooms.yaml` with `<dir>` = parameter `maps_dir`, else the directory of `map_file`,
+else `maps`. `save` asks the nav2 `map_saver` server to write `<dir>/<map_name>.yaml` + `.pgm` (003-R07).
 `explored` (exploration is cut) is not consumed.
 """
 import os
@@ -22,7 +23,10 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from nav_msgs.msg import OccupancyGrid
+from nav2_msgs.srv import SaveMap
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from std_srvs.srv import Trigger
+from vacuum_interfaces.msg import Notification
 from vacuum_interfaces.msg import Room as RoomMsg
 from vacuum_interfaces.msg import RoomArray
 from vacuum_interfaces.srv import SetRoomLabel
@@ -31,8 +35,11 @@ from visualization_msgs.msg import MarkerArray
 from vacuum_mapping.core.marker_observations import ObservationBuffer
 from vacuum_mapping.core.room_session import RoomSession
 from vacuum_mapping.core.types import UNKNOWN, Raster, classify_occupancy
-from vacuum_mapping.map_io import write_map
 from vacuum_mapping.rooms_io import read_rules
+
+MAP_SAVER_SERVICE = '/map_saver/save_map'
+# The unknown grey of the PGM (205) reads as 0.196: a free threshold above it would load unknown cells as free.
+FREE_THRESH, OCCUPIED_THRESH = 0.196, 0.65
 
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -55,6 +62,7 @@ class RoomSegmenterNode(LifecycleNode):
         self.declare_parameter('rules_file', 'config/room_rules.yaml')
         self.declare_parameter('map_name', 'house')
         self.declare_parameter('map_file', '')
+        self.declare_parameter('maps_dir', '')
         self.declare_parameter('start_pose_xyyaw', [0.0, 0.0, 0.0])
         self._session: Optional[RoomSession] = None
         self._raster: Optional[Raster] = None
@@ -69,7 +77,8 @@ class RoomSegmenterNode(LifecycleNode):
     def on_configure(self, state) -> TransitionCallbackReturn:
         log = self.get_logger()
         map_file = self.get_parameter('map_file').value
-        maps_dir = os.path.dirname(os.path.abspath(map_file)) if map_file else 'maps'
+        maps_dir = self.get_parameter('maps_dir').value or (
+            os.path.dirname(os.path.abspath(map_file)) if map_file else 'maps')
         rooms_path = os.path.join(maps_dir, self.get_parameter('map_name').value + '_rooms.yaml')
         rules = self._load_rules(self.get_parameter('rules_file').value)
         pose = tuple(float(v) for v in self.get_parameter('start_pose_xyyaw').value)
@@ -89,6 +98,10 @@ class RoomSegmenterNode(LifecycleNode):
         self._pub_rooms = self.create_lifecycle_publisher(RoomArray, '/myRobot/map/rooms', LATCHED)
         self._pub_telemetry = self.create_lifecycle_publisher(
             DiagnosticArray, '/myRobot/telemetry/room_segmenter', 10)
+        self._pub_notify = self.create_lifecycle_publisher(Notification, '/myRobot/notifications', 10)
+        # Its own group: the save service awaits this client, which a shared exclusive group would never serve.
+        self._saver_group = MutuallyExclusiveCallbackGroup()
+        self._saver = self.create_client(SaveMap, MAP_SAVER_SERVICE, callback_group=self._saver_group)
         self._subs = [
             self.create_subscription(OccupancyGrid, '/map', self._on_map, LATCHED),
             self.create_subscription(MarkerArray, self.get_parameter('observations_topic').value,
@@ -128,8 +141,9 @@ class RoomSegmenterNode(LifecycleNode):
             self.destroy_subscription(sub)
         for srv in self._srvs:
             self.destroy_service(srv)
-        for pub in (self._pub_labels, self._pub_rooms, self._pub_telemetry):
+        for pub in (self._pub_labels, self._pub_rooms, self._pub_telemetry, self._pub_notify):
             self.destroy_publisher(pub)
+        self.destroy_client(self._saver)
         self._session = None
         return TransitionCallbackReturn.SUCCESS
 
@@ -216,21 +230,43 @@ class RoomSegmenterNode(LifecycleNode):
         response.message = 'segmented' if response.success else 'no map received yet or node inactive'
         return response
 
-    def _srv_save(self, request, response):
-        """003-R07 minimal: write the last /map (+ rooms file) and segment it (003-R18)."""
-        if not self._active or self._raster is None:
-            response.success, response.message = False, 'no map received yet or node inactive'
+    async def _srv_save(self, request, response):
+        """003-R07: nav2 map_saver writes /map; this node segments it, which writes the rooms file (003-R18)."""
+        refusal = self._save_refusal()
+        if refusal:
+            response.success, response.message = False, refusal
+            self.get_logger().warning(f'save refused: {refusal}')
             return response
-        yaml_path = os.path.join(self._maps_dir, self.get_parameter('map_name').value + '.yaml')
+        url = os.path.join(self._maps_dir, self.get_parameter('map_name').value)
         try:
             os.makedirs(self._maps_dir, exist_ok=True)
-            write_map(self._raster, yaml_path)
         except OSError as exc:
-            response.success, response.message = False, f'cannot write {yaml_path}: {exc}'
+            response.success, response.message = False, f'cannot create {self._maps_dir}: {exc}'
+            return response
+        result = await self._saver.call_async(SaveMap.Request(
+            map_topic='/map', map_url=url, image_format='pgm', map_mode='trinary',
+            free_thresh=FREE_THRESH, occupied_thresh=OCCUPIED_THRESH))
+        if result is None or not result.result:
+            response.success, response.message = False, f'map_saver could not write {url}'
+            self.get_logger().error(response.message)
             return response
         response.success = self._segment('save')
-        response.message = f'saved {yaml_path}' if response.success else 'saved, segmentation failed'
+        response.message = f'saved {url}.yaml' if response.success else 'saved, segmentation failed'
+        self._notify('MAP_SAVED', f'map saved to {url}.yaml')
         return response
+
+    def _save_refusal(self) -> str:
+        if not self._active or self._raster is None:
+            return 'no map received yet or node inactive'
+        if not self._saver.service_is_ready():
+            return f'{MAP_SAVER_SERVICE} is not available (nav2 map_saver runs in SLAM mode only)'
+        return ''
+
+    def _notify(self, code: str, text: str) -> None:
+        self._pub_notify.publish(Notification(
+            stamp=self.get_clock().now().to_msg(), severity=Notification.INFO, source=self.get_name(),
+            code=code, text=text))
+        self.get_logger().info(f'{code}: {text}')
 
     def _srv_set_label(self, request, response):
         if not self._active:

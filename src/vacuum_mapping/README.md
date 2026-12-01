@@ -1,11 +1,49 @@
 # vacuum_mapping
 
-Spec 003 (mapping). This first slice holds only the **pure-Python cores and file I/O**: no ROS nodes, no
-launch, no simulator, no SLAM. The nodes (`odom_tf_bridge`, `room_segmenter`, `exploration_server`) and
-`mapping.launch.py` come with their own tasks and will wrap these cores (D-18 to D-20).
+Spec 003 (mapping): `mapping.launch.py`, the `room_segmenter` and `exploration_server` nodes and their
+pure-Python cores (D-18 to D-20). SLAM and map files are the native ROS 2 packages (`slam_toolbox`,
+`nav2_map_server`, `nav2_lifecycle_manager`); there is no SLAM or map-server code here.
 
 Dependencies: `numpy`, `pyyaml` (both `exec_depend` in `package.xml`). No scipy or OpenCV (Q-16 is
 unresolved); the segmenter uses only numpy and plain breadth-first searches.
+
+## Mapping
+
+| Mode | `/map` | `map -> my_robot_odom` | Managed nodes |
+|---|---|---|---|
+| SLAM (`map_file` empty) | `slam_toolbox` | `slam_toolbox` | `slam_toolbox`, `map_saver`, `room_segmenter` |
+| `map_file:=<yaml>` | `map_server` | static `map_tf_static`, from `<map>_rooms.yaml` | `map_server`, `room_segmenter` |
+
+`slam_toolbox` is already a LifecycleNode on Jazzy (2.8.5) and Lyrical (2.10.0), so the Nav2 lifecycle manager drives
+it directly. Times are wall time (`use_sim_time` false). Odometry arrives at about 2 Hz and scans at about 5 Hz: a
+scan waits up to `transform_timeout` (at least 1 s) for the odometry TF, in a queue of 10. `sim_slowdown:=f` also
+makes slam_toolbox accept scans and redraw the map `f` times less often.
+
+Map the house by teleoperation (CoppeliaSim running the scene, robot at its start pose, one terminal each). The map
+frame starts where the odometry bridge starts: do not restart the simulator or the bridges while mapping.
+
+```bash
+ros2 launch vacuum_sim_bridge sim_bridges.launch.py
+ros2 launch vacuum_bringup skeleton.launch.py with_ia368ii:=false with_wheel_bridge:=false with_teleop:=false \
+    mapping:=true sim_slowdown:=5 maps_dir:=$HOME/vacuum_maps
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/myRobot/mux/teleop \
+    -p stamped:=false -p speed:=0.2 -p turn:=0.6
+```
+
+Drive slowly and close the loops. Then stop, wait longer than `map_update_interval` (2 s x `sim_slowdown`) and save:
+
+```bash
+ros2 service call /myRobot/map/save std_srvs/srv/Trigger     # house.yaml, house.pgm, house_rooms.yaml in maps_dir
+```
+
+Reuse it (restart everything with the robot back at the start pose), also with `nav:=true`:
+
+```bash
+ros2 launch vacuum_bringup skeleton.launch.py with_ia368ii:=false with_wheel_bridge:=false with_teleop:=false \
+    mapping:=true map_file:=$HOME/vacuum_maps/house.yaml
+```
+
+Do not add `map_tf:=true`: mapping already owns `map -> my_robot_odom` and the launch refuses both.
 
 ## Modules
 
@@ -104,7 +142,11 @@ stand-in for the supervisor watchdog (005-R34) until the supervisor handles `exp
 
 ## Not here yet
 
-The nodes `odom_tf_bridge`, `config/mapping.yaml`, `maps/` and the mapping launch file.
+`odom_tf_bridge` (not needed: the bridge broadcasts the odometry TF), `odom_source:=laser`, the committed House map
+under `maps/`, the check of the first odometry message against the recorded start pose (the odometry restarts at zero,
+so `map_file` mode only warns), and passing `map_loaded` to `exploration_server` (not started by this launch).
+`map_io.write_map` (not used by `save`) writes `free_thresh: 0.25`, with which nav2 `map_server` loads unknown cells as
+free: maps for `map_file` must come from `save` or have `free_thresh` below 0.196.
 The interfaces (`Room`, `RoomArray`, `Explore`, `SetRoomLabel`) are imported from `vacuum_interfaces`
 (the nodes use them); `core/types.py` keeps plain-dataclass mirrors for the pure cores. `GridView` lives in the shared package `src/vacuum_grid` (no ROS); the
 duplicate cell arithmetic of `Raster` is pinned to it by `test/test_grid_conventions.py` and can be merged later.
