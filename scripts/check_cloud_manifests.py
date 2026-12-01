@@ -4,6 +4,7 @@ Splits every <variant>.raw (terraform console output) in OUT_DIR into OUT_DIR/ob
   - every container of every workload has a livenessProbe (009a-R17);
   - no privileged container, hostPath, hostNetwork, container-runtime socket mount, or added capability;
     allowPrivilegeEscalation is false;
+  - the approval dashboard is reachable only by port-forward: no Ingress, no Service, loopback listener (009b-R16);
   - Secrets are never rendered (credentials are supplied out of band) and no env value looks like a credential;
   - the bridge allow-lists (rendered ConfigMap and deploy/bridge/*.json5) contain exactly the two R19 topics of topics.yaml,
     in the right direction, and nothing containing mux or cmd_vel (Art. VI).
@@ -51,10 +52,11 @@ def job_spec(obj: dict):
 
 # Objects of deploy/k8s/cloud-cycle.yaml.tpl and the Mosquitto and MinIO of cloud-sync.yaml.tpl: the stricter 009b-R18 rules apply.
 CLOUD_CYCLE = {"Deployment/dynamodb", "Deployment/ingestion", "Job/cloud-init", "CronJob/trap-generator",
-               "Deployment/mosquitto", "Deployment/policy-store"}
+               "Deployment/mosquitto", "Deployment/policy-store",
+               "Deployment/approval"}
 
 
-def check_object(variant: str, obj: dict, errors: list) -> None:
+def check_object(variant: str, obj: dict, errors: list, strict: bool = False) -> None:
     where = f"{variant}: {obj['kind']}/{obj['metadata']['name']}"
     if obj["kind"] == "Secret":
         errors.append(f"{where}: Secrets must not be rendered (credentials come from outside)")
@@ -66,7 +68,7 @@ def check_object(variant: str, obj: dict, errors: list) -> None:
     if js is not None and (js.get("backoffLimit") is None or not js.get("activeDeadlineSeconds")):
         errors.append(f"{where}: a Job needs backoffLimit and activeDeadlineSeconds")
     for spec in pod_specs(obj):
-        if f"{obj['kind']}/{obj['metadata']['name']}" in CLOUD_CYCLE:   # 009b-R18
+        if strict or f"{obj['kind']}/{obj['metadata']['name']}" in CLOUD_CYCLE:   # 009b-R18
             psc = spec.get("securityContext", {})
             if psc.get("runAsNonRoot") is not True or not psc.get("runAsUser"):
                 errors.append(f"{where}: pod must set runAsNonRoot: true and a runAsUser")
@@ -135,6 +137,61 @@ def check_cloud_cycle(variant: str, manifests: dict, errors: list) -> None:
             errors.append(f"{variant}: {k} must be a NodePort on {port}")
 
 
+def check_approval(variant: str, manifests: dict, errors: list) -> None:
+    """009b-R16: basic auth from a Secret, reachable only by port-forward."""
+    for key, obj in manifests.items():
+        if obj["kind"] == "Ingress":
+            errors.append(f"{variant}: {key}: no Ingress is allowed (009b-R16)")
+        if obj["kind"] == "Service" and obj["spec"].get("selector", {}).get("app") == "approval":
+            errors.append(f"{variant}: {key}: the approval dashboard must have no Service (009b-R16)")
+    dep = manifests.get("Deployment/approval")
+    if not dep:
+        return
+    spec = dep["spec"]["template"]["spec"]
+    env = {e["name"]: e for e in spec["containers"][0].get("env", [])}
+    if env.get("APPROVAL_BIND", {}).get("value") != "127.0.0.1" or any(c.get("ports") for c in spec["containers"]):
+        errors.append(f"{variant}: the approval dashboard must listen on loopback and declare no port (009b-R16)")
+    for name in ("APPROVAL_USER", "APPROVAL_PASSWORD"):
+        if "secretKeyRef" not in env.get(name, {}).get("valueFrom", {}):
+            errors.append(f"{variant}: {name} must come from a Secret (009b-R16)")
+
+
+def check_job(variant: str, obj: dict, errors: list) -> None:
+    """009b-R14, R15: a training or twin Job rendered by scripts/render-job.sh."""
+    kind = obj["metadata"]["labels"]["app"]
+    where = f"{variant}: Job/{obj['metadata']['name']}"
+    check_object(variant, obj, errors, strict=True)
+    spec = obj["spec"]
+    pod = spec["template"]["spec"]
+    if spec.get("backoffLimit") != 0 or pod.get("restartPolicy") != "Never":
+        errors.append(f"{where}: needs backoffLimit 0 and restartPolicy Never")
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", obj["metadata"]["name"]):
+        errors.append(f"{where}: not a valid Job name")
+    c = pod["containers"][0]
+    env = {e["name"]: e for e in c.get("env", [])}
+    entry = {"training": "/repo/rl/scripts/train_job.py", "twin": "/repo/rl/scripts/twin_job.py"}[kind]
+    if c.get("command") != ["python3", entry] or not c.get("image"):
+        errors.append(f"{where}: needs an image and the command python3 {entry}")
+    if not env.get("RUN_ID", {}).get("value"):
+        errors.append(f"{where}: needs RUN_ID")
+    for name in ("S3_ACCESS_KEY", "S3_SECRET_KEY"):
+        if "secretKeyRef" not in env.get(name, {}).get("valueFrom", {}):
+            errors.append(f"{where}: {name} must come from the MinIO Secret")
+
+
+def check_jobs(jobs_dir: str) -> int:
+    errors = []
+    files = sorted(pathlib.Path(jobs_dir).glob("*.json"))
+    if sorted(f.stem for f in files) != ["training", "twin"]:
+        errors.append(f"expected training.json and twin.json, got {[f.name for f in files]}")
+    for f in files:
+        check_job(f.stem, json.loads(f.read_text()), errors)
+    for e in errors:
+        print("FAIL", e)
+    print(f"{len(files)} job manifests checked, {len(errors)} problems")
+    return 1 if errors else 0
+
+
 def main(out_dir: str, topics_file: str, bridge_dir: str) -> int:
     out = pathlib.Path(out_dir)
     errors = []
@@ -160,6 +217,7 @@ def main(out_dir: str, topics_file: str, bridge_dir: str) -> int:
                     errors.append(f"{variant}: cloud allow-list is {al}, expected only {R19_IN} out and {R19_OUT} in")
         if "cloud-sync" in variant:
             check_cloud_cycle(variant, manifests, errors)
+        check_approval(variant, manifests, errors)
         if "Deployment/detector" not in manifests:
             errors.append(f"{variant}: no detector Deployment")
     for name, want in (("robot.json5", {"publishers": [R19_OUT], "subscribers": [R19_IN]}),
@@ -177,4 +235,4 @@ def main(out_dir: str, topics_file: str, bridge_dir: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:4]))
+    sys.exit(check_jobs(sys.argv[2]) if sys.argv[1] == "--jobs" else main(*sys.argv[1:4]))

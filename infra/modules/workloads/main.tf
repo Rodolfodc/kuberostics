@@ -50,6 +50,8 @@ locals {
     image_pull_policy     = var.image_pull_policy
     minio_secret_name     = var.minio_secret_name
     ingestion_secret_name = var.ingestion_secret_name
+    approval_image        = var.approval_image
+    approval_secret_name  = var.approval_secret_name
     dynamodb_volume_size  = var.dynamodb_volume_size
     mqtt_node_port        = var.mqtt_node_port
     s3_node_port          = var.s3_node_port
