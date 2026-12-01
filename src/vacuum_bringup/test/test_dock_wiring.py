@@ -4,6 +4,7 @@ import importlib.util
 import pathlib
 
 import pytest
+import yaml
 from launch import LaunchContext
 from launch.conditions import IfCondition
 from launch.utilities import perform_substitutions
@@ -152,7 +153,7 @@ def test_012_R22_beacon_sim_starts_exactly_one_charging_base_node_with_the_robot
     node = found[0]
     assert node.node_package == 'vacuum_sim_bridge'
     assert perform(ctx, node._Node__node_name) == 'my_robot_charging_base_node'
-    assert [str(p.param_file[0].text) for p in node._Node__parameters][0].endswith('config/robots/myrobot.yaml')
+    assert str(node._Node__parameters[0].param_file[0].text).endswith('config/robots/myrobot.yaml')
     static = [e for e in module.generate_launch_description().entities if isinstance(e, Node)
               and e._Node__node_executable == 'my_robot_charging_base_node']
     assert static == []                                     # the wiring is the only place that adds it
@@ -177,3 +178,19 @@ def test_012_R22_beacon_ia368ii_starts_no_charging_base_node(overrides):
 def test_012_R22_a_robot_without_a_dock_block_gets_no_beacon_node():
     _, ctx = context(dock_strategy='ia368ii', beacon='sim', robot='p3dx')
     assert beacon_nodes(ctx) == []
+
+
+@pytest.mark.parametrize('overrides, expected', [
+    ({}, ('localhost', 23000)),
+    ({'beacon_zmq_host': '10.0.0.7', 'beacon_zmq_port': '23010'}, ('10.0.0.7', 23010)),
+])
+def test_012_R22_the_beacon_node_gets_the_zmq_endpoint_of_the_launch_arguments(overrides, expected):
+    _, ctx = context(dock_strategy='ia368ii', beacon='sim', **overrides)
+    node, = beacon_nodes(ctx)
+    values = {}
+    for entry in node._Node__parameters:
+        if isinstance(entry, dict):
+            for key, value in entry.items():
+                values[perform(ctx, key)] = value
+    host = yaml.safe_load(perform(ctx, values['zmq_host']))          # launch_ros keeps strings YAML-encoded
+    assert (host, values['zmq_port']) == expected

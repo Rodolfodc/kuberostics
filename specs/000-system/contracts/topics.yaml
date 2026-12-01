@@ -628,6 +628,8 @@ parameters:
   skeleton_launch:                  # vacuum_bringup/launch/skeleton.launch.py
     dock_strategy: {type: string, default: "", values: ["", opennav, stub, ia368ii], requirement: 012-R20, note: "empty = the implicit default opennav (D-45): it needs nav:=true with_sequencer:=true and the opennav_docking package, else an ERROR is logged and ia368ii starts; an explicit name that cannot start fails the launch with the reason; an unknown name lists the available ones"}
     beacon: {type: string, default: "", values: ["", sim, ia368ii], requirement: 012-R22, note: "empty = sim (ia368ii after the fallback above); sim remaps the myrobot charging-base outputs to legacy sinks (node-scoped); opennav refuses ia368ii"}
+    beacon_zmq_host: {type: string, default: localhost, requirement: 012-R22, note: "zmq_host of the beacon node the skeleton starts"}
+    beacon_zmq_port: {type: int, default: 23000, requirement: 012-R22, note: "zmq_port of that node"}
     start_docked: {type: string, default: "", values: ["", "true", "false"], requirement: 012-R58, note: "empty = true whenever a dock strategy is active"}
     with_ia368ii: {type: bool, default: true, requirement: 001-R01}
     with_wheel_bridge: {type: bool, default: true, requirement: 001-R13, note: "with wheel_bridge:=stock the bridge also needs with_ia368ii:=true (it comes from the IA368II checkout) and is skipped otherwise; with wheel_bridge:=vacuum it starts whatever with_ia368ii is"}

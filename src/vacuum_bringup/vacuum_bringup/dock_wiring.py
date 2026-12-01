@@ -106,8 +106,10 @@ def beacon_actions(context) -> list:
             get_logger('vacuum_bringup.dock').warning(
                 f'beacon:=sim but the profile of robot {robot!r} has no dock.* block: the beacon node is not started')
         else:
+            endpoint = {'zmq_host': LaunchConfiguration('beacon_zmq_host').perform(context),
+                        'zmq_port': int(LaunchConfiguration('beacon_zmq_port').perform(context))}
             actions.append(Node(package='vacuum_sim_bridge', executable='my_robot_charging_base_node',
-                                name='my_robot_charging_base_node', output='screen', parameters=[path]))
+                                name='my_robot_charging_base_node', output='screen', parameters=[path, endpoint]))
     return actions
 
 
