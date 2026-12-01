@@ -16,7 +16,7 @@ flowchart TB
   end
 
   subgraph LMOPT["lifecycle_manager_optional"]
-    MQB["MQTT bridge"]
+    MQB["cloud_sync<br/>(cloud:=true)"]
   end
 
   subgraph LMNAV["lifecycle_manager_nav (Q-09, started after core by lifecycle_sequencer)"]
