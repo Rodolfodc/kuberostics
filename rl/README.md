@@ -149,11 +149,34 @@ disc needs the obstacle at 0.48 m from the axle for a 0.30 m advance while succe
 column `ahead m` (median free straight distance at the end pose) shows the same thing continuously. This makes the
 `free_after` guard of 008-R23 very weak as specified; see "Open points" in the report.
 
+## Cloud Jobs (spec 009b)
+
+The training and twin Jobs of `deploy/k8s/{training,twin}-job.yaml.tpl` run `scripts/train_job.py` and
+`scripts/twin_job.py` in the image built from the repository root (it carries the code, `rl/Dockerfile` does not):
+
+```bash
+docker build -f rl/cloud.Dockerfile -t vacuum-cloud-rl:local .      # then k3d image import
+```
+
+- Traps (`envs/traps.py`): `base_link` at the origin facing +x; the robot is backed off or pushed into contact along x.
+  Traps that cannot be placed or are already front-clear are skipped and counted. The env config keys `traps` and
+  `trap_fraction` mix them with synthetic starts; without them nothing changes.
+- Budget: `configs/cloud_job.yaml`, or `--timesteps`, `--generations`, `--max-minutes`, `--workers`, `--trap-fraction`
+  after the entry point in `scripts/render-job.sh training <run id> python3 /repo/rl/scripts/train_job.py ...`.
+- A `RUN_ID` is never overwritten. Besides the files of 009b-R14 the candidate holds `golden.json`, for the parity part
+  of 008-R23 (at least 200 rows). `train.json` and `eval.json` list the trap ids used; trap objects above 64 KiB are skipped.
+- `eval.json` `pass` is the 008-R23 rule on the held-out traps. Approving a failing candidate is the dashboard's manual
+  override.
+- Limits: a trap made from one front scan has nothing behind the robot, so reversing is optimistic; the robot is the
+  `myrobot` model whatever the trap's profile; the 2D model is not calibrated.
+- `S3_ENDPOINT=file:///dir` replaces MinIO with a directory (`<dir>/<bucket>/<key>`) for a local dry run.
+
 ## Layout
 
 ```
 Dockerfile, requirements.txt, requirements.lock.txt, run.sh   the training image and how to run in it
 configs/robot.yaml                                            the robot (this file's section above)
+envs/                                                         trap starts and the train / held-out split (009b)
 escape_rl/                                                    the 2D environment (importable package; render.py and viewer.py are the optional window)
 scripts/                                                      train, evaluate, export, list_runs, tensorboard
 tests/                                                        pytest, run with rl/run.sh python -m pytest
