@@ -48,6 +48,12 @@ def read_cpu_budget(path: str = '/sys/fs/cgroup/cpu.max') -> int:
     return cpu_budget(text, len(os.sched_getaffinity(0)))
 
 
+def es_minutes(configured_min: float, total_min: float, elapsed_s: float) -> float:
+    """Time cap of the strategy: what the job's total budget leaves after the stages already run, never more than
+    configured. Zero still validates and exports the PPO policy, so the Job ends with a candidate."""
+    return max(0.0, min(configured_min, total_min - elapsed_s / 60.0))
+
+
 def fetch_traps(store, heldout: bool, max_traps: int) -> Tuple[List[dict], dict]:
     """The train or the held-out traps. The split is decided from the object name, so a trap of the other side is never
     downloaded (009b-R13); a document whose `trap_id` differs from its name is dropped, or it could cross the split."""

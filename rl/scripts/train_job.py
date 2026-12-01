@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -97,12 +98,22 @@ def only_run(runs_dir: Path, name: str) -> Path:
     return hits[0]
 
 
-def train(configs: dict, runs_dir: Path, run=run_script):
-    """PPO, then the strategy started from its best checkpoint. Returns the two run directories."""
+def cap_strategy(es_config: Path, total_min: float, elapsed_s: float) -> float:
+    """Rewrites the strategy's time cap for the time that is left. Returns the cap."""
+    es = yaml.safe_load(es_config.read_text())
+    es['es']['max_minutes'] = cloud.es_minutes(es['es']['max_minutes'], total_min, elapsed_s)
+    es_config.write_text(yaml.safe_dump(es, sort_keys=False))
+    return es['es']['max_minutes']
+
+
+def train(configs: dict, runs_dir: Path, run=run_script, total_min: float = float('inf'), clock=time.monotonic):
+    """PPO, then the strategy started from its best checkpoint. Returns the two run directories and the strategy's cap."""
+    started = clock()
     run(['train.py', '--config', str(configs['ppo'])], runs_dir)
     ppo_run = only_run(runs_dir, PPO_NAME)
+    es_cap = cap_strategy(configs['es'], total_min, clock() - started)
     run(['train_es.py', '--config', str(configs['es']), '--init', ppo_run.name], runs_dir)
-    return ppo_run, only_run(runs_dir, ES_NAME)
+    return ppo_run, only_run(runs_dir, ES_NAME), es_cap
 
 
 def candidate_of(es_run: Path):
@@ -133,7 +144,7 @@ def main(argv=None, env=os.environ, store=None, run=run_script) -> int:
     work = Path(tempfile.mkdtemp(prefix='job_%s_' % run_id, dir=runs_root))
     workers = args.workers or cloud.read_cpu_budget()
     configs = write_configs(job, docs, work, args.seed, workers)
-    ppo_run, es_run = train(configs, work / 'runs', run)
+    ppo_run, es_run, es_cap = train(configs, work / 'runs', run, job['total_minutes'])
 
     weights, golden, summary = candidate_of(es_run)
     doc = {'run_id': run_id, 'git_sha': env.get('RL_GIT_SHA', 'unknown'),
@@ -141,7 +152,8 @@ def main(argv=None, env=os.environ, store=None, run=run_script) -> int:
            'robot_overrides': configs['robot_overrides'],
            'traps': {**counts, 'set_sha256': cloud.trap_set_sha256(docs), 'trap_fraction': job['traps']['trap_fraction']},
            'budget': {'ppo_timesteps': job['ppo']['total_timesteps'], 'es': job['es'], 'workers': workers,
-                      'val_episodes': job['val_episodes'], 'es_generations_run': summary.get('generations')},
+                      'val_episodes': job['val_episodes'], 'es_max_minutes_used': es_cap,
+                      'es_generations_run': summary.get('generations')},
            'ppo_run': ppo_run.name, 'es_run': es_run.name, 'best_val': summary.get('best_val'),
            'parity': summary['parity']}
     digest = cloud.upload_candidate(store, run_id, weights, golden, doc)

@@ -10,11 +10,12 @@ traps:
   trap_fraction: 0.5           # share of the training and validation episodes that start in a train trap
   max_traps: 500               # per side of the split, in name order
 
+total_minutes: 330             # the strategy gets at most what PPO leaves of this; the Job is killed at 360
 ppo:
-  total_timesteps: 1000000     # about 40 min on 4 CPUs with synthetic scenarios only
+  total_timesteps: 1000000     # about 40 min with synthetic scenarios; a 200-disc trap steps about 4 times slower
 es:
   generations: 200
-  max_minutes: 150             # whichever comes first
+  max_minutes: 150             # whichever comes first, and within total_minutes
 val_episodes: 1000             # checkpoint selection (validation seeds, train traps only)
 
 twin:

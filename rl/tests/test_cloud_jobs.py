@@ -88,6 +88,12 @@ def test_cpu_budget_follows_the_cgroup_limit():
     assert cloud.cpu_budget(None, 2) == 2
 
 
+def test_strategy_gets_only_the_time_ppo_leaves():                       # 009b-R14
+    assert cloud.es_minutes(150, 330, 60 * 60) == 150
+    assert cloud.es_minutes(150, 330, 250 * 60) == 80
+    assert cloud.es_minutes(150, 330, 400 * 60) == 0
+
+
 def test_verdict_is_the_r23_rule():                                      # 009b-R15, 008-R23
     def stats(success, free):
         return {'n': 10, 'success_rate': success, 'free_after_rate': free}
