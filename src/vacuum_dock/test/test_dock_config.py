@@ -110,3 +110,4 @@ def test_012_R09_R11_the_approach_controller_keeps_collision_detection_on_and_al
         controller = yaml.safe_load(handle)['docking_server']['ros__parameters']['controller']
     assert controller['use_collision_detection'] is True
     assert controller['k_delta'] == 3.0 and controller['v_linear_max'] == 0.25
+    assert controller['dock_collision_threshold'] == 0.4

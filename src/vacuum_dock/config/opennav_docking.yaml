@@ -31,4 +31,8 @@ docking_server:
       v_angular_max: 0.75
       k_delta: 3.0                         # stock 2.0: aligns the heading sooner in the 0.59 m pocket (success checks
       use_collision_detection: true        # distance only, and the undock backs out along the end heading, 012-R09)
+      # stock 0.3, not checked within this distance of the approach target (0.25 m past the dock pose) or of the
+      # undock start. The docked base is 0.18 m from the wall and 0.155 m from the dock face, inside the 0.18 m
+      # footprint radius, so the last 0.15 m would be reported as a collision. The side walls stay checked before it.
+      dock_collision_threshold: 0.4
       transform_tolerance: 0.1             # stock value, written here so that sim_slowdown can scale it
