@@ -9,7 +9,9 @@ CoppeliaSim 4.10.0 GUI mode with the display off, same House copy, dock and robo
 `external_detection_timeout` 11, `signal_timeout_s` 6.6, `dock_feedback_stale_s` 110, `undock_timeout_s` 660,
 `use_collision_detection` true, `dock_collision_threshold` 0.4, `k_delta` 3.0, plugin `SimpleNonChargingDock`.
 
-**Verdict: the three scenarios work on the stock code; two defects remain and one new edge case was found.**
+**Verdict:** the isolated matrix passes; the supervisor cycle reaches CHARGED 2/2, but its closing undock was never
+completed on stock limits (cancelled by `stop` once, cut by the injected limit once); undock from a docked start passed 2
+of 3. Defects 3 and 7 remain in part.
 
 | Scenario | Result |
 |---|---|
@@ -40,14 +42,15 @@ which succeeded.
 | 4 timeouts not scaled | fixed (values read back; undock goal accepted with the long limit) |
 | 5 watchdog kills slow undock | not seen again (26 s undocks; the scaled 110 s bound alone would also pass them) |
 | 6 unbounded undock retries | fixed (injected failure) |
-| 7 stranded after an interrupted undock | fixed for AUTODOCKING after a failed undock; **edge case below**; battery interrupt during an undock not exercised |
+| 7 stranded after an interrupted undock | **remains in a variant (below)**; failed undock then `stop` returns to the dock; battery interrupt during an undock not exercised |
 | 8 final heading, blind undock, pocket collisions | fixed in effect: yaw at most 0.007 rad, no abort, no overlap; the undock is still blind |
 
 ### Open, for ros-dev
 
+- **TF gap abort.** 1 of 9 undocks left at the stock limit (first goal of the session) ended FAILED_TO_CONTROL, see above.
 - **False "no beam" readings (defect 3).** `vacuum_sim_bridge/beacon_core.py` `_read` (lines 45 to 48) returns
-  `(0.0, 0.0)` on one missing strength signal. The bridge clears the signal and can poll again before the scene script
-  has run, so a docked, static robot published 74 of 215 strengths as 0.0 (34 %). In the matrix undocks 389 of 973 were
+  `(0.0, 0.0)` on one missing strength signal. Probably (not verified) the bridge clears the signal and polls again
+  before the scene script has run. Measured: a docked, static robot published 74 of 215 strengths as 0.0 (34 %). In the matrix undocks 389 of 973 were
   0.0, against 21 to 25 % on the old code. The static detected pose alternated by 5 mm. Docking still succeeded.
   Suggestion: report no beam only after several misses or a time bound.
 - **Stop within a few seconds of start strands the robot.** `vacuum_supervisor/dock_rows.py` line 91
@@ -56,7 +59,7 @@ which succeeded.
   undock, and `_after_cancel` sends no dock goal for CHARGING or CHARGED. The robot stayed 0.19 m out (sensor 0.27 m),
   submode NONE, mode CHARGED. Seen once.
 
-Not run: `dock_strategy:=ia368ii`, Lyrical, a map with the house walls, Nav2 inflation at the pocket.
+Not run: dock from the docked pose, `dock_strategy:=ia368ii`, Lyrical, a map with the house walls, Nav2 inflation at the pocket.
 
 Steps: `dock_run_up.sh`; `SIM_HEADLESS=0 tools/sim.sh start`; `dock_run_sim.py load-robot`; `dock_scene_setup.py add`
 and `dock-robot`; `dock_run_sim.py start-paused`; `dock_run_stack.sh`; `resume`; `display off`; `dock_run_goal.py
