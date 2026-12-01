@@ -22,6 +22,16 @@ makes slam_toolbox accept scans and redraw the map `f` times less often.
 Map the house by teleoperation (CoppeliaSim running the scene, robot at its start pose, one terminal each). The map
 frame starts where the odometry bridge starts: do not restart the simulator or the bridges while mapping.
 
+In every terminal first (a private domain, 231 = the manual live-simulator one of spec 000 section 7, so that no other
+graph on this host can drive the robot):
+
+```bash
+source /opt/ros/$ROS_DISTRO/setup.bash && source install/setup.bash
+export ROS_DOMAIN_ID=231 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+```
+
+Then:
+
 ```bash
 ros2 launch vacuum_sim_bridge sim_bridges.launch.py
 ros2 launch vacuum_bringup skeleton.launch.py with_ia368ii:=false with_wheel_bridge:=false with_teleop:=false \
@@ -30,7 +40,9 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/myR
     -p stamped:=false -p speed:=0.2 -p turn:=0.6
 ```
 
-Drive slowly and close the loops. Then stop, wait longer than `map_update_interval` (2 s x `sim_slowdown`) and save:
+Drive slowly, turn slowly (or stop to rotate: scan and odometry are stamped after separate simulator reads, so fast
+turns can smear walls) and close the loops. The stop lock is off at start-up and without a mode publisher the
+supervisor stays idle, so teleop drives. Then stop, wait longer than `map_update_interval` (2 s x `sim_slowdown`) and save:
 
 ```bash
 ros2 service call /myRobot/map/save std_srvs/srv/Trigger     # house.yaml, house.pgm, house_rooms.yaml in maps_dir
