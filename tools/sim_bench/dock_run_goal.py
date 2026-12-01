@@ -74,7 +74,7 @@ t0, s0 = time.time(), truth['sim']
 out = open(f'/ws/log_run/{a.label}.jsonl', 'w', buffering=1)
 last = {}
 events = []
-counts = {'stuck': 0, 'dock_cmds': 0, 'dock_cmds_moving': 0}
+counts = {'stuck': 0, 'dock_cmds': 0, 'dock_cmds_moving': 0, 'strength_msgs': 0, 'strength_zero': 0}
 extremes = {'min_clear_side': None, 'max_abs_y': 0.0}
 
 
@@ -144,6 +144,8 @@ def telemetry(name):
 qos1 = QoSProfile(depth=1)
 node.create_subscription(Odometry, '/myrobot/odom', on_odom, 10)
 def on_strength(m):
+    counts['strength_msgs'] += 1
+    counts['strength_zero'] += int(m.data == 0.0)
     last['strength'] = round(m.data, 3)
     change('near_base', m.data > 0.8)       # the rule of behaviour_server: where CHARGING would flip in AUTODOCKING
 

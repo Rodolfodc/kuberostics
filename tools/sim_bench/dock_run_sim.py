@@ -101,6 +101,7 @@ def beacon_table():
                 d, bearing, err, 1 - d / 2, 'none' if s is None else '%.3f' % s, 'none' if ang is None else '%.3f' % ang))
     finally:
         sim.stopSimulation()
+        sim.setStepping(False)      # a client that leaves with stepping on freezes the next run and the Remote API
 
 
 if a.cmd == 'load-robot':
