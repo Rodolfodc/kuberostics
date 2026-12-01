@@ -19,41 +19,58 @@ it directly. Times are wall time (`use_sim_time` false). Odometry arrives at abo
 scan waits up to `transform_timeout` (at least 1 s) for the odometry TF, in a queue of 10. `sim_slowdown:=f` also
 makes slam_toolbox accept scans and redraw the map `f` times less often.
 
-Map the house by teleoperation (CoppeliaSim running the scene, robot at its start pose, one terminal each). The map
-frame starts where the odometry bridge starts: do not restart the simulator or the bridges while mapping.
+### Map the house by teleoperation
 
-In every terminal first (a private domain, 231 = the manual live-simulator one of spec 000 section 7, so that no other
-graph on this host can drive the robot):
+Local only (needs CoppeliaSim). `REPO` = the checkout that holds `.sim/myRobotLaserFixed.ttm` (see `models/README.md`;
+the House scene has no robot) and `.venv`; `WS` = the checkout with this package.
 
-```bash
-source /opt/ros/$ROS_DISTRO/setup.bash && source install/setup.bash
-export ROS_DOMAIN_ID=231 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-```
-
-Then:
+Host, simulator (one live session at a time: one simulator on port 23000, ROS domain 231, the manual live-simulator
+domain of spec 000 section 7). The setup script puts the robot at the living-room centre and starts the simulation:
 
 ```bash
-ros2 launch vacuum_sim_bridge sim_bridges.launch.py
-ros2 launch vacuum_bringup skeleton.launch.py with_ia368ii:=false with_wheel_bridge:=false with_teleop:=false \
-    mapping:=true sim_slowdown:=5 maps_dir:=$HOME/vacuum_maps
-ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/myRobot/mux/teleop \
-    -p stamped:=false -p speed:=0.2 -p turn:=0.6
+cd $REPO
+SIM_HEADLESS=0 tools/sim.sh start
+.venv/bin/python tools/sim_bench/bridge_live_setup.py
 ```
 
-Drive slowly, turn slowly (or stop to rotate: scan and odometry are stamped after separate simulator reads, so fast
+Container (`--network host`; the domain set here reaches every `docker exec`; `/maps` survives the container):
+
+```bash
+mkdir -p $HOME/vacuum_maps
+docker run -d --name slammap-jazzy --network host --cpus=4 -e ROS_DOMAIN_ID=231 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+  -v $WS:/repo:ro -v $HOME/vacuum_maps:/maps --entrypoint sleep osrf/ros:jazzy-desktop-full infinity
+docker exec slammap-jazzy bash -c 'mkdir -p /ws/src && cp -r /repo/src/vacuum_* /ws/src/ && cd /ws && apt-get update -qq &&
+  { [ -f /etc/ros/rosdep/sources.list.d/20-default.list ] || rosdep init; } && rosdep update --rosdistro jazzy &&
+  rosdep install --from-paths src --ignore-src -r -y && apt-get install -y -qq python3-pip &&
+  pip install --break-system-packages coppeliasim-zmqremoteapi-client &&
+  source /opt/ros/jazzy/setup.bash && colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3'
+```
+
+Three terminals, in this order (each stays open):
+
+```bash
+# 1: bridges (they define the origin of the map: do not restart them or the simulator while mapping)
+docker exec -it slammap-jazzy bash -c 'source /ws/install/setup.bash; ros2 launch vacuum_sim_bridge sim_bridges.launch.py'
+# 2: twist_mux, supervisor, safety nodes and mapping
+docker exec -it slammap-jazzy bash -c 'source /ws/install/setup.bash; ros2 launch vacuum_bringup skeleton.launch.py \
+    with_ia368ii:=false with_wheel_bridge:=false with_teleop:=false mapping:=true sim_slowdown:=5 maps_dir:=/maps'
+# 3: teleoperation
+docker exec -it slammap-jazzy bash -c 'source /ws/install/setup.bash; ros2 run teleop_twist_keyboard teleop_twist_keyboard \
+    --ros-args -r cmd_vel:=/myRobot/mux/teleop -p stamped:=false -p speed:=0.2 -p turn:=0.6'
+```
+
+Drive slowly, turn slowly or stop to rotate (scan and odometry are stamped after separate simulator reads, so fast
 turns can smear walls) and close the loops. The stop lock is off at start-up and without a mode publisher the
-supervisor stays idle, so teleop drives. Then stop, wait longer than `map_update_interval` (2 s x `sim_slowdown`) and save:
+supervisor stays idle, so teleop drives. Then stop, wait longer than `map_update_interval` (2 s x `sim_slowdown`) and
+save `house.yaml`, `house.pgm` and `house_rooms.yaml` to `$HOME/vacuum_maps` (written by root):
 
 ```bash
-ros2 service call /myRobot/map/save std_srvs/srv/Trigger     # house.yaml, house.pgm, house_rooms.yaml in maps_dir
+docker exec slammap-jazzy bash -c 'source /ws/install/setup.bash; ros2 service call /myRobot/map/save std_srvs/srv/Trigger'
 ```
 
-Reuse it (restart everything with the robot back at the start pose), also with `nav:=true`:
-
-```bash
-ros2 launch vacuum_bringup skeleton.launch.py with_ia368ii:=false with_wheel_bridge:=false with_teleop:=false \
-    mapping:=true map_file:=$HOME/vacuum_maps/house.yaml
-```
+Reuse it: restart the simulator, the setup script (same start pose) and terminal 1, then in terminal 2 replace
+`sim_slowdown:=5 maps_dir:=/maps` with `map_file:=/maps/house.yaml` (add `nav:=true with_sequencer:=true
+sim_slowdown:=<f>` for navigation). When done: `docker rm -f slammap-jazzy` and `tools/sim.sh stop`.
 
 Do not add `map_tf:=true`: mapping already owns `map -> my_robot_odom` and the launch refuses both.
 
