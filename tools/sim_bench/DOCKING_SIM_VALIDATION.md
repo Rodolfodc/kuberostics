@@ -13,12 +13,12 @@ CoppeliaSim 4.10.0 GUI mode with the display off, same House copy, dock and robo
 
 | Scenario | Result |
 |---|---|
-| Matrix, isolated goals, poses A, B, C x 2 (undock limit 60 s) | dock 6/6, 0 retries; undock 6/6; 0 collision aborts; 0 StuckEvent; 0 of 58 to 88 replayed poses per trace overlap `/house` |
+| Matrix, isolated goals, poses A, B, C x 2 (undock limit 60 s) | dock 6/6, 0 retries; undock 6/6; 0 collision aborts; 0 StuckEvent; no replayed pose overlaps `/house` (27 to 88 per trace) |
 | Supervisor cycle (undock, cover, battery 0.50, dock, CHARGING, CHARGED) | 2/2; DockRobot succeeds first attempt |
 | CHARGING flip, sensor distance to the dock point | 0.32 and 0.40 m (cycles), 0.40 m (injected-failure return) |
 | Undock from the docked pose, never-docked server | accepted 3/3, succeeded 2/3 |
 
-Matrix: dock 58 to 87 wall s (10.7 to 15.3 sim s), end offset at most 1 mm, end yaw at most 0.007 rad, sensor distance
+Matrix: dock 58 to 87 wall s (10.7 to 15.3 sim s), end lateral offset at most 1 mm, end yaw at most 0.007 rad, sensor distance
 0.08 to 0.10 m, first strength above 0.8 at 0.39 to 0.40 m. Undock 26 wall s, ends 1.05 to 1.07 m out, yaw at most
 0.11 rad (B2). Dock-phase poses of the first cycle and of the injected-failure session also show no overlap.
 
