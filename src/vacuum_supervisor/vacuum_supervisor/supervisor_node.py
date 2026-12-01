@@ -379,14 +379,14 @@ class SupervisorNode(LifecycleNode):
         self._apply(self._machine.on_explore_result(success=ok))   # aborted or cancelled by the server: failed
 
     def _on_explore_lost(self, reason: str, now: float) -> None:
-        self.get_logger().error(f'explore server lost ({reason}): cancelling /navigate_to_pose, action failed')
         self._explore_seq += 1                        # a late result of the lost goal is stale
         handle, self._explore_handle = self._explore_handle, None
+        self._cancel_nav_for_loss(now)
         if handle is not None:
             handle.cancel_goal_async()                # best effort: the server may be gone
-        self._drop_nav_cancel_request()
-        self._cancel_window.start(now)
-        self._try_cancel_nav(now)
+        silence = self._explore_watchdog.last_silence_s
+        self.get_logger().error(f'explore server lost ({reason}, silent for {silence:.2f} s): '
+                                'cancelled /navigate_to_pose, action failed')
         self._apply(self._machine.on_explore_result(success=False))   # continues with the partial map
 
     # ---------------------------------------------------------------- watchdog (005-R34)
@@ -403,18 +403,24 @@ class SupervisorNode(LifecycleNode):
         self._dock_goals.watch(now)
 
     def _on_cover_lost(self, reason: str, now: float) -> None:
-        self.get_logger().error(f'cover_room server lost ({reason}): cancelling /navigate_to_pose, action failed')
         self._cover_seq += 1                          # a late result of the lost goal is stale
         handle, self._cover_handle = self._cover_handle, None
+        self._cancel_nav_for_loss(now)
         if handle is not None:
             handle.cancel_goal_async()                # best effort: the server may be gone
+        self.get_logger().error(f'cover_room server lost ({reason}, silent for {self._watchdog.last_silence_s:.2f} s): '
+                                'cancelled /navigate_to_pose, action failed')
+        self._apply(self._machine.on_cover_result(success=False))     # treated as a failed action (005-R30 rows)
+
+    def _cancel_nav_for_loss(self, now: float) -> None:
+        """Sends the cancel-all of a lost server. Nothing on the way here may log (005-R34): an rclpy log call looks
+        up its caller with many GIL-releasing system calls and was measured to block for seconds on Lyrical."""
         # A new cover_room goal is held by _try_send_cover_room (CancelWindow.holds) while this window is pending
         # (<= nav_cancel_s), so the cancel-all and its retries cannot hit the Nav2 goals of a new coverage.
         # Every call site of the window uses time.monotonic().
         self._drop_nav_cancel_request()              # a request left unanswered by an earlier loss must not block
         self._cancel_window.start(now)
         self._try_cancel_nav(now)
-        self._apply(self._machine.on_cover_result(success=False))     # treated as a failed action (005-R30 rows)
 
     def _drop_nav_cancel_request(self) -> None:
         fut, self._nav_cancel_future = self._nav_cancel_future, None
@@ -438,9 +444,9 @@ class SupervisorNode(LifecycleNode):
         self._drop_nav_cancel_request()
         self._nav_cancels += 1
         self._nav_cancel_sent_at = now
-        self.get_logger().warning('cancelling all navigate_to_pose goals')
         self._nav_cancel_future = self._nav_cancel_client.call_async(CancelGoal.Request())
         self._nav_cancel_future.add_done_callback(self._on_nav_cancel_done)
+        self.get_logger().warning('cancelling all navigate_to_pose goals')     # after the send (005-R34)
 
     def _on_nav_cancel_done(self, future) -> None:
         if future is not self._nav_cancel_future:
@@ -451,8 +457,8 @@ class SupervisorNode(LifecycleNode):
         except Exception as exc:                      # noqa: B902
             self.get_logger().error(f'navigate_to_pose cancel failed: {exc!r}')
             return                                    # the window decides whether to retry
+        self._cancel_window.done()                    # before the log: it may outlast the window
         self.get_logger().info(f'navigate_to_pose cancel answered (return_code {code})')
-        self._cancel_window.done()
 
     # ---------------------------------------------------------------- docking request (005-R30)
     def _configure_dock_client(self) -> None:
