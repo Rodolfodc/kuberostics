@@ -23,6 +23,16 @@ from typing import Callable, Optional, Tuple
 from vacuum_sim_bridge.dock_profile import DockProfile, wrap_angle
 
 BEACON_SIGNAL = 'Beacon'
+# Wall seconds at sim_slowdown 1: a few polls and simulation steps, below the 0.6 s signal timeout of the estimator
+# (012-R30). The simulation step grows with the slowdown, and so do both.
+BEAM_HOLD_S = 0.5
+
+
+def beam_hold_for(sim_slowdown: float) -> float:
+    """`beam_hold_s` for a simulator `sim_slowdown` times slower than real time (>= 1.0, finite)."""
+    if not (math.isfinite(sim_slowdown) and sim_slowdown >= 1.0):
+        raise ValueError(f'sim_slowdown must be a finite number >= 1.0, got {sim_slowdown!r}')
+    return BEAM_HOLD_S * sim_slowdown
 
 
 class BeaconBridge:

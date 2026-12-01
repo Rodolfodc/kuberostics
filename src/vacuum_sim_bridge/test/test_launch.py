@@ -3,6 +3,8 @@ Requirement: 001-R23."""
 import importlib.util
 import os
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -73,3 +75,13 @@ def test_011_R01_unknown_robot_fails_at_startup_listing_the_available_names():
 
 def test_011_R01_a_params_file_overrides_the_profile_and_robot_only_names_it():
     assert _module().resolve_params(_context(robot='nope', params_file='/tmp/custom.yaml')) == '/tmp/custom.yaml'
+
+
+@pytest.mark.parametrize('configs, expected', [({}, 0.5), ({'sim_slowdown': '11'}, 5.5)])
+def test_012_R34_the_beacon_node_gets_the_hold_time_scaled_by_sim_slowdown(configs, expected):
+    from launch.utilities import perform_substitutions
+    node, = [n for n in _bridge_nodes(**configs) if n.node_executable == 'my_robot_charging_base_node']
+    context = _context(**configs)
+    values = {perform_substitutions(context, key): value for entry in node._Node__parameters
+              if isinstance(entry, dict) for key, value in entry.items()}
+    assert values['beam_hold_s'] == pytest.approx(expected)
