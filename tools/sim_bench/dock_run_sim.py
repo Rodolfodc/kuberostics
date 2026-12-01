@@ -4,7 +4,7 @@ a scene). Needs /chargingBase (dock_scene_setup.py add) for `table`. World frame
 the world direction of the robot front in degrees (the model front is local +y, so model yaw = heading - 90).
 
   dock_run_sim.py load-robot [--model .sim/myRobotLaserFixed.ttm]   (simulation stopped)
-  dock_run_sim.py state | start-paused | resume | stop | rtf [--seconds 20]
+  dock_run_sim.py state | start-paused | pause | resume | stop | rtf [--seconds 20]
   dock_run_sim.py display on|off
   dock_run_sim.py pose
   dock_run_sim.py teleport X Y --heading H
@@ -23,7 +23,7 @@ PORT = 23000
 ROBOT_Z = 0.08
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument('cmd', choices=['load-robot', 'state', 'start-paused', 'resume', 'stop', 'rtf', 'display', 'pose',
+ap.add_argument('cmd', choices=['load-robot', 'state', 'start-paused', 'pause', 'resume', 'stop', 'rtf', 'display', 'pose',
                                 'teleport', 'collide', 'table'])
 ap.add_argument('values', nargs='*')
 ap.add_argument('--heading', type=float, default=90.0)
@@ -117,6 +117,10 @@ elif a.cmd == 'start-paused':
     time.sleep(1.0)
     sim.pauseSimulation()
     time.sleep(1.0)
+    print(describe_pose())
+elif a.cmd == 'pause':
+    sim.pauseSimulation()
+    time.sleep(3.0)
     print(describe_pose())
 elif a.cmd == 'resume':
     sim.startSimulation()

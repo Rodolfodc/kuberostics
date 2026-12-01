@@ -20,7 +20,7 @@ import rclpy
 from action_msgs.msg import GoalStatusArray
 from coppeliasim_zmqremoteapi_client import RemoteAPIClient
 from diagnostic_msgs.msg import DiagnosticArray
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import DockRobot, UndockRobot
 from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
@@ -151,6 +151,20 @@ def on_strength(m):
 
 
 node.create_subscription(Float32, '/myRobot/charging_base/strengthSignal', on_strength, qos1)
+gaps = {'detected_msgs': 0, 'max_gap_s': 0.0, 'prev': None}
+
+
+def on_detected(m):
+    t = time.time()
+    if gaps['prev'] is not None:
+        gaps['max_gap_s'] = max(gaps['max_gap_s'], round(t - gaps['prev'], 2))
+    gaps['prev'] = t
+    gaps['detected_msgs'] += 1
+    last['detected'] = [round(m.pose.position.x, 3), round(m.pose.position.y, 3),
+                        round(2 * math.atan2(m.pose.orientation.z, m.pose.orientation.w), 3)]
+
+
+node.create_subscription(PoseStamped, '/myRobot/dock/detected_pose', on_detected, 10)
 node.create_subscription(Float32, '/myRobot/charging_base/relativeAngle',
                          lambda m: last.__setitem__('angle', round(m.data, 3)), qos1)
 node.create_subscription(Twist, '/myRobot/mux/docking', on_mux, 10)
@@ -180,7 +194,7 @@ def spin(seconds, until=None):
         rclpy.spin_once(node, timeout_sec=0.05)
         if time.time() - sampled[0] >= 1.0:
             sampled[0] = time.time()
-            event('sample', cmd_vel=last.get('cmd_vel'), mux_docking=last.get('mux_docking'), angle=last.get('angle'))
+            event('sample', cmd_vel=last.get('cmd_vel'), mux_docking=last.get('mux_docking'), angle=last.get('angle'), detected=last.get('detected'))
         if until is not None and until():
             return True
     return False
@@ -255,7 +269,7 @@ d = sensor_distance()
 x, y = truth['world']
 result.update(end_pose=[round(v, 3) for v in last.get('pose', ())], end_world=[round(x, 3), round(y, 3)],
               end_sensor_d=None if d is None else round(d, 3), end_strength=last.get('strength'), end_angle=last.get('angle'),
-              max_abs_y_in_pocket=round(extremes['max_abs_y'], 3), publishers=publishers(), other_mux=mux_seen, **counts)
+              max_abs_y_in_pocket=round(extremes['max_abs_y'], 3), publishers=publishers(), other_mux=mux_seen, detected_msgs=gaps['detected_msgs'], detected_max_gap_s=gaps['max_gap_s'], **counts)
 result['transitions'] = [{k: e[k] for k in ('t', 'event', 'value', 'sensor_d', 'strength')} for e in events
                          if e['event'] in ('mode', 'submode', 'charging', 'phase', 'near_base', 'lock_stop')]
 out.write(json.dumps({'summary': result}) + '\n')
