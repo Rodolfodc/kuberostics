@@ -56,7 +56,7 @@ class FakeRobot(Node):
     def __init__(self, scan_hz=5.0, odom_hz=2.0, **kwargs):
         super().__init__('fake_robot', **kwargs)
         self._start = time.monotonic()
-        # 1 cm of range noise: exact ranges put a wall on the edge of the map's bounding box, where Karto drops it
+        # 1 cm of range noise: with exact ranges the walls at the far edges of the map were missing
         self._noise = np.random.default_rng(1)
         self._scan = self.create_publisher(LaserScan, '/scan', 10)
         self._tf = TransformBroadcaster(self)

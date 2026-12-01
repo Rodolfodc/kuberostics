@@ -145,8 +145,6 @@ stand-in for the supervisor watchdog (005-R34) until the supervisor handles `exp
 `odom_tf_bridge` (not needed: the bridge broadcasts the odometry TF), `odom_source:=laser`, the committed House map
 under `maps/`, the check of the first odometry message against the recorded start pose (the odometry restarts at zero,
 so `map_file` mode only warns), and passing `map_loaded` to `exploration_server` (not started by this launch).
-`map_io.write_map` (not used by `save`) writes `free_thresh: 0.25`, with which nav2 `map_server` loads unknown cells as
-free: maps for `map_file` must come from `save` or have `free_thresh` below 0.196.
 The interfaces (`Room`, `RoomArray`, `Explore`, `SetRoomLabel`) are imported from `vacuum_interfaces`
 (the nodes use them); `core/types.py` keeps plain-dataclass mirrors for the pure cores. `GridView` lives in the shared package `src/vacuum_grid` (no ROS); the
 duplicate cell arithmetic of `Raster` is pinned to it by `test/test_grid_conventions.py` and can be merged later.

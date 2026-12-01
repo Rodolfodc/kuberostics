@@ -18,6 +18,7 @@ plain:
   my_robot_vision_node: {kind: plain, reason: "vacuum_sim_bridge, same-name drop-in of the plain 2025S2 bridge (D-27); reconnects to ZeroMQ on the next call after an error"}
   my_robot_odometry_node: {kind: plain, reason: "vacuum_sim_bridge, same-name drop-in of the plain 2025S2 bridge (D-27); reconnects to ZeroMQ on the next call after an error"}
   teleop_keyboard: {kind: plain, reason: "third-party teleop_twist_keyboard (Art. II)"}
+  map_tf_static: {kind: plain, reason: "third-party tf2_ros static_transform_publisher (map_tf.launch.py, or mapping.launch.py with map_file): one static transform, nothing to control"}
 # IA368II nodes are lifecycle nodes managed by the IA368II `lifecycle_manager` (its own config, third-party).
 third_party_managed:
   - myrobot
