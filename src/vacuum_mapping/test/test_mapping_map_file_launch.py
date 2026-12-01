@@ -19,12 +19,14 @@ import yaml  # noqa: E402
 from launch import LaunchDescription  # noqa: E402
 from launch.actions import IncludeLaunchDescription, SetEnvironmentVariable  # noqa: E402
 from launch.launch_description_sources import PythonLaunchDescriptionSource  # noqa: E402
+from nav_msgs.msg import OccupancyGrid  # noqa: E402
 from std_srvs.srv import Trigger  # noqa: E402
 from vacuum_interfaces.msg import RoomArray  # noqa: E402
 from vacuum_interfaces.srv import SetRoomLabel  # noqa: E402
 
 from grid_fixtures import two_rooms  # noqa: E402
 from mapping_fixtures import LATCHED, Probe, isolation, launch_file, wait_for  # noqa: E402
+from vacuum_mapping.core.types import UNKNOWN, Raster  # noqa: E402
 from vacuum_mapping.map_io import write_map  # noqa: E402
 from vacuum_mapping.rooms_io import RoomsFile, write_rooms  # noqa: E402
 
@@ -32,11 +34,19 @@ MAPS_DIR = tempfile.mkdtemp(prefix='mapping_file_')
 MAP_FILE = os.path.join(MAPS_DIR, 'flat.yaml')
 ROOMS_FILE = os.path.join(MAPS_DIR, 'flat_rooms.yaml')
 START = (1.0, 0.5, 0.3)
+UNKNOWN_CELLS = 3     # first cells of row 0, inside the outer wall of the fixture
+
+
+def flat_with_unknown():
+    flat = two_rooms(0.7)
+    cells = flat.cells.copy()
+    cells[0, :UNKNOWN_CELLS] = UNKNOWN
+    return Raster(cells, flat.resolution)
 
 
 @pytest.mark.launch_test
 def generate_test_description():
-    write_map(two_rooms(0.7), MAP_FILE)
+    write_map(flat_with_unknown(), MAP_FILE)
     write_rooms(ROOMS_FILE, RoomsFile('flat', START, 1, ()))
     return LaunchDescription([
         *[SetEnvironmentVariable(k, v) for k, v in isolation().items()],
@@ -50,7 +60,8 @@ class TestMapFileMapping(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.probe = Probe()
-        cls.rooms = []
+        cls.rooms, cls.labels = [], []
+        cls.probe.node.create_subscription(OccupancyGrid, '/myRobot/map/room_labels', cls.labels.append, LATCHED)
         cls.probe.node.create_subscription(RoomArray, '/myRobot/map/rooms', cls.rooms.append, LATCHED)
 
     @classmethod
@@ -65,8 +76,12 @@ class TestMapFileMapping(unittest.TestCase):
         probe = self.probe
         for name in ('map_server', 'room_segmenter'):
             self.assertTrue(probe.is_active(name), f'{name} is not active')
-        self.assertTrue(wait_for(lambda: probe.maps and self.rooms and self.rooms[-1].rooms, 60.0),
-                        'no /map or no rooms')
+        self.assertTrue(wait_for(lambda: probe.maps and self.labels and self.rooms and self.rooms[-1].rooms, 60.0),
+                        'no /map, room_labels or rooms')
+        # 003-R18: an unknown cell stays unknown through the real map_server and in room_labels
+        for grid in (probe.maps[-1], self.labels[-1]):
+            self.assertEqual(list(grid.data[:UNKNOWN_CELLS]), [-1] * UNKNOWN_CELLS)
+            self.assertNotEqual(grid.data[UNKNOWN_CELLS], -1)
         self.assertEqual(probe.publishers_of('/map'), ['map_server'])
         self.assertNotIn('slam_toolbox', probe.node.get_node_names())
 
