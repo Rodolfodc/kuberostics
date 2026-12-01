@@ -227,3 +227,38 @@ def test_012_R55_R59_a_silent_undock_and_a_silent_staging_drive_outlive_the_feed
         peer.destroy_node()
         thread.join(timeout=2)
         rclpy.try_shutdown()
+
+
+def test_012_R63_the_dock_goal_after_an_interrupted_undock_asks_for_no_staging_navigation(monkeypatch):
+    monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+    monkeypatch.setenv('ROS_DOMAIN_ID', str(random.SystemRandom().randrange(190, 220)))
+    rclpy.init()
+    peer = Peer()
+    peer.undock_seconds = 3.0
+    params = dict(dock_goal_enabled=True, start_docked=True, dock_after_coverage=False)
+    sup = SupervisorNode(parameter_overrides=[Parameter(k, value=v) for k, v in params.items()])
+    executor = MultiThreadedExecutor(num_threads=6)
+    executor.add_node(sup)
+    executor.add_node(peer)
+    thread = threading.Thread(target=executor.spin, daemon=True)
+    thread.start()
+    try:
+        sup.trigger_configure()
+        sup.trigger_activate()
+        assert wait_for(lambda: sup._dock_goals._clients['dock'].server_is_ready()
+                        and sup._dock_goals._clients['undock'].server_is_ready()), 'servers not discovered'
+        assert wait_for(lambda: peer.pub_mode.get_subscription_count() >= 1)
+        time.sleep(1.0)
+        peer.pub_mode.publish(String(data='CLEANING'))
+        assert wait_for(lambda: peer.undock_goals == 1)
+        peer.pub_mode.publish(String(data='AUTODOCKING'))       # interrupted while backing out
+        assert wait_for(lambda: peer.dock_goals == 1)
+        assert peer.dock_requests == [(True, 'home_dock', False)]
+    finally:
+        sup.trigger_deactivate()
+        sup.trigger_cleanup()
+        executor.shutdown()
+        sup.destroy_node()
+        peer.destroy_node()
+        thread.join(timeout=2)
+        rclpy.try_shutdown()

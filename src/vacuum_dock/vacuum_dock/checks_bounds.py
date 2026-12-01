@@ -80,6 +80,21 @@ def blocked_undock_is_bounded(h, world, docked) -> CheckResult:
                        outcome is not None and not outcome.result.success and took <= 15.0 and not late)
 
 
+def return_goal_at_the_dock(h, world, docked) -> CheckResult:
+    """The goal the supervisor sends after an unfinished undock, with the robot still in the pocket: no navigation to
+    the staging pose (012-R63), and at the docked pose success without driving away."""
+    world.pose = docked
+    h.spin_for(2.0)
+    outcome = graph.Goal(h, DockRobot, '/myRobot/dock',
+                         DockRobot.Goal(use_dock_id=True, dock_id='home_dock',
+                                        navigate_to_staging_pose=False)).wait(60.0)
+    error = world.distance_to(docked)
+    return CheckResult('C10b', '012-R63', 'DockRobot without staging navigation at the docked pose succeeds in place',
+                       'success true, moved <= 0.05 m',
+                       f'success {bool(outcome and outcome.result.success)}, {error:.3f} m',
+                       bool(outcome and outcome.result.success) and error <= 0.05)
+
+
 def feedback_rate(h, world, staging) -> CheckResult:
     world.pose = staging
     h.spin_for(2.0)

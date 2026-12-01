@@ -276,6 +276,7 @@ parameters:
     dock_id: {type: string, default: home_dock, requirement: 012-R50}
     dock_max_attempts: {type: int, default: 2, requirement: 012-R53}
     dock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R53}
+    # the DockRobot goal navigates to the staging pose except after an unfinished UndockRobot (012-R63)
     dock_feedback_stale_s: {type: double, default: 10.0, requirement: 012-R55, note: "no feedback for this long cancels the DockRobot goal and counts a failed attempt; not applied to UndockRobot (no feedback) nor while the state is NAV_TO_STAGING_POSE; times sim_slowdown in skeleton.launch.py"}
     dock_server_wait_s: {type: double, default: 10.0, requirement: 012-R55, note: "scaled by sim_slowdown; the action server must appear within it, else DOCK_SERVER_ABSENT is a failed attempt"}
     start_docked: {type: bool, default: false, requirement: 012-R58, note: "the robot starts on the dock (the simulator launch sets true): the first start undocks before covering"}

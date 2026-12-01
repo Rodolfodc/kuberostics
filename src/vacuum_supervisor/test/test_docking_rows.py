@@ -416,3 +416,45 @@ def test_012_R63_a_rejected_undock_goal_never_moved_so_no_dock_goal_follows():
     m.on_mode('CLEANING')
     m.on_undock_result(False, 1, 'goal rejected')
     assert 'send_dock' not in kinds(m.on_mode('AUTODOCKING'))
+
+
+# ---------------------------------------------------------------- 012-R63: the return goal never plans from the pocket
+def navigate(fx):
+    """`navigate_to_staging_pose` of the dock goal among the effects."""
+    value, = [e.value for e in fx if e.kind == 'send_dock']
+    return value
+
+
+def mode_cancelled(m):
+    return m.on_mode('AUTODOCKING')                             # the mode leaves CLEANING during the undock
+
+
+@pytest.mark.parametrize('how', [
+    lambda m: (m.on_battery(0.4), m.on_mode('AUTODOCKING'))[1],
+    mode_cancelled,
+    lambda m: (m.on_undock_result(False, 905, 'x'), m.on_battery(0.4), m.on_mode('AUTODOCKING'))[2],
+    lambda m: (m.on_undock_result(False, 905, 'x'), m.on_dock_retry_due(), m.on_undock_result(False, 905, 'x'),
+               m.on_mode('AUTODOCKING'))[3],
+], ids=['battery', 'mode', 'battery-in-retry-wait', 'undock-failed'])
+def test_012_R63_the_dock_goal_after_an_unfinished_undock_does_not_navigate_and_neither_does_its_retry(how):
+    m = docked(undock_max_attempts=2, dock_max_attempts=2)
+    m.on_mode('CLEANING')
+    assert navigate(how(m)) is False
+    m.on_dock_result(False, 904, 'no detection')
+    assert navigate(m.on_dock_retry_due()) is False
+    m.on_dock_result(True, 0, '')
+    m.on_mode('CLEANING')
+    m.on_undock_result(True, 0, '')                             # out of the dock: the next return navigates again
+    assert navigate(m.on_mode('AUTODOCKING')) is True
+
+
+def test_012_R63_a_normal_dock_goal_navigates_to_the_staging_pose():
+    assert navigate(machine().on_mode('AUTODOCKING')) is True
+
+
+def test_012_R63_once_coverage_starts_the_robot_is_elsewhere_and_the_next_dock_navigates():
+    m = docked()
+    m.on_mode('CLEANING')
+    m.on_mode('IDLE')                                           # cancelled undock: not docked any more
+    assert kinds(m.on_mode('CLEANING')) == ['send_cover_room']
+    assert navigate(m.on_mode('AUTODOCKING')) is True

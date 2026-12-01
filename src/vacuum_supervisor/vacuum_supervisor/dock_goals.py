@@ -25,6 +25,7 @@ class DockGoals:
         self._pending_since = 0.0
         self._handle = None
         self._kind = ''
+        self._navigate = True                        # navigate_to_staging_pose of the next dock goal
         self._state: Optional[int] = None            # last DockRobot feedback state of the goal
         self._retry_timer = None
         self._undock_deadline: Optional[float] = None
@@ -52,6 +53,7 @@ class DockGoals:
     def execute(self, effect) -> None:
         match effect.kind:
             case 'send_dock':
+                self._navigate = bool(effect.value)
                 self._request(DOCK)
             case 'send_undock':
                 self._request(UNDOCK)
@@ -117,11 +119,12 @@ class DockGoals:
         self._state = None
         if kind == DOCK:
             goal = DockRobot.Goal(use_dock_id=True, dock_id=str(self._node.get_parameter('dock_id').value),
-                                  navigate_to_staging_pose=True)
+                                  navigate_to_staging_pose=self._navigate)
         else:
             limit = float(self._node.get_parameter('undock_timeout_s').value)
             goal = UndockRobot.Goal(max_undocking_time=undock_server_limit(limit))    # default: 30 s wall
-        self._log.info(f'sending {kind} goal (dock_id {getattr(goal, "dock_id", "-")})')
+        self._log.info(f'sending {kind} goal (dock_id {getattr(goal, "dock_id", "-")}, navigate to staging '
+                       f'{getattr(goal, "navigate_to_staging_pose", "-")})')
         client.send_goal_async(goal, feedback_callback=lambda fb, s=seq: self._on_feedback(s, fb)).add_done_callback(
             lambda fut, s=seq, k=kind: self._on_accepted(fut, s, k))
 

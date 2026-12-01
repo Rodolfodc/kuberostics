@@ -23,7 +23,7 @@ Conformance runs (`dock_strategy_check`, `test/test_dock_conformance.py`):
 | Strategy | World | Rows run |
 |---|---|---|
 | `stub` | fake beacon | C01 to C05, C10, C11, C13b, C14, C20, C26 |
-| `opennav` | stock server in `core/dock_world.py` (kinematic robot, beacon, battery, empty costmap) with `fake_nav.py` as `NavigateToPose` | C01 to C14 with C13a, C17, C20 to C23, C26 |
+| `opennav` | stock server in `core/dock_world.py` (kinematic robot, beacon, battery, empty costmap) with `fake_nav.py` as `NavigateToPose` | C01 to C14 with C10b and C13a, C17, C20 to C23, C26 |
 
 Known finding of the stock server (`conformance.KNOWN_STOCK_FINDINGS`, reported as FAIL): deactivating it during the
 staging phase does not cancel its `NavigateToPose` goal (012-R05, C06); cancelling the dock goal does.

@@ -189,6 +189,7 @@ def _server_checks(h: Harness) -> List[CheckResult]:
         out.append(checks_staging.staging_and_approach_never_overlap(h, world, nav, staging))
         out.append(checks_bounds.hanging_navigation_is_bounded(h, world, nav))
         out.append(checks_bounds.feedback_rate(h, world, staging))
+        out.append(checks_bounds.return_goal_at_the_dock(h, world, docked))
         out.append(checks_bounds.no_beam_and_no_prior(h, world, staging))
         out.append(checks_bounds.blocked_undock_is_bounded(h, world, docked))
         h.spin_for(2.0)

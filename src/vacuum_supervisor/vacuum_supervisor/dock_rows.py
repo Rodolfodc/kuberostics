@@ -51,7 +51,9 @@ class DockRows:
         self._m = machine
         self.enabled = bool(enabled)
         self.docked = bool(start_docked)       # from a DockRobot success (or the scene start) to an undock
-        self.undock_moved = False              # an undock ran without success: the robot may be partly out
+        # An undock ended without success: the robot may be partly out, or still in the pocket. A dock goal is then
+        # allowed although `docked`, and it never navigates to the staging pose (012-R63).
+        self.undock_moved = False
         self.max_attempts = {DOCK: int(dock_max_attempts), UNDOCK: int(undock_max_attempts)}
         self.retry_delay_s = {DOCK: float(dock_retry_delay_s), UNDOCK: float(undock_retry_delay_s)}
         self.kind = IDLE                       # which goal the submode DOCKING stands for
@@ -90,6 +92,8 @@ class DockRows:
                 if mode == 'CLEANING':
                     return []
                 self.docked = False                                 # a cancelled undock may have moved the robot
+                self.undock_moved = True
+                self.attempts = 0                                   # a dock goal that follows has its own count
                 self._cancel_goal(f'mode {mode or "<empty>"}')
                 return [Effect('cancel_dock')] + self._after_cancel(mode)
             case ('ESCAPING', _):
@@ -133,7 +137,17 @@ class DockRows:
         if self.attempts >= self.max_attempts[DOCK]:
             return self._fail(DOCK, 905, 'attempts exhausted before the goal was sent', 'DOCK_ATTEMPTS_EXHAUSTED')
         self._begin(DOCK, f'mode {m.mode}: DockRobot goal')
-        return [Effect('send_dock')]
+        return [self._dock_effect()]
+
+    def _dock_effect(self) -> 'Effect':
+        """`send_dock` with `navigate_to_staging_pose`: false on the way back from an unfinished undock, where a plan
+        would start inside the pocket; the server then goes straight to perception and the approach."""
+        from vacuum_supervisor.submode_machine import Effect
+        return Effect('send_dock', not self.undock_moved)
+
+    def on_cleaning_started(self) -> None:
+        """Coverage or exploration starts: the robot leaves the neighbourhood of the dock."""
+        self.undock_moved = False
 
     def _maybe_undock(self) -> Optional[List['Effect']]:
         from vacuum_supervisor.submode_machine import Effect
@@ -165,7 +179,7 @@ class DockRows:
         self.attempts += 1
         self.goals[self.kind] += 1
         m._log.info(f'{self.kind} retry {self.attempts} of {self.max_attempts[self.kind]}: sending the goal again')
-        return [Effect('send_dock' if self.kind == DOCK else 'send_undock')]
+        return [self._dock_effect() if self.kind == DOCK else Effect('send_undock')]
 
     # ------------------------------------------------------------ results
     def on_result(self, kind: str, success: bool, code: int, message: str) -> List['Effect']:
@@ -269,6 +283,7 @@ class DockRows:
         waiting for its retry) was interrupted, for example by the battery rule: it may have moved the robot."""
         if self.kind == UNDOCK:
             self.docked = False
+            self.undock_moved = True
             self.attempts = 0
         self.goal_active = False
         if self.kind != IDLE and not self._m.submode == DOCKING:
