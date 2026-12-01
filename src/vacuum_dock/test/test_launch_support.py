@@ -85,3 +85,25 @@ def test_012_R23_R26_each_manager_the_manifest_references_gets_its_own_node_list
     stub = resolve_strategy('stub', STRATEGIES)
     assert launch_support.manager_groups(stub) == [('core', ['docking_server', 'dock_monitor'])]
     assert launch_support.manager_groups(resolve_strategy('ia368ii', STRATEGIES)) == []
+
+
+@pytest.mark.skipif(not installed(), reason='vacuum_dock is not installed (run through colcon)')
+@pytest.mark.parametrize('strategy, node', [('opennav', 'dock_pose_estimator'), ('stub', 'docking_server')])
+def test_012_R24_the_beacon_signal_timeout_of_the_nodes_is_scaled_by_sim_slowdown(strategy, node):
+    from launch import LaunchContext
+    from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
+    from vacuum_dock.core.detection_policy import SIGNAL_TIMEOUT_S
+    from vacuum_sim_bridge.dock_profile import DockProfile
+    from vacuum_sim_bridge.robot_profile import profile_path
+    manifest = resolve_strategy(strategy, STRATEGIES)
+    nodes = launch_support.strategy_nodes(manifest, DockProfile(), profile_path('myrobot'), 11.0)
+    context = LaunchContext()
+    found = dict(zip(node_names(nodes), nodes))[node]
+    values = {}
+    for entry in found._Node__parameters:
+        if isinstance(entry, dict):
+            for key, value in entry.items():
+                values[perform_substitutions(context, normalize_to_list_of_substitutions(key))] = value
+    assert values['signal_timeout_s'] == pytest.approx(SIGNAL_TIMEOUT_S * 11.0)
+    with pytest.raises(ValueError, match='sim_slowdown'):
+        launch_support.strategy_nodes(manifest, DockProfile(), profile_path('myrobot'), 0.5)

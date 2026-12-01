@@ -16,6 +16,7 @@ docking_server:
       # pose either way; the charge state is the orchestrator's, from /myRobot/battery_state (D-39).
       plugin: opennav_docking::SimpleNonChargingDock
       use_external_detection_pose: true
+      external_detection_timeout: 1.0          # stock value, written here so that sim_slowdown can scale it
       external_detection_rotation_roll: 0.0    # defaults are -1.57, 1.57 (camera-style frames)
       external_detection_rotation_pitch: 0.0
       external_detection_rotation_yaw: 0.0
@@ -24,6 +25,8 @@ docking_server:
     dock_approach_timeout: 30.0
     initial_perception_timeout: 5.0
     wait_charge_timeout: 5.0
+    rotate_to_dock_timeout: 10.0           # Lyrical only; Jazzy ignores it
     controller:
       v_linear_max: 0.25                   # 012-R11
       v_angular_max: 0.75
+      transform_tolerance: 0.1             # stock value, written here so that sim_slowdown can scale it

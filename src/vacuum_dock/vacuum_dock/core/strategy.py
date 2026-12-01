@@ -16,7 +16,7 @@ DEFAULT_STRATEGY = 'opennav'
 FALLBACK_STRATEGY = 'ia368ii'
 SERVER_NAME = 'docking_server'
 _KEYS = {'name', 'manager', 'nodes', 'timeout_params', 'profile_adapter'}
-_NODE_KEYS = {'package', 'executable', 'name', 'params', 'manager', 'uses_profile'}
+_NODE_KEYS = {'package', 'executable', 'name', 'params', 'manager', 'uses_profile', 'timeouts'}
 
 
 class StrategyError(ValueError):
@@ -31,6 +31,7 @@ class NodeSpec:
     params: Tuple[str, ...] = ()
     manager: str = 'core'
     uses_profile: bool = False
+    timeouts: Tuple[Tuple[str, float], ...] = ()    # (parameter, value at real time), scaled by sim_slowdown
 
 
 @dataclass(frozen=True)
@@ -138,8 +139,16 @@ def _nodes(path: str, raw, default_manager: str) -> Tuple[NodeSpec, ...]:
         if manager not in MANAGERS:
             raise StrategyError(f"{where}: manager must be 'nav' or 'core', got {manager!r}")
         nodes.append(NodeSpec(entry['package'], entry['executable'], entry['name'],
-                              tuple(entry.get('params', [])), manager, bool(entry.get('uses_profile', False))))
+                              tuple(entry.get('params', [])), manager, bool(entry.get('uses_profile', False)),
+                              _timeouts(where, entry.get('timeouts', {}))))
     return tuple(nodes)
+
+
+def _timeouts(where: str, raw) -> Tuple[Tuple[str, float], ...]:
+    if not (isinstance(raw, dict) and all(isinstance(k, str) and isinstance(v, (int, float)) and v > 0.0
+                                          for k, v in raw.items())):
+        raise StrategyError(f'{where}: timeouts must map parameter names to seconds > 0, got {raw!r}')
+    return tuple((name, float(value)) for name, value in raw.items())
 
 
 def decide_launch(strategy: str, beacon: str, nav: bool, directory: Optional[str],

@@ -6,7 +6,7 @@ from typing import List, Optional
 
 import yaml
 
-from vacuum_dock.core.dock_config import server_parameters
+from vacuum_dock.core.dock_config import check_slowdown, server_parameters
 from vacuum_dock.core.strategy import LaunchDecision, Manifest, decide_launch
 
 DOCKING_REMAPS = [('cmd_vel', '/myRobot/mux/docking'), ('dock_robot', '/myRobot/dock'),
@@ -56,6 +56,7 @@ def strategy_nodes(manifest: Manifest, dock, profile_path: str, sim_slowdown: fl
                    extra_remaps: Optional[list] = None) -> List:
     """The `launch_ros` Nodes of the manifest, `docking_server` with the remaps (012-R71)."""
     from launch_ros.actions import Node
+    check_slowdown(sim_slowdown)
     nodes = []
     for spec in manifest.nodes:
         parameters = []
@@ -63,6 +64,8 @@ def strategy_nodes(manifest: Manifest, dock, profile_path: str, sim_slowdown: fl
             parameters.append(write_server_params(manifest, dock, sim_slowdown))
         if spec.uses_profile:
             parameters.append(profile_path)
+        if spec.timeouts:                                  # after the files: the scaled value wins
+            parameters.append({name: value * sim_slowdown for name, value in spec.timeouts})
         remaps = DOCKING_REMAPS if spec.name == 'docking_server' and spec.package == 'opennav_docking' else []
         nodes.append(Node(package=spec.package, executable=spec.executable, name=spec.name, output='screen',
                           parameters=parameters, remappings=remaps + (extra_remaps or [])))

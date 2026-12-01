@@ -42,14 +42,36 @@ def test_012_R24_slowdown_scales_only_the_named_timeouts():
 
 def test_012_R24_slowdown_one_changes_nothing_and_invalid_factors_are_refused():
     params = {'dock_approach_timeout': 30.0}
-    assert scale_timeouts(params, TIMEOUTS, 1.0) == params
+    assert scale_timeouts(params, ['dock_approach_timeout'], 1.0) == params
     for bad in (0.0, -1.0, 0.5, float('nan')):
         with pytest.raises(ValueError, match='sim_slowdown'):
-            scale_timeouts(params, TIMEOUTS, bad)
+            scale_timeouts(params, ['dock_approach_timeout'], bad)
 
 
-def test_012_R24_a_timeout_listed_by_the_manifest_but_absent_is_skipped():
-    assert scale_timeouts({'dock_approach_timeout': 30.0}, TIMEOUTS, 2.0) == {'dock_approach_timeout': 60.0}
+def test_012_R24_a_dotted_name_scales_a_nested_parameter_without_touching_the_input():
+    params = {'controller': {'transform_tolerance': 0.1, 'v_linear_max': 0.25}}
+    out = scale_timeouts(params, ['controller.transform_tolerance'], 11.0)
+    assert out['controller'] == {'transform_tolerance': pytest.approx(1.1), 'v_linear_max': 0.25}
+    assert params['controller']['transform_tolerance'] == 0.1
+
+
+@pytest.mark.parametrize('name', ['absent_timeout', 'controller.absent', 'no_block.transform_tolerance'])
+def test_012_R24_a_timeout_listed_by_the_manifest_but_absent_is_an_error_not_silently_unscaled(name):
+    with pytest.raises(ValueError, match='not in the parameters'):
+        scale_timeouts({'controller': {'transform_tolerance': 0.1}}, [name], 2.0)
+
+
+def test_012_R24_the_opennav_manifest_scales_the_detection_and_transform_timeouts_too():
+    from vacuum_dock.core.dock_config import server_parameters
+    from vacuum_dock.core.strategy import resolve_strategy
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+    with open(os.path.join(here, 'config', 'opennav_docking.yaml')) as handle:
+        static = yaml.safe_load(handle)
+    manifest = resolve_strategy('opennav', os.path.join(here, 'strategies'))
+    out = server_parameters(static, DockProfile(), manifest.timeout_params, 11.0)['docking_server']['ros__parameters']
+    assert out['controller']['transform_tolerance'] == pytest.approx(1.1)
+    assert out['beacon_dock']['external_detection_timeout'] == pytest.approx(11.0)
+    assert out['dock_approach_timeout'] == pytest.approx(330.0)
 
 
 def test_012_R24_R25_server_parameters_merge_the_static_file_the_profile_and_the_scaled_timeouts():
