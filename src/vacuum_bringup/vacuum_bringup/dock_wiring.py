@@ -97,6 +97,7 @@ def beacon_actions(context) -> list:
     `myrobot_server` outputs, so each charging-base topic keeps exactly one publisher. A profile without a `dock.*` block has
     no beacon (as in vacuum_sim_bridge/sim_bridges.launch.py)."""
     from launch_ros.actions import Node
+    from vacuum_sim_bridge.beacon_core import beam_hold_for
     from vacuum_sim_bridge.robot_profile import load_profile, profile_path
     actions = []
     if decision(context).beacon == 'sim':
@@ -108,8 +109,9 @@ def beacon_actions(context) -> list:
         else:
             endpoint = {'zmq_host': LaunchConfiguration('beacon_zmq_host').perform(context),
                         'zmq_port': int(LaunchConfiguration('beacon_zmq_port').perform(context))}
+            hold = {'beam_hold_s': beam_hold_for(float(LaunchConfiguration('sim_slowdown').perform(context)))}
             actions.append(Node(package='vacuum_sim_bridge', executable='my_robot_charging_base_node',
-                                name='my_robot_charging_base_node', output='screen', parameters=[path, endpoint]))
+                                name='my_robot_charging_base_node', output='screen', parameters=[path, endpoint, hold]))
     return actions
 
 

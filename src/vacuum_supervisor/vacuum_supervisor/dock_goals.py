@@ -24,6 +24,7 @@ class DockGoals:
         self._pending: Optional[str] = None          # kind to send as soon as the server is up
         self._pending_since = 0.0
         self._handle = None
+        self._live = False                           # a goal was sent and has no result: its bounds are measured
         self._kind = ''
         self._navigate = True                        # navigate_to_staging_pose of the next dock goal
         self._state: Optional[int] = None            # last DockRobot feedback state of the goal
@@ -70,8 +71,7 @@ class DockGoals:
     def cancel(self) -> None:
         self._seq += 1                                 # callbacks of the goal below are stale from now on
         self._pending = None
-        self._undock_deadline = None
-        self._watchdog.disarm()
+        self._end_bounds()
         if self._retry_timer is not None:
             self._node.destroy_timer(self._retry_timer)
             self._retry_timer = None
@@ -80,6 +80,19 @@ class DockGoals:
             why = self._node._machine.reason if self._node._active else 'supervisor deactivated'
             self._log.info(f'supervisor cancels the {self._kind} goal: {why}')
             handle.cancel_goal_async()
+
+    def _begin_bounds(self, kind: str) -> None:
+        """From the moment the goal is sent: a server that never answers the request is bounded too (012-R55, R59)."""
+        now = time.monotonic()
+        self._live = True
+        self._watchdog.arm(now)
+        if kind == UNDOCK:
+            self._undock_deadline = now + float(self._node.get_parameter('undock_timeout_s').value)
+
+    def _end_bounds(self) -> None:
+        self._live = False
+        self._undock_deadline = None
+        self._watchdog.disarm()
 
     def _start_retry(self, kind: str, delay_s: float) -> None:
         self.cancel()
@@ -125,6 +138,7 @@ class DockGoals:
             goal = UndockRobot.Goal(max_undocking_time=undock_server_limit(limit))    # default: 30 s wall
         self._log.info(f'sending {kind} goal (dock_id {getattr(goal, "dock_id", "-")}, navigate to staging '
                        f'{getattr(goal, "navigate_to_staging_pose", "-")})')
+        self._begin_bounds(kind)
         client.send_goal_async(goal, feedback_callback=lambda fb, s=seq: self._on_feedback(s, fb)).add_done_callback(
             lambda fut, s=seq, k=kind: self._on_accepted(fut, s, k))
 
@@ -135,14 +149,12 @@ class DockGoals:
             return
         if not handle.accepted:
             self._log.error(f'{kind} goal rejected by the server')
+            self._end_bounds()
             self._node._apply(self._node._machine.on_dock_result(False, 1, 'goal rejected') if kind == DOCK
                               else self._node._machine.on_undock_result(False, 1, 'goal rejected'))
             return
         self._handle = handle
-        now = time.monotonic()
-        self._watchdog.arm(now)
-        if kind == UNDOCK:
-            self._undock_deadline = now + float(self._node.get_parameter('undock_timeout_s').value)
+        self._watchdog.feed(time.monotonic())          # the acceptance counts as a sign of life
         handle.get_result_async().add_done_callback(lambda fut, s=seq, k=kind: self._on_result(fut, s, k))
 
     def _on_feedback(self, seq: int, feedback) -> None:
@@ -156,8 +168,7 @@ class DockGoals:
             self._log.info(f'{kind} result of a cancelled goal dropped (status {wrapped.status})')
             return
         self._handle = None
-        self._watchdog.disarm()
-        self._undock_deadline = None
+        self._end_bounds()
         result = wrapped.result
         ok = wrapped.status == GoalStatus.STATUS_SUCCEEDED and bool(result.success)
         message = str(getattr(result, 'error_msg', ''))
@@ -170,7 +181,7 @@ class DockGoals:
 
     # ---------------------------------------------------------------- bounds
     def watch(self, now: float) -> None:
-        if self._handle is None:
+        if not self._live:
             return
         client = self._clients[self._kind]
         reason = self._watchdog.check(now, client.server_is_ready(), silence_expected(self._kind, self._state))
@@ -180,7 +191,8 @@ class DockGoals:
                 text = f'the {self._kind} action server disappeared while a goal was running'
                 name = 'DOCK_SERVER_ABSENT'
             else:
-                text = f'no feedback or status for {self._watchdog.stale_s:.1f} s (dock_feedback_stale_s)'
+                what = 'answer to the goal request' if self._handle is None else 'feedback or status'
+                text = f'no {what} for {self._watchdog.stale_s:.1f} s (dock_feedback_stale_s)'
                 name = 'FEEDBACK_STALE'
             self._log.error(f'{name}: {text}')
             self._node._apply(self._node._machine.on_dock_unavailable(name, text))

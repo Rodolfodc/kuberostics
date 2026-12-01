@@ -296,7 +296,7 @@ def test_012_R59_the_goal_is_cancelled_when_the_mode_leaves_cleaning():
     m.on_mode('CLEANING')
     fx = m.on_mode('AUTODOCKING')
     assert kinds(fx)[0] == 'cancel_dock' and m.submode in (NONE, DOCKING)
-    assert not m.docked                                         # a cancelled undock may have moved the robot
+    assert m.docked                                             # only an UndockRobot success ends docked (D-43)
 
 
 def test_012_R59_a_late_undock_result_after_a_cancel_is_ignored():
@@ -455,8 +455,9 @@ def test_012_R63_a_normal_dock_goal_navigates_to_the_staging_pose():
 def test_012_R63_once_coverage_starts_the_robot_is_elsewhere_and_the_next_dock_navigates():
     m = docked()
     m.on_mode('CLEANING')
-    m.on_mode('IDLE')                                           # cancelled undock: not docked any more
-    assert kinds(m.on_mode('CLEANING')) == ['send_cover_room']
+    m.on_mode('IDLE')                                           # cancelled undock: still docked (D-43)
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']
+    assert kinds(m.on_undock_result(True, 0, '')) == ['send_cover_room']
     assert navigate(m.on_mode('AUTODOCKING')) is True
 
 
@@ -517,3 +518,81 @@ def test_012_R63_the_stop_lock_blocks_the_return_goal_in_the_charging_modes():
     m = undocking()
     m.locked = True
     assert 'send_dock' not in kinds(m.on_mode('CHARGED'))
+
+
+# ---------------------------------------------------------------- 012-R58, R63, D-43: no entry into coverage while docked
+def undock_failed(**kw):
+    """Docked robot whose two undock attempts failed (UNDOCK_FAILED)."""
+    m = undocking(undock_max_attempts=2, **kw)
+    m.on_undock_result(False, 905, 'blocked')
+    m.on_dock_retry_due()
+    assert notes(m.on_undock_result(False, 905, 'blocked'))[0][:2] == ('ERROR', 'UNDOCK_FAILED')
+    return m
+
+
+NO_COVERAGE = {'send_cover_room', 'send_explore'}
+
+
+@pytest.mark.parametrize('explore', [False, True], ids=['cover', 'explore'])
+def test_012_R58_cleaning_that_cancels_the_return_goal_of_a_docked_robot_undocks_first(explore):
+    m = undock_failed(explore_on_start=explore)
+    assert kinds(m.on_mode('AUTODOCKING')) == ['send_dock']
+    fx = m.on_mode('CLEANING')
+    assert kinds(fx) == ['cancel_dock', 'send_undock'] and m.submode == DOCKING and m.docked
+    assert kinds(m.on_undock_result(True, 0, '')) == ['send_explore' if explore else 'send_cover_room']
+
+
+def test_012_R63_the_return_goal_stays_possible_after_cleaning_cancelled_it_in_a_docked_robot():
+    m = undock_failed()
+    m.on_mode('AUTODOCKING')
+    m.on_mode('CLEANING')
+    fx = m.on_mode('AUTODOCKING')                               # never only a cancel: the robot is not left to drain
+    assert kinds(fx) == ['cancel_dock', 'send_dock'] and navigate(fx) is False
+
+
+def escaping_from_the_return_goal(**kw):
+    m = undock_failed(**kw)
+    m.on_mode('AUTODOCKING')
+    assert kinds(m.on_stuck()) == ['cancel_dock', 'send_escape']
+    assert m.on_mode('CLEANING') == [] and m.submode == ESCAPING
+    return m
+
+
+@pytest.mark.parametrize('explore', [False, True], ids=['cover', 'explore'])
+def test_012_R58_the_escape_resume_into_coverage_undocks_a_docked_robot(explore):
+    m = escaping_from_the_return_goal(explore_on_start=explore)
+    fx = m.on_escape_result(True)
+    assert kinds(fx) == ['send_undock'] and m.submode == DOCKING
+    assert not NO_COVERAGE & set(kinds(fx))
+
+
+def test_012_R58_the_explore_result_never_covers_while_docked():
+    m = machine(explore_on_start=True)
+    m.on_mode('CLEANING')
+    assert m.submode == EXPLORING
+    m._dock.docked = True                                       # not reachable today: the guard is on every entry
+    fx = m.on_explore_result(True)
+    assert kinds(fx) == ['send_undock'] and m.submode == DOCKING
+
+
+def test_012_R59_no_escape_for_a_stuck_event_while_idle_and_docked():
+    m = docking()
+    m.on_dock_result(True, 0, '')
+    assert m.docked and m.submode == NONE and m.on_mode('AUTODOCKING') == []
+    assert m.on_stuck() == [] and m.submode == NONE
+    assert m.snapshot()['stuck_events'] == 0
+
+
+@pytest.mark.parametrize('how', [
+    lambda m: m.on_mode('IDLE'),                                        # mode cancel, goal running
+    lambda m: (m.on_undock_result(False, 1, 'rejected'), m.on_mode('IDLE')),
+    lambda m: m.on_battery(0.4),                                        # battery interrupt
+], ids=['mode', 'retry-wait', 'battery'])
+def test_012_R63_an_undock_cancelled_before_any_motion_keeps_the_robot_docked(how):
+    """D-43: the supervisor cannot know that the robot moved (UndockRobot has no feedback), so only an UndockRobot
+    success ends `docked`; the next start undocks again instead of planning from the pocket."""
+    m = undocking()
+    how(m)
+    assert m.docked
+    m.on_mode('IDLE')
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']

@@ -5,7 +5,7 @@ import random
 import pytest
 
 from fakes import FakeSim
-from vacuum_sim_bridge.beacon_core import BeaconBridge
+from vacuum_sim_bridge.beacon_core import BEAM_HOLD_S, BeaconBridge, beam_hold_for
 from vacuum_sim_bridge.dock_profile import DockProfile
 
 
@@ -247,3 +247,10 @@ def test_012_R34_a_simulator_error_drops_the_held_pair():
 def test_012_R34_the_hold_time_must_be_finite_and_not_negative(hold_s):
     with pytest.raises(ValueError):
         bridge(hold_s=hold_s)
+
+
+def test_012_R34_the_hold_time_grows_with_sim_slowdown_and_rejects_a_factor_below_one():
+    assert beam_hold_for(1.0) == BEAM_HOLD_S and beam_hold_for(11.0) == pytest.approx(11.0 * BEAM_HOLD_S)
+    for factor in (0.5, float('nan'), float('inf')):
+        with pytest.raises(ValueError):
+            beam_hold_for(factor)
