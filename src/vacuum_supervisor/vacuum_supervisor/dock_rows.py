@@ -72,9 +72,9 @@ class DockRows:
         from vacuum_supervisor.submode_machine import NONE, Effect
         m = self._m
         if mode not in DOCK_MODES:
-            self.attempts, self.exhausted = (0, False) if self.kind != DOCK else (self.attempts, False)
+            self.exhausted = False
             if self.kind == IDLE:
-                self.attempts = 0
+                self.attempts = 0          # never while a goal runs or waits: the mode is republished at 5 Hz (012-R59)
         if mode != 'CLEANING':
             self.undock_failed = False
         match (m.submode, self.kind):

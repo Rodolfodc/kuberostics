@@ -358,3 +358,19 @@ def test_012_R55_a_silent_phase_is_not_stale_but_a_vanished_server_still_is():
 
 def test_012_R59_the_server_undock_limit_stays_below_the_supervisor_bound():
     assert undock_server_limit(660.0) == pytest.approx(594.0)
+
+
+# ---------------------------------------------------------------- 012-R59: bounded undock with the mode republished
+def test_012_R59_the_republished_cleaning_mode_does_not_reset_the_undock_attempts():
+    m = docked(undock_max_attempts=2)
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']
+    assert kinds(m.on_undock_result(False, 905, 'blocked')) == ['start_dock_retry']
+    for _ in range(5):                                          # behaviour_server publishes the mode at 5 Hz
+        assert m.on_mode('CLEANING') == []
+    assert kinds(m.on_dock_retry_due()) == ['send_undock']
+    m.on_mode('CLEANING')
+    fx = m.on_undock_result(False, 905, 'blocked')
+    assert notes(fx)[0][:2] == ('ERROR', 'UNDOCK_FAILED') and 'attempt 2 of 2' in notes(fx)[0][2]
+    for _ in range(5):
+        assert m.on_mode('CLEANING') == []
+    assert m.snapshot()['undock_goals'] == 2
