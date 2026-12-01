@@ -191,7 +191,7 @@ services:
     since: "001"
     note: "stub (T012): publishes one StuckEvent per call; kept by the real node as a test hook (005-R06)"
 
-  - {name: /myRobot/map/save,        type: std_srvs/srv/Trigger,               owner: room_segmenter, since: "003", note: "003-R07: nav2 map_saver writes <maps_dir>/<map_name>.yaml + .pgm (free_thresh 0.196), room_segmenter writes <map_name>_rooms.yaml and emits Notification MAP_SAVED; fails in map_file mode (no map_saver)"}
+  - {name: /myRobot/map/save,        type: std_srvs/srv/Trigger,               owner: room_segmenter, since: "003", note: "003-R07: nav2 map_saver writes <maps_dir>/<map_name>.yaml + .pgm (free_thresh 0.196), room_segmenter writes <map_name>_rooms.yaml and emits Notification MAP_SAVED; fails in map_file mode (no map_saver) and when map_saver does not answer within 30 s"}
   - {name: /myRobot/map/segment,     type: std_srvs/srv/Trigger,               owner: room_segmenter, since: "003", note: "003-R18"}
   - {name: /myRobot/rooms/set_label, type: vacuum_interfaces/srv/SetRoomLabel, owner: room_segmenter, since: "003", note: "003-R23"}
   # consumed nav2 interface (client: room_segmenter, 003-R07), declared so the contract sees it (third party, Art. II)

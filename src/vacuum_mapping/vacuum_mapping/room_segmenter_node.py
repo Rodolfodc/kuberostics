@@ -25,6 +25,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from nav_msgs.msg import OccupancyGrid
 from nav2_msgs.srv import SaveMap
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.clock import Clock, ClockType
 from std_srvs.srv import Trigger
 from vacuum_interfaces.msg import Notification
 from vacuum_interfaces.msg import Room as RoomMsg
@@ -38,6 +39,7 @@ from vacuum_mapping.core.types import UNKNOWN, Raster, classify_occupancy
 from vacuum_mapping.rooms_io import read_rules
 
 MAP_SAVER_SERVICE = '/map_saver/save_map'
+SAVE_TIMEOUT_S = 30.0    # wall time; above the save_map_timeout of map_saver (10 s, mapping.launch.py)
 # The unknown grey of the PGM (205) reads as 0.196: a free threshold above it would load unknown cells as free.
 FREE_THRESH, OCCUPIED_THRESH = 0.196, 0.65
 
@@ -243,17 +245,28 @@ class RoomSegmenterNode(LifecycleNode):
         except OSError as exc:
             response.success, response.message = False, f'cannot create {self._maps_dir}: {exc}'
             return response
-        result = await self._saver.call_async(SaveMap.Request(
+        result = await self._call_saver(SaveMap.Request(
             map_topic='/map', map_url=url, image_format='pgm', map_mode='trinary',
             free_thresh=FREE_THRESH, occupied_thresh=OCCUPIED_THRESH))
         if result is None or not result.result:
-            response.success, response.message = False, f'map_saver could not write {url}'
+            reason = f'did not answer in {SAVE_TIMEOUT_S:g} s, could not confirm' if result is None else 'could not write'
+            response.success, response.message = False, f'map_saver {reason} {url}'
             self.get_logger().error(response.message)
             return response
         response.success = self._segment('save')
         response.message = f'saved {url}.yaml' if response.success else 'saved, segmentation failed'
         self._notify('MAP_SAVED', f'map saved to {url}.yaml')
         return response
+
+    async def _call_saver(self, request):
+        """The map_saver answer, or None after SAVE_TIMEOUT_S: the save service must always answer."""
+        future = self._saver.call_async(request)
+        deadline = self.create_timer(SAVE_TIMEOUT_S, future.cancel, callback_group=self._saver_group,
+                                     clock=Clock(clock_type=ClockType.STEADY_TIME))
+        try:
+            return await future
+        finally:
+            self.destroy_timer(deadline)
 
     def _save_refusal(self) -> str:
         if not self._active or self._raster is None:

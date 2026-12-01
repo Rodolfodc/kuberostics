@@ -4,6 +4,7 @@ import time
 import pytest
 
 rclpy = pytest.importorskip('rclpy')
+from nav2_msgs.srv import SaveMap                          # noqa: E402
 from nav_msgs.msg import OccupancyGrid                        # noqa: E402
 from rclpy.executors import SingleThreadedExecutor            # noqa: E402
 from rclpy.parameter import Parameter                          # noqa: E402
@@ -14,6 +15,7 @@ from vacuum_interfaces.srv import SetRoomLabel                 # noqa: E402
 from visualization_msgs.msg import Marker, MarkerArray         # noqa: E402
 
 from grid_fixtures import two_rooms                            # noqa: E402
+from vacuum_mapping import room_segmenter_node               # noqa: E402
 from vacuum_mapping.room_segmenter_node import RoomSegmenterNode   # noqa: E402
 
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -110,6 +112,24 @@ def test_003_R18_segment_service_runs_on_demand_when_map_file_is_not_set(ros, tm
     assert not h.rooms
     assert h.call(Trigger, '/myRobot/map/segment', Trigger.Request()).success
     assert spin_until(h.executor, lambda: h.rooms and h.labels)
+    h.close()
+
+
+def test_003_R07_save_answers_when_map_saver_does_not(ros, tmp_path, monkeypatch):
+    monkeypatch.setattr(room_segmenter_node, 'SAVE_TIMEOUT_S', 0.5)
+    monkeypatch.chdir(tmp_path)
+    h = Harness(tmp_path, map_file='')
+    silent = rclpy.create_node('silent_map_saver')      # never spun: the service exists and does not answer
+    silent.create_service(SaveMap, '/map_saver/save_map', lambda request, response: response)
+    h.node.trigger_configure()
+    h.node.trigger_activate()
+    h.map_pub.publish(grid_msg())
+    assert spin_until(h.executor, lambda: h.node._raster is not None and h.node._saver.service_is_ready())
+    for _ in range(2):                                  # the service still answers after a timeout
+        response = h.call(Trigger, '/myRobot/map/save', Trigger.Request())
+        assert response.success is False
+        assert 'did not answer' in response.message
+    silent.destroy_node()
     h.close()
 
 
