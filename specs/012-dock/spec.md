@@ -1,8 +1,9 @@
 # 012: Dock (Nav2 `opennav_docking` as the default strategy, pluggable, simulated beacon, dock in the robot model)
 
-Status: draft for review (revision 2, 2026-11-29: the owner chose `opennav_docking` as the default strategy) · Depends on:
+Status: revision 2 (2026-11-29: the owner chose `opennav_docking` as the default strategy); implemented on `feat/dock`
+(PR #89, draft), **not validated** (see "Open items and validation status") · Depends on:
 001 (skeleton, mux, supervisor), 003 (map and `map -> my_robot_odom` TF, 003-R30), 005 (Nav2 chain, stuck and escape,
-005-R30 dock request), 011 (robot profile; **not on `main`**, only on `origin/docs/spec-009b-and-agents`) · Used by: 009b
+005-R30 dock request), 011 (robot profile) · Used by: 009b
 (CHARGED is the sync window), 006 (the dock job that sends `start`)
 
 Numbering: spec 012 (009b, 009c and 011 exist only on `origin/docs/spec-009b-and-agents`). Decisions **D-37 to D-45**
@@ -76,7 +77,7 @@ how `isCharging()` decides (`use_battery_status` and `charging_threshold` sugges
 orientation convention of the dock pose yaw and the sign of `staging_x_offset` for a forward dock (the upstream README
 says negative is behind the dock pose; not read here); whether `use_external_detection_pose` makes `getRefinedPose` fail
 when no message is newer than `external_detection_timeout`; the exact feedback rate outside CONTROLLING. T1216 checks each
-on both distros.
+on both distros. With the plugin of 012-R16 the `isCharging()` item no longer affects this configuration.
 
 ### From the repository and the owner's measurements
 
@@ -101,7 +102,7 @@ on both distros.
 | D-37 | Proposed (owner decision a, 2026-11-29) | The dock is part of the **robot model**: the profile of spec 011 gets a `dock` block (pose, beam geometry, staging distance, contact distance, scene object). One pure helper reads it; the scene setup script, the beacon bridge, the pose estimator and the generated `opennav_docking` dock database all consume the same numbers. Needs an **amendment of 011-R02 and D-36** ("no other key" becomes "and the `dock.*` keys"). Fallback if 011 is not merged: the same keys in `vacuum_dock/config/dock.yaml`. | A second robot model has another dock; one source of truth keeps the scene, the bridge and the server from drifting. |
 | D-38 | Proposed | **The dock strategy contract is a standard Nav2 action pair**, not an interface of our own: `/myRobot/dock` (`nav2_msgs/action/DockRobot`) and `/myRobot/undock` (`nav2_msgs/action/UndockRobot`), served by a `LifecycleNode` named `docking_server` that publishes unstamped `Twist` only on `/myRobot/mux/docking`. The supervisor calls the action **directly**; **no wrapper node** and no `vacuum_interfaces` action are needed. Any node that serves the pair with the `DockRobot` semantics passes the conformance suite and can replace the default. Strategies are selected by name with `dock_strategy:=<name>` and made plug and play by D-44 (default `opennav`, D-45; Art. III.5, IV.2). | The owner asked for pluggability and for opennav; opennav already serves this pair, with error codes, retries and a feedback state. A wrapper would only translate between two near-identical interfaces. The cost is that a third-party interface becomes our contract: it is pinned by the Nav2 package versions on both distros (1.3.14 and 1.5.2, wire-compatible for the fields we use, see "API differences"). |
 | D-39 | Proposed | **Who declares arrival.** IA368II declares it for the *mode*: AUTODOCKING to CHARGING at strength > 0.8 (about 0.4 m from the dock), and CHARGING to CHARGED at battery 0.999 once the stop latch is set. The supervisor **never ends AUTODOCKING** and **never cancels the dock goal for those flips**; it keeps the `DOCKING` submode until the `DockRobot` result. The strategy declares arrival for the *robot* (`success = true`). The goal must survive CHARGED: charging is 0.02 per wall second, so from 0.8 the mode is CHARGED about 10 s after the flip, while the last 0.3 m at 0.1 m/s or less takes 3 s of simulated time, 24 s of wall time at 0.125x. This **amends D-05, 001-R21 and the 001 plan row "mode not in {CLEANING, AUTODOCKING}: cancels ongoing actions"** (amendment A3). `opennav_docking` does not read the mode, so *cancel on mode change* is the supervisor's job (012-R52). | `behaviour_server.py:141` flips early; with the mode as the only arrival signal a strategy could not report a failed approach. |
-| D-40 | Proposed (owner decision, 2026-11-29: use `opennav_docking`) | The default strategy `opennav` is the **stock** `opennav_docking` server with the **stock** `SimpleChargingDock` plugin configured with `use_external_detection_pose: true`, plus **one node of ours**, `dock_pose_estimator`, that turns the beacon into a `PoseStamped` on `/myRobot/dock/detected_pose` (remapped from `/detected_dock_pose`). **No C++ plugin, no approach controller, no phase machine.** The server uses `NavigateToPose` for the staging pose (our Nav2, `nav:=true`) and its own graceful controller for the final approach. | A beacon does not fit the pose-based plugin interface directly (next section); the stock plugin already accepts an external pose, so the adapter is a small Python node instead of two C++ builds against two Nav2 APIs. |
+| D-40 | Proposed (owner decision, 2026-11-29: use `opennav_docking`) | The default strategy `opennav` is the **stock** `opennav_docking` server with the **stock** `SimpleNonChargingDock` plugin (012-R16) configured with `use_external_detection_pose: true`, plus **one node of ours**, `dock_pose_estimator`, that turns the beacon into a `PoseStamped` on `/myRobot/dock/detected_pose` (remapped from `/detected_dock_pose`). **No C++ plugin, no approach controller, no phase machine.** The server uses `NavigateToPose` for the staging pose (our Nav2, `nav:=true`) and its own graceful controller for the final approach. | A beacon does not fit the pose-based plugin interface directly (next section); the stock plugin already accepts an external pose, so the adapter is a small Python node instead of two C++ builds against two Nav2 APIs. |
 | D-41 | Proposed (owner decision b; remaps are Art. II adaptation 2) | The beacon is **real in the simulator**: a script on the dock object answers with the course formula, and a new `vacuum_sim_bridge` node `my_robot_charging_base_node` publishes `/myRobot/charging_base/strengthSignal` and `relativeAngle` **continuously** (10 Hz) with **0.0 meaning "no beam"**. The launch remaps the two charging-base outputs of `myrobot_server` to sinks (`/myRobot/legacy/strengthSignal`, `/myRobot/legacy/relativeAngle`) when `beacon:=sim`, node-scoped, and the `autodocking_server` output to `/myRobot/legacy/docking_cmd_vel` when `dock_strategy` is not `ia368ii` (as D-04 does for `cleaning_server`). The battery stays simulated by IA368II (D-08). `my_robot_charging_base_node` is one more plain node under the **D-26 exception of D-27, approved by the owner on 2026-11-29**: it is a plain node like the other `vacuum_sim_bridge` bridges and is added to the D-27 list (and to `docs/lifecycle-managers.md`). | Two publishers on the frozen topics would mix the random fake with the real beam. Publishing only inside the beam would leave `behaviour_server._near_base` True after a dock, so the next AUTODOCKING would flip to CHARGING at once. |
 | D-43 | Decided by the owner (option A, 2026-11-29; measured by the sim-operator, `tools/sim_bench/BATTERY_50_RUN.md` on `origin/chore/dock-scene-inspection`: coverage failed 22 s after start) | **Coverage never plans from the docked pose.** The robot starts docked and the pocket centre puts the docked robot 0.17 to 0.19 m from the wall, inside the Nav2 `robot_radius` 0.18 and `inflation_radius` 0.35, so the global planner cannot plan from there. Every cycle therefore starts with `UndockRobot` (the stock server backs out a fixed distance to the staging pose **without the global planner**) and only then `CoverRoom`: the supervisor sequence on a `start` from CHARGED, CHARGING or AUTODOCKING while docked is undock, then cover. The same applies after a charge, when the robot leaves CHARGED. Undocking is mandatory, no longer optional (`undock_on_start` is removed; 012-R58 and R59). If undock fails, the robot stays docked and notifies; it never plans from the dock. | The measured failure; the planner is the wrong tool inside the pocket, the dock controller is the right one. The dock is not moved (owner: the backing-out is a validation task, not a reason to relocate). |
 | D-42 | Decided by the owner (Q-40 = A, 2026-11-29; replaces the `dock_server` wrapper of revision 1) | `docking_server` is a **Nav2 node**: it lives in `lifecycle_manager_nav`, not in `lifecycle_manager_core`. It was verified to run under a manager named `lifecycle_manager_core` with `bond_timeout: 0.0`, so either works; nav is recommended because the server needs `NavigateToPose` and the local costmap topics, and a Nav2 failure already stops automatic motion (005-R36). `dock_pose_estimator` is ours and lives in `lifecycle_manager_core`. | Same family as `controller_server`; the core manager keeps the nodes that work without Nav2 (stop guard, supervisor, stubs). The owner may prefer core (Q-40). |
@@ -144,7 +145,8 @@ a +-7 degree wedge**. It has no orientation, and it is silent (0.0) outside the 
 | Result semantics | `success = true` only when the robot reached the dock by the strategy's own criterion; the error codes of `DockRobot` |
 | Selection | launch argument `dock_strategy` (012-R20) |
 
-The default strategy is configured by `vacuum_dock/config/opennav_docking.yaml` (the generated parts come from the profile):
+The default strategy is configured by `vacuum_dock/config/opennav_docking.yaml` (the generated parts come from the profile).
+Excerpt; the file is authoritative (it also sets the speed caps and the server timeouts):
 
 ```yaml
 docking_server:
@@ -153,19 +155,20 @@ docking_server:
     odom_topic: /myrobot/odom              # Lyrical only; Jazzy ignores it (D-07)
     fixed_frame: my_robot_odom             # the default is "odom" on both
     base_frame: base_link
-    dock_plugins: [simple_charging_dock]
-    simple_charging_dock:
-      plugin: opennav_docking::SimpleChargingDock
+    dock_plugins: [beacon_dock]
+    beacon_dock:
+      plugin: opennav_docking::SimpleNonChargingDock   # see 012-R16
       use_external_detection_pose: true
       external_detection_rotation_roll: 0.0    # defaults are -1.57, 1.57 (camera-style frames)
       external_detection_rotation_pitch: 0.0
       external_detection_rotation_yaw: 0.0
       external_detection_translation_x: 0.0    # default -0.2
-      use_battery_status: true             # see 012-R16
+      external_detection_timeout: 1.0
       staging_x_offset: -1.0               # generated from dock.staging_distance_m
     docks: [home_dock]
-    home_dock: {type: simple_charging_dock, frame: map, pose: [0.0, 0.0, 0.0]}   # generated from the profile (map frame, derived from the start pose; values to verify, Q-29)
+    home_dock: {type: beacon_dock, frame: map, pose: [0.0, 0.0, 0.0]}   # generated from the profile (map frame, derived from the start pose; values to verify, Q-29)
     max_retries: 1                         # the supervisor adds its own bounded attempts (012-R53)
+    controller: {k_delta: 3.0, use_collision_detection: true, dock_collision_threshold: 0.4, transform_tolerance: 0.1}
 # remaps: cmd_vel -> /myRobot/mux/docking, dock_robot -> /myRobot/dock, undock_robot -> /myRobot/undock,
 #         battery_state -> /myRobot/battery_state, detected_dock_pose -> /myRobot/dock/detected_pose
 ```
@@ -234,7 +237,7 @@ explicitly (as for `robot_radius_m`, D-36).
 | 012-R13 | Configure, activate, deactivate and cleanup shall be repeatable (three cycles). | conformance C01 |
 | 012-R14 | The strategy shall not own policy: it does not request AUTODOCKING and does not publish the mode or the stop lock. | conformance C14 |
 | 012-R15 | The conformance suite shall pass for `stub` and for `opennav` on Jazzy and Lyrical; a third-party strategy passes the same suite before it is selected (Art. IV.2). | CI + local |
-| 012-R16 | With `use_battery_status: true` the plugin reads `/myRobot/battery_state`; because IA368II reports CHARGING from the early flip, charging looks true about 0.4 m before contact. This is accepted for the charge confirmation (it is the IA368II charging, D-08) and shall not be the arrival criterion (012-R09). | conformance C10 |
+| 012-R16 | The `opennav` configuration shall use the stock `SimpleNonChargingDock` plugin and shall not set `use_battery_status`: arrival does not depend on `BatteryState` (012-R09), and a server that never docked since its start can undock (012-R63; `SimpleChargingDock` refused that). The charge state remains the orchestrator's (D-39, D-08). Consequence: `UndockRobot` always backs out, also when the robot is not in the dock. | unit (`test_dock_config.py`) + conformance C10 |
 
 ### Selection and launch
 
@@ -244,7 +247,7 @@ explicitly (as for `robot_radius_m`, D-36).
 | 012-R21 | With `ia368ii` (a manifest with no nodes) the launch starts no `docking_server`, keeps D-05, and the supervisor `dock_goal_enabled` is false. With any other strategy the launch starts the nodes of its manifest, remaps the `autodocking_server` output to `/myRobot/legacy/docking_cmd_vel` and sets `dock_goal_enabled` true. Exactly one node publishes on `mux/docking` in each case. | contract (live graph) |
 | 012-R22 | With `beacon:=sim` the launch shall start `my_robot_charging_base_node` and add to the `myrobot` entry of `IA368II_REMAPS` the remaps of its `strengthSignal` and `relativeAngle` outputs to the legacy sinks, **node-scoped** (`behaviour_server` must keep reading the real topics). `dock_strategy:=opennav` shall refuse `beacon:=ia368ii`. | launch_testing + contract |
 | 012-R23 | `docking_server` shall be appended by the launch to `lifecycle_manager_nav` (the `opennav` manifest, D-42) or `lifecycle_manager_core` (a manifest that says `core`); `dock_pose_estimator` (opennav only) and `dock_monitor` are in `lifecycle_manager_core`; every node is in `node_classification.yaml` with its reason (D-26). | config test |
-| 012-R24 | `sim_slowdown` shall scale the wall-clock bounds of the server (`dock_approach_timeout`, `initial_perception_timeout`, `wait_charge_timeout`, `rotate_to_dock_timeout`, goal `max_staging_time`), through the params-file rewrite already used for Nav2, and not `silence_s` or the estimator timeouts. At the measured 0.125x the 30 s approach bound becomes 240 s. | config test |
+| 012-R24 | `sim_slowdown` shall scale the wall-clock bounds of the server named by the manifest (`dock_approach_timeout`, `initial_perception_timeout`, `wait_charge_timeout`, `rotate_to_dock_timeout`, `controller.transform_tolerance`, `beacon_dock.external_detection_timeout`) and the estimator `signal_timeout_s`; it shall not scale `silence_s`. At 0.125x (factor 8) the 30 s approach bound becomes 240 s. | config test |
 | 012-R25 | The launch shall write the dock database and `staging_x_offset` from the profile (pure helper, no hand-copied numbers) and set `enable_stamped_cmd_vel`, `odom_topic` and `fixed_frame` explicitly (Art. X.3). | unit + launch test |
 | 012-R26 | `vacuum_dock` shall bring up alone (Art. III.1): `dock.launch.py` starts the strategy with a fake beacon and mux, without the simulator. | launch_testing |
 | 012-R70 | `vacuum_dock` shall provide `available_strategies()`, `resolve_strategy(name)` and `StrategyError` (pure), reading the manifests in `vacuum_dock/strategies/*.yaml`; an unknown name shall fail with the list of available names, and an invalid manifest with the file and the field; the manager in a manifest shall be `nav` or `core` (any other value is a `StrategyError`). | unit |
@@ -271,7 +274,7 @@ explicitly (as for `robot_radius_m`, D-36).
 
 | ID | Requirement | Verification |
 |---|---|---|
-| 012-R34 | `my_robot_charging_base_node` shall read the float signals `<h>StrengthSignal` and `<h>RelativeAngle` and publish `std_msgs/Float32` on `/myRobot/charging_base/strengthSignal` and `relativeAngle` at `dock.rate_hz`, **continuously**; outside the beam or with a missing signal both are 0.0. | unit (fake `SimClient`) |
+| 012-R34 | `my_robot_charging_base_node` shall read the float signals `<h>StrengthSignal` and `<h>RelativeAngle` and publish `std_msgs/Float32` on `/myRobot/charging_base/strengthSignal` and `relativeAngle` at `dock.rate_hz`, **continuously**, with 0.0 / 0.0 meaning no beam. While the strength signal is **missing** it shall repeat the last valid pair for up to `beam_hold_s` (default 1.0 wall seconds, 0.0 disables) after the reading it came from, and only then report no beam. A present but invalid strength, or a simulator error, drops the held pair at once. A torn reading (strength without angle) publishes nothing. | unit (fake `SimClient`) |
 | 012-R35 | **Beacon rule (resolves Q-38).** The scene dock script shall write `<h>StrengthSignal` and `<h>RelativeAngle` when the beam hits **any object of the `/myRobot` tree** (not only `/myRobot/dockingSensor`), so the Kinect, which sits 1 cm in front of the docking sensor, does not occlude it; the model `models/myRobot.ttm` is not changed. The strength is computed from poses to the docking sensor front face, `clamp(1 - (d - 0.005) / beam_range_m, 0, 1)` (the same numbers as before), and `relativeAngle` is the bearing of the beam origin in the sensor frame (+x forward, **positive = dock on the left**, in (-pi, pi]). The script shall also write the Charging flag, observed live (1 at t = 1.00 s, per the owner's measurement). Wedge note: the 28 cm wide Kinect makes the robot visible slightly outside the +-7 degree wedge (lateral 0.20 m at d = 1.0 m gives strength 0.493 and angle 0.197); consumers shall not assume the strength is zero beyond 7 degrees. The sign is tested at the bridge and stated in `interfaces.md`. | sim (local) + unit |
 
 ### Scene dock (D-37, D-41)
@@ -286,12 +289,12 @@ explicitly (as for `robot_radius_m`, D-36).
 
 | ID | Requirement | Verification |
 |---|---|---|
-| 012-R50 | Where `dock_goal_enabled` is true, **while** the mode is AUTODOCKING, the submode is NONE, the stop lock is off, no goal runs and the attempts of this episode are not exhausted (R53), the supervisor shall publish the `DOCKING` submode within 0.5 s and send a `DockRobot` goal (`use_dock_id: true`, `dock_id` from its parameter, `navigate_to_staging_pose: true`) on `/myRobot/dock`; a `cover_room` goal is cancelled first (001-R21). Level-triggered: it also covers an escape that began in CLEANING and ends after the mode became AUTODOCKING (resume `DOCKING`), a lock reset in AUTODOCKING, and a supervisor activated while the mode is already AUTODOCKING. | unit + node |
+| 012-R50 | Where `dock_goal_enabled` is true, **while** the mode is AUTODOCKING, **or** (after an interrupted undock) AUTODOCKING, CHARGING or CHARGED, and the submode is NONE, the stop lock is off, no goal runs, the robot is not docked or an undock ended unfinished, and the attempts of this episode are not exhausted (R53), the supervisor shall publish the `DOCKING` submode within 0.5 s and send a `DockRobot` goal (`use_dock_id: true`, `dock_id` from its parameter) on `/myRobot/dock`; a `cover_room` goal is cancelled first (001-R21). An undock is **interrupted** when it had no success and was cancelled by a mode change, or another rule (for example the battery rule) took the submode out of `DOCKING`; the robot is then not docked, until a dock or undock succeeds or coverage or exploration starts. An undock that ends in `UNDOCK_FAILED` is not interrupted in this sense (the robot stays docked, R59), so only AUTODOCKING asks for the dock. `navigate_to_staging_pose` is true, except after an unfinished (interrupted or failed) undock, where it is false (R63); that dock goal has its own attempt count. Level-triggered: it also covers an escape that began in CLEANING and ends after the mode became AUTODOCKING (resume `DOCKING`), a lock reset in AUTODOCKING, and a supervisor activated while the mode is already AUTODOCKING. | unit + node |
 | 012-R51 | The supervisor shall **not** cancel the dock goal when the mode changes from AUTODOCKING to CHARGING or from CHARGING to CHARGED (D-39); the 001 cancel rule reads "mode not in {CLEANING, AUTODOCKING, CHARGING, CHARGED} while DOCKING". | unit |
 | 012-R52 | When the mode is CLEANING, IDLE or unknown while DOCKING (a user `start` gives CLEANING), the supervisor shall cancel the dock goal within 0.5 s and publish NONE (the stock server does not read the mode). | unit |
 | 012-R53 | When the result has `success = true` the supervisor shall publish NONE and an INFO `Notification` `DOCKED`. When `success = false` it shall retry the goal up to `dock_max_attempts` (default 2, `dock_retry_delay_s` 3 s apart), then publish an ERROR `Notification` `DOCK_FAILED` (with the error code) and NONE, and send no further goal in this episode (Art. VI.3); the orchestrator mode is not touched. The server's own `max_retries` is 1, so the worst case is `(1 + max_retries) * dock_max_attempts` approaches. | unit |
 | 012-R54 | When a `StuckEvent` arrives while DOCKING, the supervisor shall cancel the dock goal, send `escape` (001-R07), and when it succeeds and the mode is AUTODOCKING, CHARGING or CHARGED, publish `DOCKING` and send a new goal, counted as an attempt (amends 001-R21: the resume submode for AUTODOCKING is `DOCKING` where `dock_goal_enabled` is true). | unit |
-| 012-R55 | While DOCKING, the supervisor shall cancel the goal and count a failed attempt when no feedback or status update arrived for `dock_feedback_stale_s` (default 10 s: the staging phase may not publish periodic feedback; to confirm in T1216), and when the `DockRobot` action server is not available within `dock_server_wait_s` (10 s, times `sim_slowdown`) of the first goal: the robot then stays where it is, bounded by `dock_max_attempts` and `DOCK_FAILED` (D-45). | unit |
+| 012-R55 | While DOCKING, the supervisor shall cancel the goal and count a failed attempt when no feedback or status update arrived for `dock_feedback_stale_s` (default 10 s), except during `UndockRobot` (no feedback) and the `DockRobot` state NAV_TO_STAGING_POSE (published once), which are bounded by `undock_timeout_s` (the goal's `max_undocking_time` is 0.9 of it) and the server's `max_staging_time`; and when the action server is not available within `dock_server_wait_s` (10 s) of the request or disappears during a goal: the robot then stays where it is, bounded by `dock_max_attempts` and `DOCK_FAILED` (D-45). `sim_slowdown` scales `dock_server_wait_s`, `undock_timeout_s` and `dock_feedback_stale_s`. | unit |
 | 012-R56 | The supervisor shall not end AUTODOCKING, publish the mode or decide arrival (D-39). The dock **request** (`start_stop` `stop`) follows 012-R64. | inspection + unit |
 | 012-R57 | Where `dock_goal_enabled` is false every supervisor row behaves as before this spec. | unit (regression) |
 | 012-R58 | The supervisor shall treat the robot as **docked** from a successful `DockRobot` result (or the initial state of the scene, parameter `start_docked`, default true in the simulator launch) until an `UndockRobot` success or a cancelled goal that moved the robot. While docked, when the mode becomes CLEANING (a `start` from CHARGED, CHARGING or AUTODOCKING, or CHARGING ending in CLEANING after a charge without the stop latch), the supervisor shall publish `DOCKING` (reason `undock`), send an `UndockRobot` goal on `/myRobot/undock`, and send `cover_room` (or an `Explore` goal) **only after the undock result is a success**. It shall never send a coverage or exploration goal while docked. | unit |
@@ -333,7 +336,7 @@ Nav2 package).
 | C11 | No beam and `no_beam_policy: silent`: `FAILED_TO_DETECT_DOCK` (904) | R10 |
 | C12 | Speed caps over the whole run | R11 |
 | C13 | `UndockRobot` from the docked pose reaches the staging pose, success, final speed zero, no `NavigateToPose` goal sent, no global planner needed (the fake Nav2 server refuses plans from the pocket) | R12, R62 |
-| C13b | `UndockRobot` while the mode flips AUTODOCKING to CHARGING to CHARGED mid-dock history (battery CHARGING, then DISCHARGING): the undock still succeeds (`hasStoppedCharging` follows the IA368II battery status, true in CLEANING); a blocked robot (fake world obstacle behind) ends with an error code within `max_undocking_time`, silent after | R12 |
+| C13b | `UndockRobot` while the mode flips AUTODOCKING to CHARGING to CHARGED mid-dock history (battery CHARGING, then DISCHARGING): the undock still succeeds (the plugin reads no battery state, 012-R16); a blocked robot (fake world obstacle behind) ends with an error code within `max_undocking_time`, silent after | R12 |
 | C13c | Supervisor sequence (fake dock server and fake `cover_room`): start from CHARGED while docked gives undock then cover; failed undock gives retries, `UNDOCK_FAILED`, no cover goal, no `NavigateToPose` | R58, R59 |
 | C14 | No mode, no stop lock, no `start_stop` call from the node | R14 |
 | C15 | Launch: unknown `dock_strategy` fails with the list; `ia368ii` starts no `docking_server`; others start it; `mux/docking` has exactly one publisher in each case; the `autodocking_server` sink has no subscriber | R20, R21 |
@@ -402,10 +405,10 @@ only).
   `UndockRobot`, then NONE, then `cover_room`. The 001-R06 rule "mode CLEANING sends `cover_room` within 0.5 s" gains the
   exception "while docked, after the undock result" (amendment A3).
 - **Early CHARGING flip.** IA368II reports CHARGING from 0.4 m, so a robot that only reached 0.4 m is not docked and has
-  nothing to undock; the supervisor's docked flag comes from the `DockRobot` success (012-R58), not from the mode. A mode
+  nothing to undock; the supervisor's docked flag comes from `start_docked` and the `DockRobot` success (012-R58), not from the mode. A mode
   CLEANING while the dock goal still runs cancels it (012-R52) and the robot is not docked: the supervisor then sends
-  `cover_room` as before. Battery status in CLEANING is DISCHARGING, so `hasStoppedCharging` is true at once and
-  `UndockRobot` is not held up (conformance C13b).
+  `cover_room` as before. The dock plugin reads no battery state, so `UndockRobot` is not held up (012-R16, conformance
+  C13b).
 - **Leaving CHARGED.** After a charge with the stop latch, CHARGED waits for an external `start`; that `start` takes the
   same undock-then-cover path. Without the latch CHARGING ends in CLEANING directly, the same path.
 - **Escape.** An escape never plans from the dock; a `StuckEvent` while undocking is a failed attempt (012-R59).
@@ -416,9 +419,8 @@ only).
 
 ## Contract needs
 
-Nothing below is applied by this change (`topics.yaml` and `interfaces.md` are not edited; one contract change in flight at
-a time). The architect applies it in a separate change once the owner approves the spec and no other contract change is in
-flight (T1201). Everything is `since: "012"`. **No `.action` of ours is needed** (revision 2): the types are Nav2's.
+On `feat/dock`, `topics.yaml` and `interfaces.md` carry the spec 012 entries; where the list below differs from them, the
+contract files are authoritative. Everything is `since: "012"`. **No `.action` of ours is needed** (revision 2): the types are Nav2's.
 
 **`topics.yaml`**
 
@@ -439,7 +441,7 @@ flight (T1201). Everything is `since: "012"`. **No `.action` of ours is needed**
 - `lifecycle`: `lifecycle_manager_core` gains `dock_pose_estimator` (opennav only) and `dock_monitor`; `lifecycle_manager_nav` gains `docking_server` (appended by the
   launch, only when the strategy is not `ia368ii`).
 - `parameters.docking_server` (the stock node's parameters we set, values above: `enable_stamped_cmd_vel`, `odom_topic`,
-  `fixed_frame`, `base_frame`, `controller.*` caps, timeouts, `max_retries`, `dock_plugins`, `simple_charging_dock.*`,
+  `fixed_frame`, `base_frame`, `controller.*` caps, timeouts, `max_retries`, `dock_plugins`, `beacon_dock.*`,
   `docks`), marked "third-party, set by `opennav_docking.yaml`".
 - `parameters.dock_pose_estimator`: `rate_hz` (10.0), `signal_timeout_s` (0.6), `no_beam_policy` (`prior`), `strength_topic`,
   `angle_topic`, `map_frame` (`map`), `base_frame` (`base_link`), `telemetry_rate_hz` (1.0), and the `dock.*` keys handed by
@@ -492,7 +494,6 @@ with the real server in the pocket (T1223).
 - **Q-28 (ros-dev, owner):** wheel gain 0.94 linear and 0.92 angular: compensate in the bridge profile or leave to the
   closed loop? The graceful controller is closed-loop, so the default is to leave it.
 - **Q-29 (resolved, A):** the dock pose is in `map`, derived from the measured start pose and yaw (profile table). The `opennav_docking` server uses `fixed_frame: my_robot_odom` (odometry and controller) and the dock database frame `map`; the transform between them is the static identity from 003-R30. **To verify (T1216, T1223):** that the server accepts a dock frame different from `fixed_frame` through that static transform, and that `/myrobot/odom` is expressed in the same frame as the recorded start (not in the world frame), otherwise the derivation changes. **Future work:** a real SLAM `map` frame is not anchored at the start pose, so the dock pose would have to be relearned (for example from the first dock detection); spec 000 section 8 already lists the frame anchoring.
-  convert with the recorded start pose (012-R42) or make the dock the map origin (spec 000 section 8).
 - **Q-30 (answered, PR #84):** beacon protocol and robot facts; exact signal names to read in T1214.
 - **Q-31 (sim-operator, ros-dev):** docked strength 0.96 against the 0.95 contact strength (margin 0.01); how `isDocked` of
   `SimpleChargingDock` decides (unverified): tune `docking_threshold` (0.05) against the pose estimate; the stuck detector's
@@ -500,21 +501,39 @@ with the real server in the pocket (T1223).
 - **Q-32 (ros-dev):** sign convention: our bridge gives positive angle = dock on the left (R35); the IA368II placeholder
   steers with `-0.5 * angle` (a sink in non-`ia368ii` runs).
 - **Q-33 (resolved, D-45):** `opennav` is the default now. Acceptance measurements, recorded in the delivery as validated or not validated with numbers: conformance C01 to C25 green on both distros; 2 of 2 dockings from each of 3 start poses (6 dockings, all must succeed) in the simulator (with the undock before each coverage start; all 6 must succeed). Reporting rule: unmet at 2026-12-03 12:00 means the delivery says so plainly.
-  green and 2 of 2 simulator dockings from each of 3 start poses (6 dockings, all must succeed).
 - **Q-34 (settled by D-43):** the global planner cannot plan from the docked pose (measured, the pocket is inside the inflation), so every cycle starts with `UndockRobot`; the open part is Q-43.
 - **Q-43 (open risk, validation task T1219, not a reason to move the dock):** the dock controller must back the robot out of a pocket 0.59 m wide with about 0.11 m margin per side, driving blind (rear bumper only, no rear sensor), possibly inside the costmap inflation where `use_collision_detection` may refuse. If the real controller cannot do it, tune `undock` tolerances and speeds, turn collision detection off for the undock, or use a fixed-distance reverse (`BackUp`/`DriveOnHeading`-style) behind the same action contract; the dock stays where it is.
 - **Q-35 (settled by D-44):** no plugin registry; manifests in `vacuum_dock/strategies/`.
-  only (Art. IX.1).
 - **Q-36 (sim-operator):** beacon rate at the 0.125 real-time factor; `signal_timeout_s` is wall time.
 - **Q-37 (sim-operator):** the dock and cabinets are not respondable: does the laser see them? If not, the costmap lacks the
   pocket walls; decide whether `controller.use_collision_detection` stays on.
 - **Q-38 (resolved by the owner, 2026-11-29):** the Kinect stays detectable and `models/myRobot.ttm` is not changed; the dock beacon script answers for any object of the `/myRobot` tree (012-R35). Facts and numbers: `tools/sim_bench/DOCK_SCENE_FACTS.md` on `origin/chore/dock-scene-inspection` (PR #84, head 6977d08); this spec has not read that file and uses the figures the owner gave.
-- **Q-39 (ros-dev):** is the external-detection route enough? If the stock `isDocked` and `isCharging` cannot use the
-  beacon contact, the fallback is a C++ `ChargingDock` plugin (two builds, 1.3 and 1.5 APIs, Art. X.4 justification).
+- **Q-39 (ros-dev):** is the external-detection route enough? The implementation uses it with `SimpleNonChargingDock`
+  and no C++ plugin (012-R16). If it proves insufficient, the fallback is a C++ `ChargingDock` plugin (two builds, 1.3 and
+  1.5 APIs, Art. X.4 justification).
 - **Q-40 (resolved, option A):** the default `opennav` `docking_server` runs under `lifecycle_manager_nav` (D-42).
 - **Q-41 (sim-operator):** whether the measured docked position (4.100, 5.216) is the TF `base_link` origin or the model
   origin; fixes `dock.sensor_forward_m` and the docked base pose.
 - **Q-42 (resolved, A):** no beam means the profile pose is the prior; the beam refines inside the wedge (D-45).
+
+## Open items and validation status
+
+Requirements below are unchanged: an unmet one is recorded here, not weakened.
+
+- **012-R58 (and with it R63) is violated in one sequence.** `UNDOCK_FAILED` (not from a rejected goal) leaves the robot
+  docked; AUTODOCKING then sends a `DockRobot` goal (012-R50); if the mode becomes CLEANING while it runs, the goal is cancelled and `cover_room`
+  (or `Explore`) is sent without checking the docked flag (`dock_rows.py` `_after_cancel`, `submode_machine.py`
+  `cleaning_row_effects`). Owner: ros-dev.
+- **012-R05 (C06) is not met by the stock server on deactivation.** Deactivating `docking_server` during staging does not
+  cancel its `NavigateToPose` goal; cancelling the dock goal does. `dock_strategy_check` reports FAIL
+  (`conformance.KNOWN_STOCK_FINDINGS`). No exemption is recorded; it needs a decision of the owner.
+- **Simulator validation is partial: not validated.** Last run: Jazzy only, on commit `aa1848a`
+  (`tools/sim_bench/DOCKING_SIM_VALIDATION.md`, branch `chore/sim-dock-validation`, PR #94). Isolated goals: 6 of 6 docks
+  and 6 of 6 undocks (undock limit 60 s). Supervisor cycle to CHARGED 2 of 2, but its closing undock never completed on
+  stock limits; undock from the docked start succeeded 2 of 3 times. Not run: Lyrical, a map with the house walls, Nav2
+  inflation at the pocket, `dock_strategy:=ia368ii`. The later changes `f695ad5` (beam hold, 012-R34) and `f35f50f`
+  (dock after an interrupted undock, 012-R50) have **not** been run in the simulator. The acceptance of D-45 (Q-33) is not
+  met.
 
 ## Definition of done
 
