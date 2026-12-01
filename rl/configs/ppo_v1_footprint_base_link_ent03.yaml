@@ -1,0 +1,32 @@
+# ppo_v1 with the pessimistic footprint (Q-18). The informative environment: a plain spin solves only 15 % here.
+# PPO of the learned escape policy (008, plan "Training"). Starting values, not tuned. One file per kind of run;
+# the whole file is copied into the run directory and hashed with the env and robot files.
+name: ppo_v1_fp_base_link_ent03
+algo: ppo
+seed: 1                          # PPO and env seeds; the plan runs seeds 1, 2, 3 (override with --seed)
+env_config: env_v1.yaml
+robot_config: robot.yaml
+robot_overrides:
+  footprint_offset_x_m: 0.0        # Q-18 pessimistic: the disc is centred on base_link, so spinning can scrape
+total_timesteps: 1000000
+n_envs: 4                        # SubprocVecEnv workers; run.sh limits the container to --cpus=4
+torch_threads: 1
+
+ppo:
+  n_steps: 512
+  batch_size: 256
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  ent_coef: 0.03
+  learning_rate: 0.0003
+  net_arch_pi: [64, 64]          # the SB3 default; the export (008-R12) reads exactly this actor
+  net_arch_vf: [64, 64]
+
+evaluation:                      # on validation seeds (never test seeds), deterministic policy, policy phase only (50 steps)
+  every_steps: 50000
+  episodes: 200                  # seeds 10000 .. 10000 + episodes - 1: equal share of the four classes
+  keep_best_by: success_rate     # ties: lower median time to success
+
+checkpoint_every_steps: 100000
+golden_rows: 300                 # observations exported with the weights for the parity test (008-R12)

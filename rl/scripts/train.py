@@ -158,6 +158,25 @@ class WatchTraining(BaseCallback):
         self.env.close()
 
 
+class EntropyAnneal(BaseCallback):
+    """Moves `ent_coef` linearly from `start` to `end` over the run. The robot acts on the argmax (008-R13), so the
+    policy should end close to deterministic; a negative `end` pushes it there."""
+
+    def __init__(self, start: float, end: float, total_steps: int):
+        super().__init__()
+        self.start, self.end, self.total = start, end, total_steps
+
+    def value_at(self, step: int) -> float:
+        return self.start + (self.end - self.start) * min(1.0, step / self.total)
+
+    def _on_rollout_end(self) -> None:
+        self.model.ent_coef = self.value_at(self.num_timesteps)       # read by PPO.train(), which runs next
+        self.logger.record('train/ent_coef', self.model.ent_coef)
+
+    def _on_step(self) -> bool:
+        return True
+
+
 class CheckpointEvery(BaseCallback):
     def __init__(self, run, every):
         super().__init__()
@@ -234,6 +253,9 @@ def main(argv=None) -> int:
         ev = cfg['evaluation']
         evaluator = ValidationEval(run, env_cfg, robot, ev['every_steps'], ev['episodes'], t0)
         callback_list = [EpisodeLogger(run), evaluator, CheckpointEvery(run, cfg['checkpoint_every_steps'])]
+        if 'ent_coef_final' in pk:
+            anneal_steps = int(pk.get('ent_anneal_fraction', 1.0) * cfg['total_timesteps'])      # then hold the final value
+            callback_list.append(EntropyAnneal(pk['ent_coef'], pk['ent_coef_final'], anneal_steps))
         if args.render:
             callback_list.append(WatchTraining(env_cfg, robot, args.render_every, args.fps))
         callbacks = CallbackList(callback_list)

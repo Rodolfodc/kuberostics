@@ -76,6 +76,8 @@ python3 rl/scripts/list_runs.py --compare <a> <b>                          # sid
 rl/scripts/tensorboard.sh                                                  # http://127.0.0.1:6006, all runs on the same charts
 rl/run.sh python scripts/evaluate.py --run <part of run id>                # held-out comparison with EscapeScript (report.md)
 rl/run.sh python scripts/export.py --run <part of run id>                  # weights JSON + sha256 + golden.json (train.py already does it)
+rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --init <ppo run>   # tune the argmax of a PPO actor
+rl/run.sh python scripts/action_histogram.py --run <part of run id>        # argmax vs sampled vs random actions on validation seeds
 ```
 
 **Every run is recorded** under `rl/runs/<run_id>/` (gitignored, local). `run_id` is `date-time_name_seed_confighash`.
@@ -158,53 +160,155 @@ tests/                                                        pytest, run with r
 runs/                                                         gitignored: every training run and the registry
 ```
 
-## Results so far (2026-11-29, preliminary)
+## Results (2026-11-30, preliminary: the 2D environment is not calibrated)
 
-Two short runs (150 k steps, one seed each, about 4.5 min on 4 CPUs, 550 env steps/s with 4 workers) plus a 20 k step pipeline
-smoke test (`smoke`, in the registry). Test seeds 20000 to 20999, 250 episodes per class, identical episodes for every row.
-Raw CSVs and reports stay in `rl/runs/` (local). Success = front clearance at least 0.40 m within 5 s (policy, script primary) or 16.5 s (full).
+Nothing here was checked in CoppeliaSim (008-R19 and R21 are open), so every number is preliminary. Success = front
+clearance at least 0.40 m. `script_primary` and `policy` get 5 s; `script_full` and `policy_fallback` (the policy, then the
+scripted fallback sweep, which is what the node would run) get 16.5 s. Compare like with like. Test seeds 20000 to 20999,
+250 episodes per class, identical episodes for every row. Raw CSVs and
+reports stay in `rl/runs/` (local, not committed). PPO training repeated with one config and seed gave identical
+validation lines (the 4 that the second, stopped run reached; logs in `rl/runs/logs/determinism_*`).
 
-**A. Footprint disc on the axle centre (the Q-18 default), run `ppo_short_s1_465f3a`**
+**008-R23 criterion not met (the `free_after` guard fails; success and parity pass). The policy is kept by owner decision of 2026-11-30 (spec 008-R23 amended); the default strategy stays `scripted`.**
 
-| config | corner | leg | gap | wall | all (95% CI) | median s | p90 s |
-|---|---|---|---|---|---|---|---|
-| script_primary | 97.6% | 87.6% | 0.0% | 98.8% | 71.0% (68.1 to 73.7) | 1.6 | 1.8 |
-| script_full | 100% | 99.6% | 100% | 100% | 99.9% | 1.7 | 11.8 |
-| spin only (always turn left) | 96.8% | 100% | 100% | 100% | 99.2% | 1.9 | 3.9 |
-| policy | 97.6% | 100% | 100% | 100% | 99.4% (98.7 to 99.7) | 1.8 | 3.6 |
-| policy + fallback | 100% | 100% | 100% | 100% | 100% | 1.8 | 3.7 |
+### Current policy: PPO, then an evolution strategy on the argmax
 
-The policy beats the script's primary phase here, but a plain spin does as well: it learned to turn in place, which in this
-model never touches anything. The R23 rule prints PASS, and that PASS is not evidence. The policy was already at 100 % validation at 30 k steps.
+`configs/es_base_link.yaml` (`scripts/train_es.py`): the actor of a PPO run, tuned on the argmax success that the robot
+uses (R13 and observation v1 unchanged). Disc on `base_link`, test seeds. The test results of the earlier PPO runs and
+variants below had been seen before the strategy was designed; the strategy runs themselves chose their checkpoints on
+validation and were evaluated on test once.
 
-**B. Same policy A evaluated with the disc centred on `base_link` (cross-check, not trained for it)**: policy 14.1 %, spin 15.4 %,
-`script_primary` 64.2 %, `script_full` 87.1 %. A spinning policy breaks as soon as turning can scrape.
+The three pipelines, after the three PPO runs of the next section:
 
-**C. Trained and evaluated with the disc on `base_link` (Q-18 pessimistic), run `ppo_short_fp_base_link_s1_1a0439`**
+| pipeline | strategy seed | starts from PPO seed | generations (kept) | validation success |
+|---|---|---|---|---|
+| 1 | 1 | 3 | 189 (180) | 95.9% |
+| 2 | 2 | 2 | 191 (180) | 96.7% |
+| 3 | 3 | 1 | 200 (160) | 97.0% |
+
+```bash
+for s in 1 2 3; do rl/run.sh python scripts/train.py --config configs/ppo_v1_footprint_base_link_full_val.yaml --seed $s; done
+export RL_CPUS=12 RL_MEMORY=8g
+rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --generations 189
+rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --seed 2 --init full_val_s2 --generations 191
+rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --seed 3 --init full_val_s1 --generations 200
+```
+
+The recorded runs stopped on the 45 minute cap of the config, not on a count. `--generations` replaces that cap with the
+counts they reached. Such a repeat has not been run, so equality with the recorded weights is expected, not verified
+(`--init` also needs exactly one run matching each name).
+
+Mean of the three pipelines; parentheses are the range over them, not a confidence interval. `policy` and
+`script_primary` get 5 s, `policy_fallback` and `script_full` 16.5 s.
+
+| config | corner | leg | gap | wall | all |
+|---|---|---|---|---|---|
+| script_primary | 74.4% | 84.8% | 0.0% | 97.6% | 64.2% |
+| policy | 97.3% | 98.4% | 89.7% | 98.8% | **96.1%** (95.4 to 96.5) |
+| script_full | 82.8% | 90.0% | 76.4% | 99.2% | 87.1% |
+| policy_fallback | 98.8% | 98.7% | 91.3% | 99.9% | **97.2%** (96.0 to 98.1) |
+
+The other measures of 008-R20, per pipeline (times of successful episodes; contact steps are the mean per episode):
+
+| config, pipeline | median s | p90 s | truncated | contact steps | free_after corner / leg / gap / wall / all (%) |
+|---|---|---|---|---|---|
+| script_primary | 2.4 | 3.7 | 35.8% | 15.3 | 7.6 / 14.0 / 0.0 / 25.2 / 11.7 |
+| script_full | 2.5 | 6.0 | 12.9% | 31.0 | 8.8 / 14.0 / 0.0 / 25.6 / 12.1 |
+| policy, 1 | 1.8 | 2.8 | 4.6% | 5.2 | 6.8 / 0.0 / 0.0 / 7.2 / 3.5 |
+| policy, 2 | 1.9 | 2.4 | 3.5% | 3.0 | 4.8 / 0.0 / 0.0 / 3.6 / 2.1 |
+| policy, 3 | 1.8 | 2.4 | 3.7% | 2.8 | 10.8 / 0.0 / 0.0 / 8.8 / 4.9 |
+| policy_fallback, 1 | 1.8 | 2.8 | 4.0% | 9.8 | 7.2 / 0.0 / 0.0 / 7.6 / 3.7 |
+| policy_fallback, 2 | 1.9 | 2.4 | 1.9% | 5.2 | 5.2 / 0.0 / 0.0 / 3.6 / 2.2 |
+| policy_fallback, 3 | 1.8 | 2.4 | 2.6% | 5.7 | 11.2 / 0.0 / 0.0 / 8.8 / 5.0 |
+
+Paired with `script_full`, same 1000 episodes: only `policy_fallback` succeeds in 93 to 112, only `script_full` in 2 to 4.
+Pipeline 3, the best on validation (test 96.3%, with fallback 97.4%), also reaches 98.6% (100% with fallback) with the
+disc on the axle, where `script_full` has 99.9% and always turning left 99.2%.
+
+Default footprint (disc on the axle), `configs/ppo_v1.yaml`, PPO seeds 1 to 3, no strategy tuning: policy 98.2 to 99.4%,
+with fallback 100%, `script_primary` 71.0%, `script_full` 99.9%, always turning left 99.2%. Not evidence of learning.
+
+### PPO alone, disc on `base_link` (Q-18 pessimistic)
+
+`configs/ppo_v1_footprint_base_link_full_val.yaml`, 1 M steps, seeds 1 to 3, best checkpoint on all 1000 validation seeds.
 
 | config | corner | leg | gap | wall | all (95% CI) | median s | p90 s | free_after |
 |---|---|---|---|---|---|---|---|---|
 | script_primary | 74.4% | 84.8% | 0.0% | 97.6% | 64.2% (61.2 to 67.1) | 2.4 | 3.7 | 11.7% |
-| script_full | 82.8% | 90.0% | 76.4% | 99.2% | 87.1% (84.9 to 89.0) | 2.5 | 6.0 | 12.1% |
-| spin only | 3.2% | 23.2% | 35.2% | 0.0% | 15.4% | 0.9 | 2.4 | 0.2% |
-| policy | 96.4% | 29.6% | 47.6% | 98.4% | 68.0% (65.0 to 70.8) | 1.8 | 2.5 | 2.4% |
-| policy + fallback | 97.2% | 29.6% | 48.8% | 99.2% | 68.7% | 1.8 | 2.6 | 2.4% |
+| script_full | 82.8% | 90.0% | 76.4% | 99.2% | **87.1%** (84.9 to 89.0) | 2.5 | 6.0 | 12.1% |
+| spin only | 3.2% | 23.2% | 35.2% | 0.0% | 15.4% (13.3 to 17.8) | 0.9 | 2.4 | 0.2% |
+| policy, seed 1 | 97.6% | 41.2% | 68.8% | 98.0% | 76.4% (73.7 to 78.9) | 1.8 | 2.4 | 4.9% |
+| policy, seed 2 | 97.2% | 42.4% | 61.6% | 98.4% | 74.9% (72.1 to 77.5) | 1.9 | 2.4 | 2.8% |
+| policy, seed 3 | 96.8% | 72.0% | 68.4% | 97.6% | 83.7% (81.3 to 85.9) | 1.9 | 2.4 | 3.9% |
+| policy_fallback, seed 1 | 99.2% | 41.2% | 70.0% | 99.2% | **77.4%** (74.7 to 79.9) | 1.8 | 2.4 | 5.0% |
+| policy_fallback, seed 2 | 99.2% | 42.4% | 64.4% | 99.6% | **76.4%** (73.7 to 78.9) | 1.9 | 2.4 | 2.9% |
+| policy_fallback, seed 3 | 99.2% | 72.0% | 70.4% | 98.8% | **85.1%** (82.8 to 87.2) | 1.9 | 2.4 | 4.1% |
 
-Paired against `script_primary`: both succeed 492, only policy 188, only script 150, neither 170. The policy is slightly ahead
-of the primary phase on success (the intervals touch), better on corners and gaps, much worse on legs, and its `free_after`
-(2.4 %) is below the script's (11.7 %), so the **R23 rule fails** here. It is far below `script_full` (87 %), and the
-"policy + fallback" row is almost the same as the policy alone, so the node's fallback adds almost nothing (its sweep needs
-a turn that scrapes). The run was still improving on corners at 150 k steps; legs were stuck near 34 % on validation.
+Paired on the same seeds, `policy_fallback` against `script_full`:
 
-**Plain reading for the go/no-go (2026-12-01).** Nothing here shows the learned policy is better than the scripted escape. With
-the optimistic footprint it ties a no-learning spin. With the pessimistic footprint it ties the script's primary phase after
-150 k steps, is worse on `free_after`, and is far below the full scripted escape. One seed and 150 k steps are not the plan's
-3 seeds x 1 M steps, so this is preliminary, and the answer depends on Q-18, which only the simulator can settle (T807).
-The scripted escape stays the fallback.
+| seed | both ok | only policy_fallback | only script_full | neither |
+|---|---|---|---|---|
+| 1 | 708 | 66 | 163 | 63 |
+| 2 | 696 | 68 | 175 | 61 |
+| 3 | 769 | 82 | 102 | 47 |
 
-**Open points.**
-- `free_after` is about 0 for every agent on the axle footprint and low on the other (see above), so the R23 guard cannot
-  separate good from bad escapes as written. The architect should decide whether the threshold (0.40 m at the laser) or the
-  advance (0.30 m) should change; this README does not substitute another criterion.
-- `EscapeScript` has no public `start_fallback`; `escape_rl/agents.py` calls the private `_start_fallback` (marked TODO for ros-dev).
-- The `free_after` and success numbers use the 2D contact rule "refuse the move" with no sliding; 008-R19 c may change it.
+The policy phase alone beats the primary phase (74.9 to 83.7 % against 64.2 %), mostly on gaps and corners, and is faster
+when it succeeds. Legs are where it loses.
+
+Why `free_after` is lower for the policy: it stops as soon as the front reads 0.40 m, usually by turning in place, while
+the script has backed away first.
+
+### Diagnosis: the policy learned the escapes, the argmax loses them
+
+Validation seeds, seed 1 of the runs above, policy phase of 5 s, from `scripts/action_histogram.py`:
+
+| actions | corner | leg | gap | wall | all |
+|---|---|---|---|---|---|
+| argmax of the logits (what the robot does, R13) | 96.8% | 47.6% | 74.0% | 97.2% | 78.9% |
+| sampled from the same logits | 96.4% | 99.6% | 95.6% | 98.0% | 97.4% |
+| uniform random (control) | 2.8% | 20.0% | 20.4% | 2.0% | 11.3% |
+| argmax, then the scripted fallback | 97.6% | 48.8% | 74.0% | 98.8% | 79.8% |
+| sampled, then the scripted fallback | 97.6% | 100% | 97.2% | 99.2% | 98.5% |
+| random, then the scripted fallback | 18.0% | 81.6% | 53.6% | 38.8% | 48.0% |
+
+A refused move leaves the observation almost unchanged, so the argmax picks the same action again until the episode ends:
+failed leg episodes consist almost only of left and right turns into the obstacle. On legs, even random actions followed by
+the fallback (81.6 %) do better than the argmax policy followed by the fallback (48.8 %).
+
+The sampled rows are a diagnosis, not deployable (R13 is deterministic). The evolution strategy above removes the lock.
+
+### What else was tried (base_link footprint, one seed each, test seeds, 200-episode selection)
+
+No saved artifact: these runs and their reports were lost in a machine shutdown, and the rows are transcribed from the
+output of that evaluation.
+
+| change (config) | corner | leg | gap | wall | policy | policy_fallback |
+|---|---|---|---|---|---|---|
+| contact penalty -0.01 (`ppo_v1_footprint_base_link_light_contact.yaml`) | 96.0% | 32.8% | 48.0% | 98.4% | 68.8% | 69.8% |
+| entropy coefficient 0.03 (`..._ent03.yaml`) | 96.4% | 46.0% | 54.8% | 97.6% | 73.7% | 75.6% |
+| time -0.002 and contact -0.01 (`..._weak_time.yaml`) | 96.8% | 56.0% | 60.4% | 98.4% | 77.9% | 81.6% |
+
+None of these beats the range of the base seeds (74.9 to 83.7 %), so none is shown to help.
+
+### Trying to make the policy deterministic (one seed each, 2 M steps, validation seeds)
+
+| entropy coefficient | policy entropy at the end (nats; uniform is 2.08) | argmax leg / gap | sampled leg / gap | mean top-1 probability, leg / gap |
+|---|---|---|---|---|
+| constant 0.01 (1 M steps, the base run) | 1.01 | 48% / 74% | 100% / 96% | 0.58 / 0.51 |
+| 0.01 to -0.01 linearly (`..._anneal.yaml`) | 0.55 | 55% / 52% | 99% / 96% | 0.61 / 0.57 |
+| 0.01 to -0.03 by 40 % of the run, then held (`..._anneal_hold.yaml`) | 0.20 | 33% / 48% | 99% / 94% | 0.67 / 0.66 |
+
+The first schedule never made the policy near-deterministic. The stronger one did on corners and walls (mean top-1
+probability 0.99) but not on legs and gaps (about 0.67): the policy kept its randomness exactly in the aliased states,
+and the argmax got no better. The evolution strategy above later found a deterministic policy over observation v1, so the limit was PPO's sampled
+objective, not the observation.
+
+### Open points
+
+- Q-18 (where the footprint is) decides which of the two cases is the robot. Only the simulator can settle it.
+- Calibration of the 2D model (008-R19) and the validation in CoppeliaSim (008-R21) are not done.
+- `free_after` is about 0 for every agent on the axle footprint and low on the other, so the R23 guard cannot separate good
+  from bad escapes as written. The architect should decide whether the threshold (0.40 m at the laser) or the advance
+  (0.30 m) should change; this README does not substitute another criterion.
+- `EscapeScript` has no public `start_fallback`; `escape_rl/agents.py` calls the private `_start_fallback`.
+- The success numbers use the 2D contact rule "refuse the move" with no sliding; 008-R19 c may change it.
