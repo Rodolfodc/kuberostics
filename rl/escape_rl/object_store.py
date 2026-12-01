@@ -17,9 +17,13 @@ class DirectoryStore:
         base = self.root / bucket
         return sorted(p.relative_to(base).as_posix() for p in base.rglob('*') if p.is_file())
 
-    def get(self, bucket: str, key: str) -> Optional[bytes]:
+    def get(self, bucket: str, key: str, limit: Optional[int] = None) -> Optional[bytes]:
+        """The object, or its first `limit` bytes; None when there is no such key."""
         p = self.root / bucket / key
-        return p.read_bytes() if p.is_file() else None
+        if not p.is_file():
+            return None
+        with p.open('rb') as f:
+            return f.read(-1 if limit is None else limit)
 
     def put(self, bucket: str, key: str, data: bytes) -> None:
         p = self.root / bucket / key
@@ -40,9 +44,9 @@ class S3Store:
         pages = self.c.get_paginator('list_objects_v2').paginate(Bucket=bucket)
         return sorted(o['Key'] for page in pages for o in page.get('Contents', []))
 
-    def get(self, bucket: str, key: str) -> Optional[bytes]:
+    def get(self, bucket: str, key: str, limit: Optional[int] = None) -> Optional[bytes]:
         try:
-            return self.c.get_object(Bucket=bucket, Key=key)['Body'].read()
+            return self.c.get_object(Bucket=bucket, Key=key)['Body'].read(limit)
         except self.c.exceptions.NoSuchKey:
             return None
 

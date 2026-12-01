@@ -66,6 +66,13 @@ def test_unusable_traps_are_rejected_with_a_reason():                    # 009b-
         assert build_trap(broken, ROBOT) == (None, 'invalid')
 
 
+@pytest.mark.parametrize('huge', [10 ** 400, -10 ** 400])
+def test_a_number_too_large_for_float_is_counted_as_invalid(huge):       # 009b-R12
+    doc = trap_doc([{'type': 'disc', 'x': huge, 'y': 0.0, 'r': 0.02}])
+    assert build_trap(doc, ROBOT) == (None, 'invalid')
+    assert TrapPool([doc, wall(0.22)], ROBOT).counts == {'usable': 1, 'invalid': 1, 'overlap': 0, 'trivial': 0}
+
+
 def run_trace(env, seed, steps=15):
     obs, info = env.reset(options={'episode_seed': seed})
     trace = [obs.copy()]

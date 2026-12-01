@@ -7,11 +7,11 @@ x axis only and deterministic:
 - otherwise it is pushed along +x into contact (clearance below `STEP_M`), as the 008-R05 starts are; with nothing to
   touch within `MAX_PUSH_M` it stays at the origin.
 A trap that cannot be placed, or whose start is already an escape (front clear), is not used and is counted.
+`class_hint` is free input: anything but the values of the schema becomes `unknown`.
 
 Toolbox (D-19): documents and a `RobotDef` in, starts and counts out. The caller chooses which traps (train or
 held-out, `envs.split`) and what share of the episodes they take.
 """
-import math
 import re
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Tuple
@@ -32,6 +32,7 @@ MAX_BACKOFF_M = 0.10
 MAX_PUSH_M = 0.50
 LIMIT_M = 3.0                          # coordinate bound of the schema
 MAX_OBSTACLES = 200
+CLASS_HINTS = ('corner', 'leg', 'gap', 'wall', 'unknown')
 _TRAP_ID = re.compile(r'[a-z0-9_-]{8,64}')
 _PICK_STREAM = 15485863                # its own random stream: the synthetic scenarios do not move when traps are off
 
@@ -49,8 +50,9 @@ class Trap:
 
 def _number(item: dict, key: str, low: float = -LIMIT_M, high: float = LIMIT_M) -> float:
     v = item.get(key)
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not low <= v <= high:
-        raise TrapError('%s=%r is not a number in [%g, %g]' % (key, v, low, high))
+    # the range test alone refuses NaN and infinity, and compares huge integers without converting them to float
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not low <= v <= high:
+        raise TrapError('%s is not a number in [%g, %g]' % (key, low, high))
     return float(v)
 
 
@@ -61,6 +63,10 @@ def _obstacle(item) -> Tuple[str, tuple]:
     if kind == 'segment':
         return kind, tuple(_number(item, k) for k in ('x1', 'y1', 'x2', 'y2'))
     raise TrapError('unknown obstacle type %r' % (kind,))
+
+
+def normalise_class_hint(value) -> str:
+    return value if isinstance(value, str) and value in CLASS_HINTS else 'unknown'
 
 
 def parse_obstacles(doc: dict) -> Obstacles:
@@ -111,18 +117,30 @@ def build_trap(doc: dict, robot: RobotDef) -> Tuple[Optional[Trap], str]:
         return None, 'overlap'
     if front_is_clear(obstacles, pose, robot):
         return None, 'trivial'
-    return Trap(doc['trap_id'], str(doc.get('class_hint', 'unknown')), Scenario(TRAP_CLASS, obstacles, pose)), 'usable'
+    scenario = Scenario(TRAP_CLASS, obstacles, pose)
+    return Trap(doc['trap_id'], normalise_class_hint(doc.get('class_hint')), scenario), 'usable'
 
 
-def build_traps(docs: Iterable[dict], robot: RobotDef) -> Tuple[List[Trap], dict]:
+def _build_all(docs: Iterable[dict], robot: RobotDef) -> Tuple[List[tuple], dict]:
+    """`(document, trap or None)` for every document, and the count of each outcome of `build_trap`."""
     counts = {'usable': 0, 'invalid': 0, 'overlap': 0, 'trivial': 0}
-    traps = []
+    built = []
     for doc in docs:
         trap, outcome = build_trap(doc, robot)
         counts[outcome] += 1
-        if trap is not None:
-            traps.append(trap)
-    return traps, counts
+        built.append((doc, trap))
+    return built, counts
+
+
+def build_traps(docs: Iterable[dict], robot: RobotDef) -> Tuple[List[Trap], dict]:
+    built, counts = _build_all(docs, robot)
+    return [trap for _, trap in built if trap is not None], counts
+
+
+def usable_docs(docs: Iterable[dict], robot: RobotDef) -> Tuple[List[dict], dict]:
+    """The documents that make a trap, with `class_hint` normalised, and the counts."""
+    built, counts = _build_all(docs, robot)
+    return [{**doc, 'class_hint': trap.class_hint} for doc, trap in built if trap is not None], counts
 
 
 class TrapPool:

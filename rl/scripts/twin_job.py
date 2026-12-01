@@ -20,7 +20,7 @@ import yaml
 RL = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RL))
 
-from envs.traps import build_traps  # noqa: E402
+from envs.traps import normalise_class_hint, usable_docs  # noqa: E402
 from escape_rl import cloud  # noqa: E402
 from escape_rl.agents import run_policy, run_script  # noqa: E402
 from escape_rl.env2d import EscapeEnv2D  # noqa: E402
@@ -59,7 +59,8 @@ def evaluate_trap(job) -> list:
     """Every strategy on the same seeds in one trap, so the comparison is paired."""
     env_cfg, robot, doc, seeds, weights = job
     env = EscapeEnv2D('test', {**env_cfg, 'traps': [doc], 'trap_fraction': 1.0}, robot)
-    return [{**run_strategy(name, env, seed, weights), 'strategy': name, 'class_hint': doc.get('class_hint', 'unknown')}
+    hint = normalise_class_hint(doc.get('class_hint'))
+    return [{**run_strategy(name, env, seed, weights), 'strategy': name, 'class_hint': hint}
             for seed in seeds for name in STRATEGIES]
 
 
@@ -93,7 +94,7 @@ def check_parity(directory: Path):
     if not golden.is_file():
         return {'ok': None}
     try:
-        return parity(directory / cloud.WEIGHTS_NAME, golden)
+        return cloud.require_golden_rows(parity(directory / cloud.WEIGHTS_NAME, golden))
     except (ValueError, KeyError, TypeError) as exc:
         return {'ok': False, 'error': str(exc)[:200]}
 
@@ -108,9 +109,7 @@ def evaluate_candidate(store, run_id: str, directory: Path, job: dict, workers: 
     robot = dataclasses.replace(load_robot(job['robot_config']), **overrides)
     env_cfg = yaml.safe_load(Path(job['env_config']).read_text())
     docs, fetched = cloud.fetch_traps(store, heldout=True, max_traps=job['traps']['max_traps'])
-    traps, placed = build_traps(docs, robot)
-    usable = {t.trap_id for t in traps}
-    docs = [d for d in docs if d['trap_id'] in usable]
+    docs, placed = usable_docs(docs, robot)
     per_trap = cloud.episodes_per_trap(len(docs), job['twin']['target_episodes'], job['twin']['max_episodes_per_trap'])
     results = aggregate(run_jobs(trap_jobs(env_cfg, robot, docs, per_trap, weights), workers))
     par = check_parity(directory)
@@ -118,7 +117,8 @@ def evaluate_candidate(store, run_id: str, directory: Path, job: dict, workers: 
     return {'run_id': run_id, 'pass': passed, 'reasons': reasons,
             'rule': '008-R23 on held-out traps: policy success and free_after not below script_primary, and parity',
             'sha256': _policy(weights).sha256, 'robot_overrides': overrides, 'git_sha': os.environ.get('RL_GIT_SHA', 'unknown'),
-            'heldout_traps': {**fetched, **placed, 'set_sha256': cloud.trap_set_sha256(docs)},
+            'heldout_traps': {**fetched, **placed, 'set_sha256': cloud.trap_set_sha256(docs),
+                              'ids': [d['trap_id'] for d in docs]},
             'episodes_per_trap': per_trap, 'parity': par, **results,
             'limits': '2D model not calibrated; a trap from one front scan has nothing behind the robot'}
 

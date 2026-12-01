@@ -164,7 +164,7 @@ docker build -f rl/cloud.Dockerfile -t vacuum-cloud-rl:local .      # then k3d i
 - Budget: `configs/cloud_job.yaml`, or `--timesteps`, `--generations`, `--max-minutes`, `--workers`, `--trap-fraction`
   after the entry point in `scripts/render-job.sh training <run id> python3 /repo/rl/scripts/train_job.py ...`.
 - A `RUN_ID` is never overwritten. Besides the files of 009b-R14 the candidate holds `golden.json`, for the parity part
-  of 008-R23.
+  of 008-R23 (at least 200 rows). `train.json` and `eval.json` list the trap ids used; trap objects above 64 KiB are skipped.
 - `eval.json` `pass` is the 008-R23 rule on the held-out traps. Approving a failing candidate is the dashboard's manual
   override.
 - Limits: a trap made from one front scan has nothing behind the robot, so reversing is optimistic; the robot is the

@@ -21,8 +21,8 @@ def ids(heldout, n):
     return [i for i in ('stuck_%032x' % k for k in range(500)) if is_heldout(i) == heldout][:n]
 
 
-def put_trap(store, trap_id, x=0.22, doc_id=None):
-    doc = {'schema': 'vacuum-trap/1', 'trap_id': doc_id or trap_id, 'class_hint': 'wall',
+def put_trap(store, trap_id, x=0.22, doc_id=None, hint='wall'):
+    doc = {'schema': 'vacuum-trap/1', 'trap_id': doc_id or trap_id, 'class_hint': hint,
            'obstacles': [{'type': 'segment', 'x1': x, 'y1': -1.0, 'x2': x, 'y2': 1.0}]}
     store.put('traps', 'stuck/%s.json' % trap_id, json.dumps(doc).encode())
 
@@ -32,9 +32,9 @@ class SpyStore(DirectoryStore):
         super().__init__(root)
         self.read, self.written = [], []
 
-    def get(self, bucket, key):
+    def get(self, bucket, key, limit=None):
         self.read.append((bucket, key))
-        return super().get(bucket, key)
+        return super().get(bucket, key, limit)
 
     def put(self, bucket, key, data):
         self.written.append(key)
@@ -121,7 +121,7 @@ def test_training_stages_get_the_traps_and_the_budget(store, tmp_path):  # 009b-
         run.mkdir(parents=True)
         (run / 'weights.json').write_text(json.dumps({'config_hash': 'abc'}))
         (run / 'golden.json').write_text('{}')
-        (run / 'summary.json').write_text(json.dumps({'parity': {'ok': True}, 'generations': 3, 'best_val': {}}))
+        (run / 'summary.json').write_text(json.dumps({'parity': {'ok': True, 'rows': 300}, 'generations': 3, 'best_val': {}}))
 
     env = {'RUN_ID': 'run1', 'RL_RUNS_DIR': str(tmp_path / 'runs'), 'RL_GIT_SHA': 'deadbeef'}
     argv = ['--timesteps', '4096', '--generations', '3', '--max-minutes', '1', '--workers', '2']
@@ -135,6 +135,7 @@ def test_training_stages_get_the_traps_and_the_budget(store, tmp_path):  # 009b-
     assert es_cfg['robot_overrides'] == ppo['robot_overrides']
     train_doc = json.loads(store.get('policies', 'candidates/run1/train.json'))
     assert train_doc['git_sha'] == 'deadbeef' and train_doc['traps']['usable'] == 2
+    assert sorted(train_doc['traps']['ids']) == train_ids
 
 
 def test_training_without_a_usable_trap_fails(store, tmp_path):
@@ -161,6 +162,7 @@ def test_twin_evaluates_heldout_traps_only_and_reports(store):           # 009b-
     put_candidate(store)
     doc = run_twin(store)
     assert doc['heldout_traps']['usable'] == 2 and doc['episodes_per_trap'] == 2
+    assert sorted(doc['heldout_traps']['ids']) == ids(True, 2)
     assert not [k for _, k in store.read if k.split('/')[-1][:-5] in ids(False, 2)]
     assert set(doc['strategies']) == set(twin_job.STRATEGIES)
     assert doc['robot_overrides'] == {'footprint_offset_x_m': 0.0}       # the world of the training base config
@@ -180,3 +182,47 @@ def test_twin_refuses_weights_that_differ_from_the_sidecar(store):
     store.put('policies', 'candidates/run1/escape_policy.json.sha256', b'0' * 64)
     with pytest.raises(cloud.JobError, match='rejected'):
         run_twin(store)
+
+
+def test_an_oversized_trap_is_not_read_in_full(store):                   # 009b-R13
+    trap_id = ids(False, 1)[0]
+    store.put('traps', 'stuck/%s.json' % trap_id, b' ' * (cloud.MAX_TRAP_BYTES + 100))
+    docs, counts = cloud.fetch_traps(store, heldout=False, max_traps=10)
+    assert docs == [] and counts['too_large'] == 1
+    assert len(store.get('traps', 'stuck/%s.json' % trap_id, limit=10)) == 10
+
+
+def test_free_form_class_hints_are_normalised_in_the_report(store):      # 009b-R15
+    held = ids(True, 4)
+    for trap_id, hint in zip(held, (['x'], None, 'x' * 30000, 'corner')):
+        put_trap(store, trap_id, hint=hint)
+    put_candidate(store)
+    doc = run_twin(store)
+    assert doc['heldout_traps']['usable'] == 4
+    assert set(doc['by_class_hint']) == {'corner', 'unknown'}
+    assert len(store.get('policies', 'candidates/run1/eval.json')) < 256 * 1024
+
+
+def put_synthetic_golden(store, rows=None):
+    """The committed synthetic golden file, in the form the export writes it (`argmax` and top-2 `margin`)."""
+    source = json.loads((SYNTHETIC.parent / 'golden.json').read_text())['rows'][:rows]
+    converted = []
+    for r in source:
+        top = sorted(r['logits'])
+        converted.append({'obs': r['obs'], 'logits': r['logits'], 'argmax': r['action'], 'margin': top[-1] - top[-2]})
+    store.put('policies', 'candidates/run1/golden.json', json.dumps({'rows': converted}).encode())
+
+
+@pytest.mark.parametrize('rows, passes', [(None, True), (199, False)])
+def test_twin_passes_only_with_parity_on_enough_golden_rows(store, monkeypatch, rows, passes):   # 009b-R15, 008-R12
+    """The policy is made to behave as the script's primary phase, so the verdict depends on the parity alone."""
+    real = twin_job.run_strategy
+    monkeypatch.setattr(twin_job, 'run_strategy', lambda name, *a: real('script_primary' if name == 'policy' else name, *a))
+    for trap_id in ids(True, 2):
+        put_trap(store, trap_id)
+    put_candidate(store)
+    put_synthetic_golden(store, rows)
+    doc = run_twin(store)
+    assert doc['pass'] is passes and doc['parity']['ok'] is passes
+    assert doc['reasons'] == ([] if passes else ['parity failed'])
+    assert doc['parity']['rows'] == (rows or 240)

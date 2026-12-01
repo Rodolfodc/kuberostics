@@ -14,6 +14,8 @@ from envs.split import is_heldout
 TRAP_BUCKET = 'traps'
 POLICY_BUCKET = 'policies'
 WEIGHTS_NAME = 'escape_policy.json'
+MAX_TRAP_BYTES = 64 * 1024    # 200 obstacles and a 1000-character description take about 20 KB
+MIN_GOLDEN_ROWS = 200         # 008-R12: parity on fewer rows does not count
 _RUN_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')     # the rule of the approval dashboard and render-job.sh
 
 
@@ -57,7 +59,7 @@ def es_minutes(configured_min: float, total_min: float, elapsed_s: float) -> flo
 def fetch_traps(store, heldout: bool, max_traps: int) -> Tuple[List[dict], dict]:
     """The train or the held-out traps. The split is decided from the object name, so a trap of the other side is never
     downloaded (009b-R13); a document whose `trap_id` differs from its name is dropped, or it could cross the split."""
-    counts = {'listed': 0, 'selected': 0, 'unreadable': 0, 'over_limit': 0}
+    counts = {'listed': 0, 'selected': 0, 'unreadable': 0, 'too_large': 0, 'over_limit': 0}
     docs = []
     for key in store.list_keys(TRAP_BUCKET):
         if not key.endswith('.json'):
@@ -69,7 +71,11 @@ def fetch_traps(store, heldout: bool, max_traps: int) -> Tuple[List[dict], dict]
         if len(docs) >= max_traps:
             counts['over_limit'] += 1
             continue
-        doc = _json_object(store.get(TRAP_BUCKET, key))
+        data = store.get(TRAP_BUCKET, key, limit=MAX_TRAP_BYTES + 1)
+        if data is not None and len(data) > MAX_TRAP_BYTES:
+            counts['too_large'] += 1
+            continue
+        doc = _json_object(data)
         if doc is None or doc.get('trap_id') != trap_id:
             counts['unreadable'] += 1
             continue
@@ -135,6 +141,14 @@ def download_candidate(store, run_id: str, directory) -> None:
             raise JobError('candidate %s has no %s' % (run_id, name))
         if data is not None:
             (directory / name).write_bytes(data)
+
+
+def require_golden_rows(parity: dict) -> dict:
+    """A parity result that is `ok` only when it also covers `MIN_GOLDEN_ROWS` rows."""
+    if parity.get('ok') and parity.get('rows', 0) < MIN_GOLDEN_ROWS:
+        return {**parity, 'ok': False, 'error': 'fewer than %d golden rows' % MIN_GOLDEN_ROWS}
+    return parity
+
 
 def verdict(strategies: dict, parity_ok: Optional[bool]) -> Tuple[bool, List[str]]:
     """The 008-R23 rule on the held-out traps (D-33): policy phase against the script's primary phase on the same

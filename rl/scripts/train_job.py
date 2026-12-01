@@ -22,7 +22,7 @@ import yaml
 RL = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RL))
 
-from envs.traps import build_traps  # noqa: E402
+from envs.traps import usable_docs  # noqa: E402
 from escape_rl import cloud  # noqa: E402
 from escape_rl.object_store import store_from_env  # noqa: E402
 from escape_rl.robot import load_robot  # noqa: E402
@@ -119,8 +119,9 @@ def train(configs: dict, runs_dir: Path, run=run_script, total_min: float = floa
 def candidate_of(es_run: Path):
     """Weights and golden bytes of the strategy run, refused unless the export parity holds (008-R13)."""
     summary = json.loads((es_run / 'summary.json').read_text())
-    if not summary.get('parity', {}).get('ok'):
-        raise cloud.JobError('export parity failed: %s' % summary.get('parity'))
+    parity = cloud.require_golden_rows(summary.get('parity', {}))
+    if not parity.get('ok'):
+        raise cloud.JobError('export parity failed: %s' % parity)
     return (es_run / 'weights.json').read_bytes(), (es_run / 'golden.json').read_bytes(), summary
 
 
@@ -133,10 +134,10 @@ def main(argv=None, env=os.environ, store=None, run=run_script) -> int:
     docs, fetched = cloud.fetch_traps(store, heldout=False, max_traps=job['traps']['max_traps'])
     base = yaml.safe_load(Path(job['ppo_base']).read_text())
     robot = dataclasses.replace(load_robot(job['robot_config']), **base.get('robot_overrides', {}))
-    traps, placed = build_traps(docs, robot)
+    docs, placed = usable_docs(docs, robot)
     counts = {**fetched, **placed}
     print(json.dumps({'event': 'train_traps', **counts}), flush=True)
-    if not traps:
+    if not docs:
         raise cloud.JobError('no usable train trap: %s' % counts)
 
     runs_root = Path(env.get('RL_RUNS_DIR') or RL / 'runs')
@@ -150,7 +151,8 @@ def main(argv=None, env=os.environ, store=None, run=run_script) -> int:
     doc = {'run_id': run_id, 'git_sha': env.get('RL_GIT_SHA', 'unknown'),
            'config_hash': json.loads(weights)['config_hash'], 'seed': args.seed,
            'robot_overrides': configs['robot_overrides'],
-           'traps': {**counts, 'set_sha256': cloud.trap_set_sha256(docs), 'trap_fraction': job['traps']['trap_fraction']},
+           'traps': {**counts, 'set_sha256': cloud.trap_set_sha256(docs), 'trap_fraction': job['traps']['trap_fraction'],
+                     'ids': [d['trap_id'] for d in docs]},
            'budget': {'ppo_timesteps': job['ppo']['total_timesteps'], 'es': job['es'], 'workers': workers,
                       'val_episodes': job['val_episodes'], 'es_max_minutes_used': es_cap,
                       'es_generations_run': summary.get('generations')},
