@@ -40,7 +40,9 @@ class Peer(Node):
     def __init__(self):
         super().__init__('docking_peer')
         self.cover_goals = self.dock_goals = self.undock_goals = 0
-        self.dock_behaviour = 'succeed'              # or 'hang', 'fail'
+        self.dock_behaviour = 'succeed'              # or 'hang', 'fail', 'slow_staging'
+        self.undock_seconds = 0.0
+        self.undock_limit = None
         self.dock_requests = []
         self.submode = None
         self.notifications = []
@@ -69,8 +71,11 @@ class Peer(Node):
         self.dock_goals += 1
         self.dock_requests.append((handle.request.use_dock_id, handle.request.dock_id,
                                    handle.request.navigate_to_staging_pose))
-        handle.publish_feedback(DockRobot.Feedback(state=3))
         behaviour = self.dock_behaviour
+        if behaviour == 'slow_staging':
+            handle.publish_feedback(DockRobot.Feedback(state=DockRobot.Feedback.NAV_TO_STAGING_POSE))
+            time.sleep(2.0)
+        handle.publish_feedback(DockRobot.Feedback(state=DockRobot.Feedback.CONTROLLING))
         while behaviour == 'hang' and not handle.is_cancel_requested:
             time.sleep(0.02)
         match behaviour:
@@ -87,6 +92,11 @@ class Peer(Node):
 
     def _undock(self, handle):
         self.undock_goals += 1
+        self.undock_limit = handle.request.max_undocking_time
+        time.sleep(self.undock_seconds)                    # no feedback: UndockRobot has none
+        if handle.is_cancel_requested:
+            handle.canceled()
+            return UndockRobot.Result()
         handle.succeed()
         return UndockRobot.Result(success=True)
 
@@ -177,3 +187,43 @@ def test_012_R75_C21_the_log_names_who_cancelled_a_dock_goal_and_each_retry_n_of
     log = out + err
     assert 'supervisor cancels the dock goal' in log and 'CLEANING' in log
     assert 'dock retry 2 of 2' in log
+
+
+def test_012_R55_R59_a_silent_undock_and_a_silent_staging_drive_outlive_the_feedback_stale_bound(monkeypatch):
+    """UndockRobot has no feedback and the stock server publishes NAV_TO_STAGING_POSE once, then nothing."""
+    monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+    monkeypatch.setenv('ROS_DOMAIN_ID', str(random.SystemRandom().randrange(190, 220)))
+    rclpy.init()
+    peer = Peer()
+    peer.undock_seconds, peer.dock_behaviour = 2.0, 'slow_staging'
+    params = dict(dock_goal_enabled=True, start_docked=True, dock_after_coverage=False,
+                  dock_feedback_stale_s=0.5, undock_timeout_s=20.0)
+    sup = SupervisorNode(parameter_overrides=[Parameter(k, value=v) for k, v in params.items()])
+    executor = MultiThreadedExecutor(num_threads=6)
+    executor.add_node(sup)
+    executor.add_node(peer)
+    thread = threading.Thread(target=executor.spin, daemon=True)
+    thread.start()
+    try:
+        sup.trigger_configure()
+        sup.trigger_activate()
+        assert wait_for(lambda: sup._dock_goals._clients['dock'].server_is_ready()
+                        and sup._dock_goals._clients['undock'].server_is_ready()
+                        and sup._cover_client.server_is_ready()), 'servers not discovered'
+        assert wait_for(lambda: peer.pub_mode.get_subscription_count() >= 1)
+        time.sleep(1.0)
+        peer.pub_mode.publish(String(data='CLEANING'))
+        assert wait_for(lambda: peer.cover_goals == 1)          # the 2 s undock was not cut at 0.5 s
+        assert peer.undock_goals == 1
+        assert 0.0 < peer.undock_limit < 20.0                   # the server gives up before the supervisor does
+        peer.pub_mode.publish(String(data='AUTODOCKING'))
+        assert wait_for(lambda: (Notification.INFO, 'DOCKED') in peer.codes())
+        assert peer.dock_goals == 1
+    finally:
+        sup.trigger_deactivate()
+        sup.trigger_cleanup()
+        executor.shutdown()
+        sup.destroy_node()
+        peer.destroy_node()
+        thread.join(timeout=2)
+        rclpy.try_shutdown()

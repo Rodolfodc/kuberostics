@@ -44,10 +44,14 @@ class FeedbackWatchdog:
             self._log.info('feedback watchdog disarmed')
         self._armed_at = self._last_feedback = None
 
-    def check(self, now: float, server_ready: bool) -> Optional[str]:
-        """Returns the loss reason once and disarms; None while the server looks alive or no goal is active."""
+    def check(self, now: float, server_ready: bool, silence_expected: bool = False) -> Optional[str]:
+        """Returns the loss reason once and disarms; None while the server looks alive or no goal is active.
+        With `silence_expected` (the goal publishes no feedback in this phase) only the server readiness counts, and
+        the stale window restarts when the phase ends."""
         if not self.armed:
             return None
+        if silence_expected:
+            self._last_feedback = now
         reason = None
         if not server_ready:
             reason = SERVER_NOT_READY

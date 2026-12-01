@@ -24,6 +24,21 @@ ERROR_NAMES = {
 }
 
 
+NAV_TO_STAGING_POSE = 1        # nav2_msgs DockRobot.Feedback
+
+
+def silence_expected(kind: str, feedback_state: Optional[int]) -> bool:
+    """True while the action server publishes no feedback by design (012-R55): `UndockRobot` has no feedback at all,
+    and the stock server publishes NAV_TO_STAGING_POSE once and nothing else while Nav2 drives there. Those phases are
+    bounded by `undock_timeout_s` and by the server's `max_staging_time`."""
+    return kind == UNDOCK or feedback_state == NAV_TO_STAGING_POSE
+
+
+def undock_server_limit(undock_timeout_s: float) -> float:
+    """`max_undocking_time` of the goal: below the supervisor's own bound, so the server's error arrives first."""
+    return 0.9 * undock_timeout_s
+
+
 def dock_error_name(code: int) -> str:
     return ERROR_NAMES.get(int(code), f'UNKNOWN_CODE_{int(code)}')
 

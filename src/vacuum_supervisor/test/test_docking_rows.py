@@ -2,6 +2,8 @@
 Pure logic, no ROS. Requirements: 012-R50 to R59, R79 and C13c, C25."""
 import pytest
 
+from vacuum_supervisor.dock_rows import silence_expected, undock_server_limit
+from vacuum_supervisor.feedback_watchdog import FeedbackWatchdog
 from vacuum_supervisor.submode_machine import (COVERING, DOCKING, ESCAPING, EXPLORING, NONE, SubmodeMachine,
                                                dock_error_name)
 
@@ -335,3 +337,24 @@ def test_012_R79_dock_request_notifications_carry_component_attempt_unanswered_a
         assert part in text
     (_, _, ok), = notes(m.on_mode('AUTODOCKING'))
     assert 'attempt 4' in ok and 'behaviour_server' in ok
+
+
+# ---------------------------------------------------------------- 012-R55: phases without feedback by design
+def test_012_R55_undock_and_the_staging_drive_are_silent_by_design_and_the_approach_is_not():
+    assert silence_expected('undock', None)
+    assert silence_expected('dock', 1)                          # NAV_TO_STAGING_POSE, published once
+    assert not silence_expected('dock', None) and not silence_expected('dock', 3)
+
+
+def test_012_R55_a_silent_phase_is_not_stale_but_a_vanished_server_still_is():
+    watchdog = FeedbackWatchdog(10.0)
+    watchdog.arm(0.0)
+    assert watchdog.check(100.0, True, silence_expected=True) is None
+    assert watchdog.check(109.0, True) is None                  # the window restarts when the phase ends
+    assert watchdog.check(110.0, True) == 'feedback_stale'
+    watchdog.arm(0.0)
+    assert watchdog.check(1.0, False, silence_expected=True) == 'server_not_ready'
+
+
+def test_012_R59_the_server_undock_limit_stays_below_the_supervisor_bound():
+    assert undock_server_limit(660.0) == pytest.approx(594.0)
