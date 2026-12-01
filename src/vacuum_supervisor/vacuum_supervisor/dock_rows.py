@@ -110,8 +110,8 @@ class DockRows:
                     return [Effect('cancel_actions')] + self.send_dock_goal(('AUTODOCKING',))
                 return None
             case ('NONE', _):
-                if mode == 'AUTODOCKING':
-                    return self.send_dock_goal(('AUTODOCKING',))
+                if self._wants_dock(mode):
+                    return self.send_dock_goal(DOCK_MODES)
                 if mode == 'CLEANING':
                     return self._maybe_undock()
                 return None
@@ -122,9 +122,16 @@ class DockRows:
         """After the cancel the generic rows are not run, so CLEANING (a user start) is served here."""
         if mode == 'CLEANING':
             return self._m.cleaning_row_effects()
-        if mode == 'AUTODOCKING':
-            return self.send_dock_goal(('AUTODOCKING',))
+        if self._wants_dock(mode):
+            return self.send_dock_goal(DOCK_MODES)
         return []
+
+    def _wants_dock(self, mode: str) -> bool:
+        """AUTODOCKING asks for the dock. After an interrupted undock (not docked any more) CHARGING and CHARGED do too
+        (012-R63): near the base `behaviour_server` passes through AUTODOCKING within seconds of a `stop`, and the robot is
+        not on the dock. After UNDOCK_FAILED the robot stays docked (012-R59) and the next start undocks again."""
+        interrupted = self.undock_moved and not self.docked
+        return mode == 'AUTODOCKING' or (interrupted and mode in DOCK_MODES)
 
     # ------------------------------------------------------------ sending goals
     def send_dock_goal(self, modes=('AUTODOCKING',)) -> List['Effect']:

@@ -458,3 +458,62 @@ def test_012_R63_once_coverage_starts_the_robot_is_elsewhere_and_the_next_dock_n
     m.on_mode('IDLE')                                           # cancelled undock: not docked any more
     assert kinds(m.on_mode('CLEANING')) == ['send_cover_room']
     assert navigate(m.on_mode('AUTODOCKING')) is True
+
+
+# ---------------------------------------------------------------- 012-R63: `stop` seconds after `start`
+# behaviour_server goes AUTODOCKING, CHARGING, CHARGED within about 2 s near the base, and the supervisor may only
+# see the later modes: the robot must still be sent back to the dock.
+def undocking(**kw):
+    m = docked(**kw)
+    m.on_mode('CHARGED')
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']
+    return m
+
+
+@pytest.mark.parametrize('mode', ['CHARGING', 'CHARGED'])
+@pytest.mark.parametrize('how', [
+    lambda m: None,                                                     # goal running
+    lambda m: m.on_undock_result(False, 905, 'blocked'),                # waiting for the retry
+], ids=['running', 'retry-wait'])
+def test_012_R63_an_undock_cancelled_by_a_charging_mode_sends_the_dock_goal(how, mode):
+    m = undocking()
+    how(m)
+    fx = m.on_mode(mode)
+    assert kinds(fx) == ['cancel_dock', 'send_dock'] and navigate(fx) is False and m.submode == DOCKING
+    assert m.on_mode('CHARGED') == []                                   # the goal survives (012-R51)
+    assert kinds(m.on_dock_result(True, 0, '')) == ['notify'] and m.docked
+    assert m.on_mode('CHARGED') == []
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']
+
+
+@pytest.mark.parametrize('mode', ['CHARGING', 'CHARGED'])
+@pytest.mark.parametrize('how', [
+    lambda m: None,
+    lambda m: m.on_undock_result(False, 905, 'blocked'),
+], ids=['running', 'retry-wait'])
+def test_012_R63_a_battery_interrupt_during_the_undock_docks_even_if_autodocking_is_never_seen(how, mode):
+    m = undocking()
+    how(m)
+    assert 'request_dock' in kinds(m.on_battery(0.4)) and m.submode == NONE
+    fx = m.on_mode(mode)
+    assert navigate(fx) is False and m.submode == DOCKING
+    assert m.on_mode(mode) == []
+
+
+def test_012_R53_the_return_after_an_unfinished_undock_stays_bounded_in_the_charging_modes():
+    m = undocking(dock_max_attempts=1)
+    m.on_mode('CHARGING')
+    assert notes(m.on_dock_result(False, 904, 'no detection'))[0][:2] == ('ERROR', 'DOCK_FAILED')
+    for mode in ('CHARGING', 'CHARGED', 'CHARGED'):
+        assert m.on_mode(mode) == []
+
+
+def test_012_R63_no_dock_goal_in_the_charging_modes_without_an_unfinished_undock():
+    for m in (machine(), docked()):
+        assert m.on_mode('CHARGING') == [] and m.on_mode('CHARGED') == [] and m.submode == NONE
+
+
+def test_012_R63_the_stop_lock_blocks_the_return_goal_in_the_charging_modes():
+    m = undocking()
+    m.locked = True
+    assert 'send_dock' not in kinds(m.on_mode('CHARGED'))
