@@ -100,10 +100,11 @@ def check_parity(directory: Path):
 
 def evaluate_candidate(store, run_id: str, directory: Path, job: dict, workers: int) -> dict:
     """The whole `eval.json` document of one candidate."""
-    train_doc = cloud.download_candidate(store, run_id, directory)
+    cloud.download_candidate(store, run_id, directory)
     weights = str(directory / cloud.WEIGHTS_NAME)
     _policy(weights)                                                      # a rejected file stops the job here
-    overrides = train_doc.get('robot_overrides', {})                     # the world it was trained in
+    # the world of the committed training base, whatever the candidate says about itself
+    overrides = yaml.safe_load(Path(job['ppo_base']).read_text()).get('robot_overrides', {})
     robot = dataclasses.replace(load_robot(job['robot_config']), **overrides)
     env_cfg = yaml.safe_load(Path(job['env_config']).read_text())
     docs, fetched = cloud.fetch_traps(store, heldout=True, max_traps=job['traps']['max_traps'])
@@ -132,7 +133,7 @@ def main(argv=None, env=os.environ, store=None) -> int:
     store = store if store is not None else store_from_env(env)
     path = Path(args.config).resolve()
     job = yaml.safe_load(path.read_text())
-    job.update({k: str(path.parent / job[k]) for k in ('env_config', 'robot_config')})
+    job.update({k: str(path.parent / job[k]) for k in ('env_config', 'robot_config', 'ppo_base')})
     if args.target_episodes is not None:
         job['twin']['target_episodes'] = args.target_episodes
     with tempfile.TemporaryDirectory() as tmp:

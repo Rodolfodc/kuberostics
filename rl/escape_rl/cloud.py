@@ -121,16 +121,14 @@ def upload_candidate(store, run_id: str, weights: bytes, golden: bytes, train_do
     return digest
 
 
-def download_candidate(store, run_id: str, directory) -> dict:
-    """Puts the weights, sidecar and golden vectors of a candidate into `directory`. Returns `train.json` (or {})."""
+def download_candidate(store, run_id: str, directory) -> None:
+    """Puts the weights, sidecar and golden vectors of a candidate into `directory`."""
     for name, required in ((WEIGHTS_NAME, True), (WEIGHTS_NAME + '.sha256', True), ('golden.json', False)):
         data = store.get(POLICY_BUCKET, candidate_key(run_id, name))
         if data is None and required:
             raise JobError('candidate %s has no %s' % (run_id, name))
         if data is not None:
             (directory / name).write_bytes(data)
-    return _json_object(store.get(POLICY_BUCKET, candidate_key(run_id, 'train.json'))) or {}
-
 
 def verdict(strategies: dict, parity_ok: Optional[bool]) -> Tuple[bool, List[str]]:
     """The 008-R23 rule on the held-out traps (D-33): policy phase against the script's primary phase on the same

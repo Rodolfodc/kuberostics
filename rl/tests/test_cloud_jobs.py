@@ -157,6 +157,7 @@ def test_twin_evaluates_heldout_traps_only_and_reports(store):           # 009b-
     assert doc['heldout_traps']['usable'] == 2 and doc['episodes_per_trap'] == 2
     assert not [k for _, k in store.read if k.split('/')[-1][:-5] in ids(False, 2)]
     assert set(doc['strategies']) == set(twin_job.STRATEGIES)
+    assert doc['robot_overrides'] == {'footprint_offset_x_m': 0.0}       # the world of the training base config
     assert all(s['n'] == 4 for s in doc['strategies'].values())
     assert doc['pass'] is False and 'parity was not checked' in doc['reasons']     # no golden.json was uploaded
     assert len(json.dumps(doc)) < 256 * 1024                              # the dashboard's size cap
