@@ -16,7 +16,9 @@ not commanding (behaviour mode CHARGED).
 
 ## Verdict
 
-**In progress.** See the tables; the acceptance bar (6 of 6) is evaluated at the end.
+**Not validated.** Not met on the stock code; not met with the container-only changes either: with collision detection on
+4 of 6 dockings succeed; with it off 6 of 6 dock and 6 of 6 undocks report success, but 2 of those undocks put the robot
+body through the house geometry. The supervisor-driven cycle fails at the undock.
 
 ## Pre-checks (passed, after the remap workaround)
 
@@ -57,6 +59,33 @@ Start poses (world x, y, heading): A (3.20, 4.20, 0), B (3.00, 4.45, 180), C (3.
 Dock 4 of 6, undock 3 of 4. StuckEvent count 0 in every goal; `/myRobot/mux/docking` publisher count 1 in every dock.
 Every failure is the controller's "Collision detected" inside the pocket (local costmap), none is a real contact.
 
+## Matrix 2: `controller.use_collision_detection` false (everything else equal)
+
+| Run | Dock total (wall / sim s) | to staging | controlling | end pose map (x, y, yaw rad) | strength | sensor d (m) | 0.8 at (m) | Undock | body overlaps /house |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | 58.7 / 10.9 | 30.2 / 6.0 | 28.5 / 4.9 | -0.027, -0.001, 0.048 | 0.949 | 0.107 | 0.384 | success 26.0 / 4.5 | no |
+| B1 | 87.0 / 15.4 | 57.0 / 10.3 | 30.0 / 5.1 | -0.024, -0.007, 0.105 | 0.950 | 0.105 | 0.396 | success 25.9 / 4.4 | no |
+| C1 | 64.6 / 11.7 | 36.8 / 6.9 | 27.8 / 4.8 | -0.011, -0.021, 0.109 | 0.956 | 0.092 | 0.399 | success 25.7 / 4.3 | no |
+| A2 | 71.9 / 13.1 | 33.2 / 6.5 | 38.7 / 6.6 | -0.024, -0.011, **0.394** | 0.946 | 0.114 | 0.392 | success 26.0 / 4.6 | **yes, undock, 15 of 27 poses** |
+| B2 | 89.6 / 15.7 | 58.5 / 10.4 | 31.1 / 5.3 | -0.020, 0.001, 0.027 | 0.952 | 0.100 | 0.389 | success 25.9 / 4.4 | no |
+| C2 | 74.8 / 13.4 | 36.4 / 6.8 | 38.4 / 6.6 | -0.020, -0.011, **0.255** | 0.951 | 0.103 | 0.387 | success 26.1 / 4.5 | **yes, undock, 9 of 29 poses** |
+
+All docks: success, error 0, 0 retries, 0 StuckEvent, 1 publisher on `mux/docking`. Success is judged by distance only,
+so a dock can end 23 deg off; the blind reverse then drifts sideways (A2 ends 0.38 m off the axis). Overlap is a static
+replay of the 1 Hz poses (`dock_run_replay_check.py`): the House shapes do not stop the robot. The matrix 1 successful
+docks and undocks show no overlap.
+
+## Supervisor-driven cycle (collision detection off)
+
+- Dock with an isolated goal, then `start_stop start`: the supervisor enters DOCKING (undock) and cancels the goal after
+  10 s (`FEEDBACK_STALE`). Retries are then refused ("not in the dock") without end: 14 undock goals, 14 failures, no
+  `UNDOCK_FAILED`, until the battery rule (0.50) requested AUTODOCKING. The supervisor kept `docked` true, sent no dock
+  goal, and left the robot 0.57 m from the dock.
+- A second attempt (lifecycle cycle of the supervisor with `dock_feedback_stale_s` 110 and `start_docked` false at
+  runtime, robot teleported 1.35 m away) sent no dock goal either in the 40 s observed (mode AUTODOCKING, submode NONE);
+  probably `docked` was not re-read at configure (not verified). Stopped there.
+- So the **distance at the real CHARGING flip was not measured**. Proxy: strength first above 0.8 at 0.38 to 0.41 m.
+
 ## Single runs before the matrix
 
 - Dock from (4.10, 3.95), inside the pre-staging tolerance: success, 29.6 / 5.2, end pose map (-0.008, 0.000, 0.004).
@@ -76,12 +105,29 @@ Every failure is the controller's "Collision detected" inside the pocket (local 
    dock pose jumps 13 cm sideways. The node also runs near 1.7 Hz here, not `dock.rate_hz` 10.
 4. **Timeouts not scaled by `sim_slowdown` (ros-dev):** the three values in the tuning above. The supervisor also sends
    `UndockRobot.Goal()` with the default 30 s wall limit; a measured undock takes 26 s at real-time factor 0.18.
+5. **Supervisor watchdog kills every slow undock (ros-dev).** `UndockRobot` has no feedback, yet
+   `dock_goals.py` applies `dock_feedback_stale_s` (10 s, not in `DOCK_WALL_CLOCK_PARAMS`) to it.
+6. **Undock retries are unbounded (blocker, ros-dev).** `dock_rows.py` `DockRows.on_mode` sets `attempts` to 0 for any
+   mode outside the dock modes when the kind is `undock`; behaviour publishes CLEANING at 5 Hz.
+7. **Robot stranded after an interrupted undock (ros-dev).** The battery path leaves DOCKING without clearing `docked`,
+   so `send_dock_goal` returns nothing in AUTODOCKING.
+8. **Final heading is not controlled and undock is blind (Q-43, ros-dev/architect).** See matrix 2; collision detection
+   on gives false or early aborts in the 0.59 m pocket (3 of 10 goals in matrix 1), off lets the robot cut the partition.
+
+## Remaining to validate (after the fixes)
+
+- Stock run with no container patch; rerun the 6 dockings and undocks with collision detection on.
+- Full supervisor cycle: start (undock), cover, stop, dock, CHARGING flip distance, CHARGED, undock again.
+- Dock from the docked start pose, and Nav2 inflation at the pocket (not exercised: free map, starts in the open).
+- T1218(a) `dock_strategy:=ia368ii beacon:=sim`: not run. Lyrical: not run in the simulator.
+- A map with the house walls instead of the free map.
 
 ## Procedure notes
 
 - A second simulation start in one simulator session hung the Remote API (twice). Stop and start the simulator, or
   keep the simulation running and use `dock_run_restart.sh`.
 - Odometry through the Remote API runs near 2 Hz and the scan near 5 Hz on this machine.
+- Matrix 2 replaces collision detection with `COLLISION=false dock_run_tune.sh`.
 - Steps: `dock_run_up.sh`, `dock_run_remap_workaround.sh`, `dock_run_tune.sh`, then `SIM_HEADLESS=0 tools/sim.sh start`,
   `dock_run_sim.py load-robot`, `dock_scene_setup.py add` and `dock-robot`, `dock_run_sim.py start-paused`,
   `dock_run_stack.sh`, `resume`, `display off`, `dock_run_goal.py precheck`, `dock_run_matrix.sh`.
