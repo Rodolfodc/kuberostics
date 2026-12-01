@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 DOCKING = 'DOCKING'
 DOCK, UNDOCK, IDLE = 'dock', 'undock', ''
 DOCK_MODES = ('AUTODOCKING', 'CHARGING', 'CHARGED')
+GOAL_REJECTED = 1              # the goal never ran, so the robot did not move
 COMPONENT = 'docking_server'
 
 # Names of the error codes of nav2_msgs DockRobot and UndockRobot (Jazzy 1.3 and Lyrical 1.5); the code of a
@@ -50,6 +51,7 @@ class DockRows:
         self._m = machine
         self.enabled = bool(enabled)
         self.docked = bool(start_docked)       # from a DockRobot success (or the scene start) to an undock
+        self.undock_moved = False              # an undock ran without success: the robot may be partly out
         self.max_attempts = {DOCK: int(dock_max_attempts), UNDOCK: int(undock_max_attempts)}
         self.retry_delay_s = {DOCK: float(dock_retry_delay_s), UNDOCK: float(undock_retry_delay_s)}
         self.kind = IDLE                       # which goal the submode DOCKING stands for
@@ -62,7 +64,7 @@ class DockRows:
         self._started = 0.0
 
     def snapshot(self) -> dict:
-        return {'docked': self.docked, 'dock_goals': self.goals[DOCK], 'undock_goals': self.goals[UNDOCK],
+        return {'docked': self.docked, 'undock_moved': self.undock_moved, 'dock_goals': self.goals[DOCK], 'undock_goals': self.goals[UNDOCK],
                 'dock_failures': self.failures[DOCK], 'undock_failures': self.failures[UNDOCK],
                 'dock_attempts': self.attempts}
 
@@ -125,7 +127,8 @@ class DockRows:
         """The level-triggered row of 012-R50 (also used to resume after an escape, 012-R54)."""
         from vacuum_supervisor.submode_machine import NONE, Effect
         m = self._m
-        if not self.enabled or m.locked or self.docked or self.exhausted or m.submode != NONE or m.mode not in modes:
+        in_dock = self.docked and not self.undock_moved          # partly out after a failed undock: dock again
+        if not self.enabled or m.locked or in_dock or self.exhausted or m.submode != NONE or m.mode not in modes:
             return []
         if self.attempts >= self.max_attempts[DOCK]:
             return self._fail(DOCK, 905, 'attempts exhausted before the goal was sent', 'DOCK_ATTEMPTS_EXHAUSTED')
@@ -191,6 +194,7 @@ class DockRows:
         from vacuum_supervisor.submode_machine import NONE, Effect
         m = self._m
         elapsed = m.now() - self._started
+        self.undock_moved = False
         if kind == DOCK:
             self.docked = True
             self.kind = IDLE
@@ -209,6 +213,8 @@ class DockRows:
         m = self._m
         self.failures[kind] += 1
         name = code_name or dock_error_name(code)
+        if kind == UNDOCK and code != GOAL_REJECTED:
+            self.undock_moved = True
         if self.attempts < self.max_attempts[kind]:
             m._log.warning(f'{kind} attempt {self.attempts} of {self.max_attempts[kind]} failed ({name}): '
                            f'retry in {self.retry_delay_s[kind]:.1f} s')
@@ -226,6 +232,7 @@ class DockRows:
             m._go(NONE, f'{DOCK} failed ({name})')
             return [Effect('notify', ('ERROR', 'DOCK_FAILED', text))]
         self.undock_failed = True                                   # the robot stays docked and the lock untouched
+        self.attempts = 0                                           # a dock goal that follows has its own count
         m._go(NONE, f'{UNDOCK} failed ({name})')
         return [Effect('notify', ('ERROR', 'UNDOCK_FAILED', text))]
 
@@ -258,9 +265,11 @@ class DockRows:
         return self.send_dock_goal(('AUTODOCKING',))
 
     def on_left_docking(self) -> None:
-        """Hook of SubmodeMachine._go: the submode left DOCKING."""
-        if self.kind == UNDOCK and self.goal_active:
+        """Hook of SubmodeMachine._go: the submode left DOCKING. An undock still unfinished here (goal running or
+        waiting for its retry) was interrupted, for example by the battery rule: it may have moved the robot."""
+        if self.kind == UNDOCK:
             self.docked = False
+            self.attempts = 0
         self.goal_active = False
         if self.kind != IDLE and not self._m.submode == DOCKING:
             self.kind = IDLE

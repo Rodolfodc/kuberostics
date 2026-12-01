@@ -374,3 +374,45 @@ def test_012_R59_the_republished_cleaning_mode_does_not_reset_the_undock_attempt
     for _ in range(5):
         assert m.on_mode('CLEANING') == []
     assert m.snapshot()['undock_goals'] == 2
+
+
+# ---------------------------------------------------------------- 012-R58: an interrupted undock may be half way out
+def interrupted(how):
+    """An undock stopped by the battery rule, then the mode the request produces."""
+    m = docked(undock_max_attempts=2)
+    m.on_mode('CLEANING')
+    how(m)
+    fx = m.on_battery(0.4)
+    assert 'request_dock' in kinds(fx)
+    return m, m.on_mode('AUTODOCKING')
+
+
+@pytest.mark.parametrize('how', [
+    lambda m: None,                                                     # goal running
+    lambda m: m.on_undock_result(False, 905, 'blocked'),                # waiting for the retry
+    lambda m: (m.on_undock_result(False, 905, 'x'), m.on_dock_retry_due(),
+               m.on_undock_result(False, 905, 'x')),                    # UNDOCK_FAILED
+    lambda m: (m.on_dock_unavailable('UNDOCK_TIMEOUT', 'x'), m.on_dock_retry_due(),
+               m.on_dock_unavailable('UNDOCK_TIMEOUT', 'x')),
+], ids=['running', 'retry-wait', 'failed', 'timed-out'])
+def test_012_R58_after_an_interrupted_or_failed_undock_the_robot_is_sent_back_to_the_dock(how):
+    m, fx = interrupted(how)
+    assert 'send_dock' in kinds(fx) and m.submode == DOCKING
+    assert kinds(m.on_dock_result(True, 0, '')) == ['notify']
+    assert m.docked
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']      # and the next start undocks again
+
+
+def test_012_R59_a_failed_undock_still_never_covers_from_the_dock():
+    m = docked(undock_max_attempts=1)
+    m.on_mode('CLEANING')
+    m.on_undock_result(False, 905, 'blocked')
+    m.on_mode('IDLE')
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']      # docked stays true: undock again, no coverage
+
+
+def test_012_R63_a_rejected_undock_goal_never_moved_so_no_dock_goal_follows():
+    m = docked(undock_max_attempts=1)
+    m.on_mode('CLEANING')
+    m.on_undock_result(False, 1, 'goal rejected')
+    assert 'send_dock' not in kinds(m.on_mode('AUTODOCKING'))
