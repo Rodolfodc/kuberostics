@@ -17,7 +17,7 @@ plain:
   my_robot_scan_node: {kind: plain, reason: "vacuum_sim_bridge, same-name drop-in of the plain 2025S2 bridge (D-27); reconnects to ZeroMQ on the next call after an error"}
   my_robot_vision_node: {kind: plain, reason: "vacuum_sim_bridge, same-name drop-in of the plain 2025S2 bridge (D-27); reconnects to ZeroMQ on the next call after an error"}
   my_robot_odometry_node: {kind: plain, reason: "vacuum_sim_bridge, same-name drop-in of the plain 2025S2 bridge (D-27); reconnects to ZeroMQ on the next call after an error"}
-  my_robot_charging_base_node: {kind: plain, reason: "vacuum_sim_bridge beacon (spec 012, D-41): plain node like the other bridges, the D-26 exception of D-27 approved by the owner 2026-11-29; started by sim_bridges.launch.py with beacon:=sim"}
+  my_robot_charging_base_node: {kind: plain, reason: "vacuum_sim_bridge beacon (spec 012, D-41): plain node like the other bridges, the D-26 exception of D-27 approved by the owner 2026-11-29; started by skeleton.launch.py (012-R22) and by sim_bridges.launch.py with beacon:=sim"}
   teleop_keyboard: {kind: plain, reason: "third-party teleop_twist_keyboard (Art. II)"}
 # IA368II nodes are lifecycle nodes managed by the IA368II `lifecycle_manager` (its own config, third-party).
 third_party_managed:

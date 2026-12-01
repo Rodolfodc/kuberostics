@@ -91,17 +91,38 @@ class StartDocked(Substitution):
         return given if given else DockGoalEnabled().perform(context)
 
 
+def beacon_actions(context) -> list:
+    """The charging-base beacon node when the beacon is the simulated one (012-R22): the same condition that sinks the
+    `myrobot` outputs, so each charging-base topic keeps exactly one publisher. A profile without a `dock.*` block has
+    no beacon (as in vacuum_sim_bridge/sim_bridges.launch.py)."""
+    from launch_ros.actions import Node
+    from vacuum_sim_bridge.robot_profile import load_profile, profile_path
+    actions = []
+    if decision(context).beacon == 'sim':
+        robot = LaunchConfiguration('robot').perform(context)
+        path = profile_path(robot)
+        if load_profile(path).dock is None:
+            get_logger('vacuum_bringup.dock').warning(
+                f'beacon:=sim but the profile of robot {robot!r} has no dock.* block: the beacon node is not started')
+        else:
+            actions.append(Node(package='vacuum_sim_bridge', executable='my_robot_charging_base_node',
+                                name='my_robot_charging_base_node', output='screen', parameters=[path]))
+    return actions
+
+
 def strategy_actions(context):
-    """OpaqueFunction body: the nodes of the strategy and dock_monitor (empty for ia368ii)."""
+    """OpaqueFunction body: the beacon node, the nodes of the strategy and dock_monitor (no strategy nodes for
+    ia368ii)."""
     from vacuum_dock import launch_support
     from vacuum_sim_bridge.robot_profile import load_profile, profile_path
     manifest = decision(context).strategy
-    if not manifest.dock_goal_enabled:
-        return []
-    robot = LaunchConfiguration('robot').perform(context)
-    loaded = load_profile(profile_path(robot))
-    if loaded.dock is None:
-        raise RuntimeError(f'robot {robot!r} has no dock.* block in its profile: it cannot dock (spec 012); '
-                           f'use dock_strategy:=ia368ii')
-    return launch_support.strategy_nodes(manifest, loaded.dock, profile_path(robot),
-                                         float(LaunchConfiguration('sim_slowdown').perform(context)))
+    actions = []
+    if manifest.dock_goal_enabled:
+        robot = LaunchConfiguration('robot').perform(context)
+        loaded = load_profile(profile_path(robot))
+        if loaded.dock is None:
+            raise RuntimeError(f'robot {robot!r} has no dock.* block in its profile: it cannot dock (spec 012); '
+                               f'use dock_strategy:=ia368ii')
+        actions = launch_support.strategy_nodes(manifest, loaded.dock, profile_path(robot),
+                                                float(LaunchConfiguration('sim_slowdown').perform(context)))
+    return beacon_actions(context) + actions

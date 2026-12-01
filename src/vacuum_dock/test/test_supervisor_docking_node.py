@@ -40,6 +40,7 @@ class Peer(Node):
     def __init__(self):
         super().__init__('docking_peer')
         self.cover_goals = self.dock_goals = self.undock_goals = 0
+        self.dock_behaviour = 'succeed'              # or 'hang', 'fail'
         self.dock_requests = []
         self.submode = None
         self.notifications = []
@@ -69,8 +70,20 @@ class Peer(Node):
         self.dock_requests.append((handle.request.use_dock_id, handle.request.dock_id,
                                    handle.request.navigate_to_staging_pose))
         handle.publish_feedback(DockRobot.Feedback(state=3))
-        handle.succeed()
-        return DockRobot.Result(success=True)
+        behaviour = self.dock_behaviour
+        while behaviour == 'hang' and not handle.is_cancel_requested:
+            time.sleep(0.02)
+        match behaviour:
+            case 'hang':
+                handle.canceled()
+                result = DockRobot.Result()
+            case 'fail':
+                handle.abort()
+                result = DockRobot.Result(success=False, error_code=904)
+            case _:
+                handle.succeed()
+                result = DockRobot.Result(success=True)
+        return result
 
     def _undock(self, handle):
         self.undock_goals += 1
@@ -121,3 +134,46 @@ def test_012_R58_undock_first_then_cover_and_R50_R53_dock_goal_then_docked():
         peer.destroy_node()
         thread.join(timeout=2)
         rclpy.try_shutdown()
+
+
+def test_012_R75_C21_the_log_names_who_cancelled_a_dock_goal_and_each_retry_n_of_N(capfd, monkeypatch):
+    monkeypatch.setenv('RCUTILS_LOGGING_BUFFERED_STREAM', '0')
+    monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+    monkeypatch.setenv('ROS_DOMAIN_ID', str(random.SystemRandom().randrange(190, 220)))
+    rclpy.init()
+    peer = Peer()
+    peer.dock_behaviour = 'hang'
+    params = dict(dock_goal_enabled=True, start_docked=False, dock_after_coverage=False, dock_retry_delay_s=0.2)
+    sup = SupervisorNode(parameter_overrides=[Parameter(k, value=v) for k, v in params.items()])
+    executor = MultiThreadedExecutor(num_threads=6)
+    executor.add_node(sup)
+    executor.add_node(peer)
+    thread = threading.Thread(target=executor.spin, daemon=True)
+    thread.start()
+    try:
+        sup.trigger_configure()
+        sup.trigger_activate()
+        assert wait_for(lambda: sup._dock_goals._clients['dock'].server_is_ready()
+                        and sup._cover_client.server_is_ready()), 'servers not discovered'
+        assert wait_for(lambda: peer.pub_mode.get_subscription_count() >= 1)
+        time.sleep(1.0)                                         # first requests right after discovery can be lost
+        peer.pub_mode.publish(String(data='AUTODOCKING'))
+        assert wait_for(lambda: peer.dock_goals == 1)
+        time.sleep(0.5)                                         # the goal handle reaches the supervisor
+        peer.pub_mode.publish(String(data='CLEANING'))          # the user starts again: the goal is cancelled
+        assert wait_for(lambda: peer.cover_goals == 1)
+        peer.dock_behaviour = 'fail'
+        peer.pub_mode.publish(String(data='AUTODOCKING'))
+        assert wait_for(lambda: (Notification.ERROR, 'DOCK_FAILED') in peer.codes())
+    finally:
+        sup.trigger_deactivate()
+        sup.trigger_cleanup()
+        executor.shutdown()
+        sup.destroy_node()
+        peer.destroy_node()
+        thread.join(timeout=2)
+        rclpy.try_shutdown()
+    out, err = capfd.readouterr()
+    log = out + err
+    assert 'supervisor cancels the dock goal' in log and 'CLEANING' in log
+    assert 'dock retry 2 of 2' in log

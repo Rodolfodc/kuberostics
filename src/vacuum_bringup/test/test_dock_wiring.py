@@ -6,6 +6,7 @@ import pathlib
 import pytest
 from launch import LaunchContext
 from launch.utilities import perform_substitutions
+from launch_ros.actions import Node
 
 from vacuum_bringup import dock_wiring
 
@@ -100,3 +101,49 @@ def test_012_R20_a_robot_without_a_dock_block_cannot_start_a_strategy_but_ia368i
         dock_wiring.strategy_actions(ctx)
     module, ctx = context(dock_strategy='ia368ii', robot='p3dx')
     assert dock_wiring.strategy_actions(ctx) == []
+
+
+def beacon_nodes(ctx):
+    """The charging-base beacon nodes among the actions the dock wiring adds."""
+    actions = dock_wiring.strategy_actions(ctx)
+    return [a for a in actions if isinstance(a, Node) and a._Node__node_executable == 'my_robot_charging_base_node']
+
+
+@pytest.mark.parametrize('overrides', [
+    {'dock_strategy': 'stub'},
+    {'dock_strategy': 'stub', 'beacon': 'sim'},
+    {'dock_strategy': 'opennav', 'nav': 'true', 'with_sequencer': 'true'},
+    {'dock_strategy': 'ia368ii', 'beacon': 'sim'},
+])
+def test_012_R22_beacon_sim_starts_exactly_one_charging_base_node_with_the_robot_profile(overrides):
+    module, ctx = context(**overrides)
+    found = beacon_nodes(ctx)
+    assert len(found) == 1
+    node = found[0]
+    assert node.node_package == 'vacuum_sim_bridge'
+    assert perform(ctx, node._Node__node_name) == 'my_robot_charging_base_node'
+    assert [str(p.param_file[0].text) for p in node._Node__parameters][0].endswith('config/robots/myrobot.yaml')
+    static = [e for e in module.generate_launch_description().entities if isinstance(e, Node)
+              and e._Node__node_executable == 'my_robot_charging_base_node']
+    assert static == []                                     # the wiring is the only place that adds it
+
+
+@pytest.mark.parametrize('overrides', [
+    {},                                                     # implicit default without nav: falls back, beacon ia368ii
+    {'dock_strategy': 'ia368ii', 'beacon': 'ia368ii'},
+    {'dock_strategy': 'stub', 'beacon': 'ia368ii'},
+])
+def test_012_R22_beacon_ia368ii_starts_no_charging_base_node(overrides):
+    if overrides.get('dock_strategy') == 'stub':
+        from vacuum_dock.core.strategy import StrategyError
+        _, ctx = context(**overrides)
+        with pytest.raises(StrategyError):
+            dock_wiring.strategy_actions(ctx)
+    else:
+        _, ctx = context(**overrides)
+        assert beacon_nodes(ctx) == []
+
+
+def test_012_R22_a_robot_without_a_dock_block_gets_no_beacon_node():
+    _, ctx = context(dock_strategy='ia368ii', beacon='sim', robot='p3dx')
+    assert beacon_nodes(ctx) == []

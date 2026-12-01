@@ -124,9 +124,11 @@ def launch_arguments():
                                           'an ERROR is logged and ia368ii starts); a name given here must be able '
                                           'to start or the launch fails with the reason'),
         DeclareLaunchArgument('beacon', default_value='',
-                              description='Charging-base beacon: sim (default; the vacuum_sim_bridge '
-                                          'my_robot_charging_base_node is the publisher and myrobot_server outputs go '
-                                          'to legacy sinks) or ia368ii (random values of the IA368II server)'),
+                              description='Charging-base beacon: sim (default; this launch starts '
+                                          'my_robot_charging_base_node and myrobot_server outputs go to legacy sinks) '
+                                          'or ia368ii (random values of the IA368II server). When '
+                                          'sim_bridges.launch.py also runs, give THAT one beacon:=ia368ii, or two '
+                                          'beacon nodes publish'),
         DeclareLaunchArgument('start_docked', default_value='',
                               description='Supervisor start_docked: empty = true whenever a dock strategy is active '
                                           '(the simulator starts the robot on the dock)'),
