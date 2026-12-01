@@ -1,11 +1,14 @@
 """Beacon bridge core (spec 012, D-41): the float signals of the scene dock script as strength and angle.
 
 Pure Python, no ROS. The beacon child script of the course dock model (`/chargingBase/beacon`, added to a working
-copy of the scene) answers only while the Int32 signal `Beacon`
-holds the robot handle, and sets `<handle>StrengthSignal` and `<handle>RelativeAngle` while the beam hits the robot;
-outside the beam the signals are absent. This class sets `Beacon`, reads both signals, clears them, and returns the
-continuous reading `(strength, angle)` with `(0.0, 0.0)` meaning no beam. The sign of the angle is the scene
-script's: positive = the dock is on the left of the sensor. Toolbox only (D-19): publishing is the node's job.
+copy of the scene) answers while the Int32 signal `Beacon` holds the robot handle, and sets
+`<handle>StrengthSignal` and `<handle>RelativeAngle` in the same simulation step while the beam hits the robot;
+outside the beam it sets nothing. Each Remote API call here can wait one simulation step, so the script may run
+between any two of them. Only the strength is cleared: a strength that is present was therefore written together
+with an angle of the same step or a newer one, and the pair cannot be torn by our own clears. The reading is
+`(strength, angle)` with `(0.0, 0.0)` for no beam. The sign of the angle is the scene script's: positive = the
+dock is on the left of the sensor. `Beacon` is set only while there is no reading, to save calls (3 per reading in
+the beam, 2 outside). Toolbox only (D-19): publishing is the node's job.
 """
 import math
 from typing import Callable, Optional, Tuple
@@ -23,32 +26,38 @@ class BeaconBridge:
         self._log = logger if logger is not None else (lambda msg: None)
         self._handle: Optional[int] = None
         self._beam = False
+        self.torn = 0                              # readings skipped because the angle was missing
 
-    def poll(self) -> Tuple[float, float]:
-        """One reading. A simulator error propagates (and the handle is looked up again next time)."""
+    def poll(self) -> Optional[Tuple[float, float]]:
+        """One reading, or None for a torn one (strength without angle: publish nothing). A simulator error
+        propagates (and the handle is looked up again next time)."""
         try:
             return self._read()
         except Exception:
             self._handle = None
             raise
 
-    def _read(self) -> Tuple[float, float]:
+    def _read(self) -> Optional[Tuple[float, float]]:
         if self._handle is None:
             self._handle = self._client.get_object(self._robot_path)
-        self._client.set_int_signal(BEACON_SIGNAL, self._handle)
-        names = (f'{self._handle}{self._dock.strength_signal}', f'{self._handle}{self._dock.angle_signal}')
-        strength, angle = self._client.read_float_signal(names[0]), self._client.read_float_signal(names[1])
-        for name, value in zip(names, (strength, angle)):
-            if value is not None:
-                self._client.clear_signal(name)
-        strength = self._limit_strength(strength)
-        angle = self._limit_angle(angle) if strength > 0.0 else 0.0
+        strength_name = f'{self._handle}{self._dock.strength_signal}'
+        raw = self._client.read_float_signal(strength_name)
+        if raw is None:
+            self._client.set_int_signal(BEACON_SIGNAL, self._handle)
+            self._note_beam(False, 0.0, 0.0)
+            return 0.0, 0.0
+        raw_angle = self._client.read_float_signal(f'{self._handle}{self._dock.angle_signal}')
+        self._client.clear_signal(strength_name)
+        if raw_angle is None:
+            self.torn += 1
+            self._log(f'torn reading {self.torn}: strength {raw!r} without an angle, skipped')
+            return None
+        strength = self._limit_strength(raw)
+        angle = self._limit_angle(raw_angle) if strength > 0.0 else 0.0
         self._note_beam(strength > 0.0, strength, angle)
         return strength, angle
 
-    def _limit_strength(self, value: Optional[float]) -> float:
-        if value is None:
-            return 0.0
+    def _limit_strength(self, value: float) -> float:
         if not math.isfinite(value) or value < 0.0:
             self._log(f'strength {value!r} is not a valid reading: no beam')
             return 0.0
@@ -57,9 +66,7 @@ class BeaconBridge:
             return 1.0
         return value
 
-    def _limit_angle(self, value: Optional[float]) -> float:
-        if value is None:
-            return 0.0
+    def _limit_angle(self, value: float) -> float:
         if not math.isfinite(value):
             self._log(f'angle {value!r} is not finite: taken as 0.0')
             return 0.0
