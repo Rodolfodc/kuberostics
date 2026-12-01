@@ -4,6 +4,7 @@ Pure Python, no ROS: a planar robot driven by (v, w) commands, the course beacon
 early charging flip of IA368II (012-R16). The caller supplies the time and publishes whatever it needs.
 """
 import math
+import threading
 from typing import Tuple
 
 from vacuum_dock.core.beacon_pose import Pose
@@ -16,6 +17,7 @@ CHARGE_DISTANCE_M = 0.4
 class DockWorld:
     def __init__(self, dock: DockProfile, pose: Pose):
         self._dock = dock
+        self._lock = threading.RLock()  # a teleport (`pose = ...`) must not be overwritten by a step in progress
         self.pose = pose
         self.blocked = False             # an obstacle holds the robot: commands arrive, nothing moves
         self.beacon_on = True            # off: the charging base is dead and the signal reads 0.0
@@ -23,6 +25,15 @@ class DockWorld:
         self.max_angular = 0.0
         self._command = (0.0, 0.0)
         self._command_time = float('-inf')
+
+    @property
+    def pose(self) -> Pose:
+        return self._pose
+
+    @pose.setter
+    def pose(self, value: Pose) -> None:
+        with self._lock:
+            self._pose = value
 
     def command(self, linear: float, angular: float, now: float) -> None:
         self._command, self._command_time = (linear, angular), now
@@ -33,9 +44,10 @@ class DockWorld:
         if self.blocked or now - self._command_time > COMMAND_TIMEOUT_S:
             return
         linear, angular = self._command
-        x, y, yaw = self.pose
-        self.pose = (x + linear * math.cos(yaw) * dt, y + linear * math.sin(yaw) * dt,
-                     wrap_angle(yaw + angular * dt))
+        with self._lock:
+            x, y, yaw = self.pose
+            self.pose = (x + linear * math.cos(yaw) * dt, y + linear * math.sin(yaw) * dt,
+                         wrap_angle(yaw + angular * dt))
 
     def beam(self) -> Tuple[float, float]:
         """(strength, relative angle) at the docking sensor; (0.0, 0.0) outside the wedge or the range."""
