@@ -4,6 +4,8 @@ Publishes `/myRobot/charging_base/strengthSignal` and `relativeAngle` (Float32) 
 0.0 meaning "no beam" (D-41). With `beacon:=sim` the launch remaps the same outputs of `myrobot_server` to sinks, so
 this node is their only publisher. Needs the `dock.*` block of the robot profile (it fails at startup with the
 missing keys otherwise: a robot without a dock has no beacon)."""
+import time
+
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32
@@ -14,6 +16,7 @@ from vacuum_sim_bridge.node_support import declare_connection, make_client
 
 STRENGTH_TOPIC = '/myRobot/charging_base/strengthSignal'
 ANGLE_TOPIC = '/myRobot/charging_base/relativeAngle'
+RATE_REPORT_S = 30.0
 
 
 class ChargingBaseNode(Node):
@@ -30,16 +33,30 @@ class ChargingBaseNode(Node):
                                   logger=self.get_logger().info)
         self._pub_strength = self.create_publisher(Float32, STRENGTH_TOPIC, _qos())
         self._pub_angle = self.create_publisher(Float32, ANGLE_TOPIC, _qos())
+        self._polls, self._since = 0, time.monotonic()
         self.create_timer(1.0 / self._dock.rate_hz, self.tick)
         self.get_logger().info(f'beacon bridge at {self._dock.rate_hz} Hz, signals <handle>{self._dock.strength_signal} '
                                f'and <handle>{self._dock.angle_signal}')
 
+    def _report_rate(self):
+        """Each Remote API call can wait a simulation step, so a slow simulator caps the rate below dock.rate_hz."""
+        self._polls += 1
+        elapsed = time.monotonic() - self._since
+        if elapsed >= RATE_REPORT_S:
+            self.get_logger().info(f'beacon rate {self._polls / elapsed:.1f} Hz of {self._dock.rate_hz} Hz '
+                                   f'configured, {self._core.torn} torn readings skipped')
+            self._polls, self._since = 0, time.monotonic()
+
     def tick(self):
         try:
-            strength, angle = self._core.poll()
+            reading = self._core.poll()
         except Exception as exc:
             self.get_logger().warning(f'simulator not ready: {exc}', throttle_duration_sec=5.0)
             return
+        self._report_rate()
+        if reading is None:                    # torn: the listeners keep their last value until it ages out
+            return
+        strength, angle = reading
         self._pub_strength.publish(Float32(data=float(strength)))
         self._pub_angle.publish(Float32(data=float(angle)))
 

@@ -4,7 +4,9 @@ import importlib.util
 import pathlib
 
 import pytest
+import yaml
 from launch import LaunchContext
+from launch.conditions import IfCondition
 from launch.utilities import perform_substitutions
 from launch_ros.actions import Node
 
@@ -44,7 +46,7 @@ def test_012_R20_implicit_default_without_nav_falls_back_to_ia368ii_and_keeps_D0
     module, ctx = context()
     r = remaps(ctx, module)
     assert r['autodocking_server'] == [('/myRobot/cmd_vel', '/myRobot/mux/docking')]
-    assert all(a == b for a, b in r['myrobot'])                         # beacon:=ia368ii after the fallback
+    assert all(a == b for a, b in r['myrobot_server'])                         # beacon:=ia368ii after the fallback
     assert dock_wiring.DockGoalEnabled().perform(ctx) == 'false'
     assert dock_wiring.StartDocked().perform(ctx) == 'false'
 
@@ -53,7 +55,7 @@ def test_012_R21_R22_stub_strategy_sends_autodocking_to_the_sink_and_scopes_the_
     module, ctx = context(dock_strategy='stub', beacon='sim')
     r = remaps(ctx, module)
     assert r['autodocking_server'] == [('/myRobot/cmd_vel', dock_wiring.LEGACY_DOCKING)]
-    assert r['myrobot'] == [(dock_wiring.STRENGTH, dock_wiring.LEGACY_STRENGTH),
+    assert r['myrobot_server'] == [(dock_wiring.STRENGTH, dock_wiring.LEGACY_STRENGTH),
                             (dock_wiring.ANGLE, dock_wiring.LEGACY_ANGLE)]
     assert 'behaviour_server' not in r or r['behaviour_server'] == module.IA368II_REMAPS.get('behaviour_server', [])
     assert dock_wiring.DockGoalEnabled().perform(ctx) == 'true' and dock_wiring.StartDocked().perform(ctx) == 'true'
@@ -91,8 +93,10 @@ def test_012_R24_slowdown_scales_the_supervisor_dock_bounds():
     module, ctx = context(sim_slowdown='8.0')
     assert perform(ctx, module.SupervisorTimeouts('dock_server_wait_s')) == '80.0'
     assert perform(ctx, module.SupervisorTimeouts('undock_timeout_s')) == '480.0'
+    assert perform(ctx, module.SupervisorTimeouts('dock_feedback_stale_s')) == '80.0'
     module, ctx = context()
     assert perform(ctx, module.SupervisorTimeouts('undock_timeout_s')) == '60.0'
+    assert [p for p in module.supervisor_parameters()[0] if p == 'dock_feedback_stale_s']
 
 
 def test_012_R20_a_robot_without_a_dock_block_cannot_start_a_strategy_but_ia368ii_still_runs():
@@ -101,6 +105,33 @@ def test_012_R20_a_robot_without_a_dock_block_cannot_start_a_strategy_but_ia368i
         dock_wiring.strategy_actions(ctx)
     module, ctx = context(dock_strategy='ia368ii', robot='p3dx')
     assert dock_wiring.strategy_actions(ctx) == []
+
+
+def launched_remaps(ctx, module):
+    """The remappings of the IA368II Node actions the skeleton launches, by executable."""
+    out = {}
+    for node in module.ia368ii_nodes(IfCondition('true')):
+        pairs = node._Node__remappings or []
+        out[node._Node__node_executable] = [(perform(ctx, a), perform(ctx, b)) for a, b in pairs]
+    return out
+
+
+@pytest.mark.parametrize('overrides, sunk', [
+    ({'dock_strategy': 'stub'}, True),
+    ({'dock_strategy': 'opennav', 'nav': 'true', 'with_sequencer': 'true'}, True),
+    ({'dock_strategy': 'ia368ii', 'beacon': 'sim'}, True),
+    ({}, False),                                            # implicit default without nav: beacon ia368ii
+])
+def test_012_R22_the_launched_myrobot_server_node_sinks_its_beacon_outputs(overrides, sunk):
+    module, ctx = context(**overrides)
+    nodes = launched_remaps(ctx, module)
+    legacy = (dock_wiring.LEGACY_STRENGTH, dock_wiring.LEGACY_ANGLE) if sunk else (dock_wiring.STRENGTH,
+                                                                                   dock_wiring.ANGLE)
+    assert nodes['myrobot_server'] == [(dock_wiring.STRENGTH, legacy[0]), (dock_wiring.ANGLE, legacy[1])]
+    charging = {dock_wiring.STRENGTH, dock_wiring.ANGLE}
+    for executable, pairs in nodes.items():                 # node-scoped: nobody else is remapped off the beacon
+        if executable != 'myrobot_server':
+            assert not charging & {a for a, _ in pairs}, executable
 
 
 def beacon_nodes(ctx):
@@ -122,7 +153,7 @@ def test_012_R22_beacon_sim_starts_exactly_one_charging_base_node_with_the_robot
     node = found[0]
     assert node.node_package == 'vacuum_sim_bridge'
     assert perform(ctx, node._Node__node_name) == 'my_robot_charging_base_node'
-    assert [str(p.param_file[0].text) for p in node._Node__parameters][0].endswith('config/robots/myrobot.yaml')
+    assert str(node._Node__parameters[0].param_file[0].text).endswith('config/robots/myrobot.yaml')
     static = [e for e in module.generate_launch_description().entities if isinstance(e, Node)
               and e._Node__node_executable == 'my_robot_charging_base_node']
     assert static == []                                     # the wiring is the only place that adds it
@@ -147,3 +178,19 @@ def test_012_R22_beacon_ia368ii_starts_no_charging_base_node(overrides):
 def test_012_R22_a_robot_without_a_dock_block_gets_no_beacon_node():
     _, ctx = context(dock_strategy='ia368ii', beacon='sim', robot='p3dx')
     assert beacon_nodes(ctx) == []
+
+
+@pytest.mark.parametrize('overrides, expected', [
+    ({}, ('localhost', 23000)),
+    ({'beacon_zmq_host': '10.0.0.7', 'beacon_zmq_port': '23010'}, ('10.0.0.7', 23010)),
+])
+def test_012_R22_the_beacon_node_gets_the_zmq_endpoint_of_the_launch_arguments(overrides, expected):
+    _, ctx = context(dock_strategy='ia368ii', beacon='sim', **overrides)
+    node, = beacon_nodes(ctx)
+    values = {}
+    for entry in node._Node__parameters:
+        if isinstance(entry, dict):
+            for key, value in entry.items():
+                values[perform(ctx, key)] = value
+    host = yaml.safe_load(perform(ctx, values['zmq_host']))          # launch_ros keeps strings YAML-encoded
+    assert (host, values['zmq_port']) == expected

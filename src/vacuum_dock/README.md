@@ -23,13 +23,14 @@ Conformance runs (`dock_strategy_check`, `test/test_dock_conformance.py`):
 | Strategy | World | Rows run |
 |---|---|---|
 | `stub` | fake beacon | C01 to C05, C10, C11, C13b, C14, C20, C26 |
-| `opennav` | stock server in `core/dock_world.py` (kinematic robot, beacon, battery, empty costmap) with `fake_nav.py` as `NavigateToPose` | C01 to C14, C17, C20 to C23, C26 |
+| `opennav` | stock server in `core/dock_world.py` (kinematic robot, beacon, battery, empty costmap) with `fake_nav.py` as `NavigateToPose` | C01 to C14 with C10b and C13a, C17, C20 to C23, C26 |
 
 Known finding of the stock server (`conformance.KNOWN_STOCK_FINDINGS`, reported as FAIL): deactivating it during the
 staging phase does not cancel its `NavigateToPose` goal (012-R05, C06); cancelling the dock goal does.
 
-`use_battery_status` is `false` in `config/opennav_docking.yaml`: with `true` the stock server ends the approach as soon
-as the battery reads charging, which IA368II does about 0.4 m before contact (observed in the fake world: success 0.40 m
-short of the dock). This differs from the text of 012-R16 and needs a spec amendment.
+The dock plugin of `config/opennav_docking.yaml` is `SimpleNonChargingDock`: the charging plugin refuses to undock a
+server that has not docked since its start, and the robot starts docked. It reads no battery state, so the early
+IA368II charging flip cannot end the approach either. This differs from the text of 012-R16 and C13b and needs a spec
+amendment. Consequence: an `UndockRobot` goal always backs out, also when the robot is not in the dock.
 
 Not implemented yet: the rows listed by `conformance.NOT_IMPLEMENTED` (printed as SKIP, never as passed).

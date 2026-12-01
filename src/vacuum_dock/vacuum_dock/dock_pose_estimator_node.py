@@ -11,7 +11,7 @@ from std_msgs.msg import Float32
 from tf2_ros import Buffer, TransformListener
 
 from vacuum_dock.core.beacon_pose import BeaconPoseEstimator
-from vacuum_dock.core.detection_policy import DetectionPolicy
+from vacuum_dock.core.detection_policy import SIGNAL_TIMEOUT_S, DetectionPolicy
 from vacuum_dock.node_support import QOS_IA368II, diagnostic, spin
 from vacuum_sim_bridge.dock_profile import DockProfile, dock_fields
 
@@ -28,7 +28,7 @@ class DockPoseEstimatorNode(LifecycleNode):
     def __init__(self, node_name: str = 'dock_pose_estimator', **kwargs):
         super().__init__(node_name, **kwargs)
         self.declare_parameter('rate_hz', 10.0)
-        self.declare_parameter('signal_timeout_s', 0.6)
+        self.declare_parameter('signal_timeout_s', SIGNAL_TIMEOUT_S)
         self.declare_parameter('no_beam_policy', 'prior')
         self.declare_parameter('strength_topic', '/myRobot/charging_base/strengthSignal')
         self.declare_parameter('angle_topic', '/myRobot/charging_base/relativeAngle')

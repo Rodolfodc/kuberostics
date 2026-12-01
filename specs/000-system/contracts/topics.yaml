@@ -276,7 +276,8 @@ parameters:
     dock_id: {type: string, default: home_dock, requirement: 012-R50}
     dock_max_attempts: {type: int, default: 2, requirement: 012-R53}
     dock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R53}
-    dock_feedback_stale_s: {type: double, default: 10.0, requirement: 012-R55, note: "no feedback or status for this long cancels the goal and counts a failed attempt"}
+    # the DockRobot goal navigates to the staging pose except after an unfinished UndockRobot (012-R63)
+    dock_feedback_stale_s: {type: double, default: 10.0, requirement: 012-R55, note: "no feedback for this long cancels the DockRobot goal and counts a failed attempt; not applied to UndockRobot (no feedback) nor while the state is NAV_TO_STAGING_POSE; times sim_slowdown in skeleton.launch.py"}
     dock_server_wait_s: {type: double, default: 10.0, requirement: 012-R55, note: "scaled by sim_slowdown; the action server must appear within it, else DOCK_SERVER_ABSENT is a failed attempt"}
     start_docked: {type: bool, default: false, requirement: 012-R58, note: "the robot starts on the dock (the simulator launch sets true): the first start undocks before covering"}
     undock_max_attempts: {type: int, default: 2, requirement: 012-R59}
@@ -521,7 +522,7 @@ parameters:
     dock.angle_signal: {type: string, default: RelativeAngle}
     dock.rate_hz: {type: double, default: 10.0, note: "beacon bridge rate"}
   my_robot_charging_base_node:
-    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, sets the Int32 signal Beacon to the robot handle, clears the signals after each read; also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
+    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, clears only the strength after a read (so a strength and its angle are never torn), sets the Int32 signal Beacon to the robot handle while there is no reading; nothing is published for a torn reading; the achieved rate is below dock.rate_hz when the simulator is slow (logged every 30 s); also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
   my_robot_scan_node:
     rate_hz: {type: double, default: 10.0}
   my_robot_vision_node:
@@ -534,10 +535,10 @@ parameters:
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], requirement: 003-R01, note: "NOT the mapping argument of the same name: mapping odom_source sim = bridge ground_truth; mapping laser = rf2o, the bridge is then not the TF broadcaster"}
 
   docking_server:
-    note: {type: string, default: "third-party, set by vacuum_dock/config/opennav_docking.yaml and the launch (012-R25)", note: "stock opennav_docking parameters we set: enable_stamped_cmd_vel false (D-13), odom_topic /myrobot/odom (Lyrical only), fixed_frame my_robot_odom, base_frame base_link, dock_plugins, simple_charging_dock.* (use_external_detection_pose true, external_detection_* neutral, use_battery_status false (true ends the approach at the IA368II early charging flip, 012-R09), staging_x_offset from dock.staging_distance_m), docks and home_dock from the profile, max_retries 1, controller.v_linear_max 0.25, v_angular_max 0.75, dock_approach_timeout 30, initial_perception_timeout 5, wait_charge_timeout 5 (scaled by sim_slowdown)"}
+    note: {type: string, default: "third-party, set by vacuum_dock/config/opennav_docking.yaml and the launch (012-R25)", note: "stock opennav_docking parameters we set: enable_stamped_cmd_vel false (D-13), odom_topic /myrobot/odom (Lyrical only), fixed_frame my_robot_odom, base_frame base_link, dock_plugins [beacon_dock], beacon_dock.* (plugin opennav_docking::SimpleNonChargingDock, so a server that never docked can undock, 012-R63; use_external_detection_pose true, external_detection_* neutral, staging_x_offset from dock.staging_distance_m), docks and home_dock from the profile, max_retries 1, controller.v_linear_max 0.25, v_angular_max 0.75, k_delta 3.0, use_collision_detection true, dock_collision_threshold 0.4, dock_approach_timeout 30, initial_perception_timeout 5, wait_charge_timeout 5, rotate_to_dock_timeout 10, controller.transform_tolerance 0.1, beacon_dock.external_detection_timeout 1.0 (the six timeouts scaled by sim_slowdown)"}
   dock_pose_estimator:
     rate_hz: {type: double, default: 10.0, requirement: 012-R30}
-    signal_timeout_s: {type: double, default: 0.6, requirement: 012-R30}
+    signal_timeout_s: {type: double, default: 0.6, requirement: 012-R30, note: "times sim_slowdown when started by skeleton.launch.py or dock.launch.py (also the stub)"}
     no_beam_policy: {type: string, default: prior, values: [prior, silent], requirement: 012-R30}
     strength_topic: {type: string, default: /myRobot/charging_base/strengthSignal}
     angle_topic: {type: string, default: /myRobot/charging_base/relativeAngle}
@@ -628,6 +629,8 @@ parameters:
   skeleton_launch:                  # vacuum_bringup/launch/skeleton.launch.py
     dock_strategy: {type: string, default: "", values: ["", opennav, stub, ia368ii], requirement: 012-R20, note: "empty = the implicit default opennav (D-45): it needs nav:=true with_sequencer:=true and the opennav_docking package, else an ERROR is logged and ia368ii starts; an explicit name that cannot start fails the launch with the reason; an unknown name lists the available ones"}
     beacon: {type: string, default: "", values: ["", sim, ia368ii], requirement: 012-R22, note: "empty = sim (ia368ii after the fallback above); sim remaps the myrobot charging-base outputs to legacy sinks (node-scoped); opennav refuses ia368ii"}
+    beacon_zmq_host: {type: string, default: localhost, requirement: 012-R22, note: "zmq_host of the beacon node the skeleton starts"}
+    beacon_zmq_port: {type: int, default: 23000, requirement: 012-R22, note: "zmq_port of that node"}
     start_docked: {type: string, default: "", values: ["", "true", "false"], requirement: 012-R58, note: "empty = true whenever a dock strategy is active"}
     with_ia368ii: {type: bool, default: true, requirement: 001-R01}
     with_wheel_bridge: {type: bool, default: true, requirement: 001-R13, note: "with wheel_bridge:=stock the bridge also needs with_ia368ii:=true (it comes from the IA368II checkout) and is skipped otherwise; with wheel_bridge:=vacuum it starts whatever with_ia368ii is"}

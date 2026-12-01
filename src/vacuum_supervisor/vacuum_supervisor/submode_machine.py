@@ -49,7 +49,7 @@ def battery_fraction(raw: Any) -> Optional[float]:
 class Effect:
     kind: str            # cancel_actions | send_cover_room | send_explore | send_escape | lock_stop | notify
                          # | request_dock | start_dock_timer | cancel_dock_timer
-    value: Any = None    # lock_stop: bool; notify: (severity, code) or (severity, code, text)
+    value: Any = None    # lock_stop: bool; notify: (severity, code[, text]); send_dock: navigate_to_staging_pose
 
 
 class SubmodeMachine:
@@ -164,6 +164,7 @@ class SubmodeMachine:
         undock result (012-R58), when the lock and the coverage_blocked flag are checked again."""
         if self.locked or self.coverage_blocked or self.mode != 'CLEANING' or self.submode != NONE:
             return []
+        self._dock.on_cleaning_started()
         if self.explore_on_start and not self.explored and not self.exploration_done:
             self._go(EXPLORING, 'mode CLEANING, map not explored')     # 003-R14
             return [Effect('send_explore')]

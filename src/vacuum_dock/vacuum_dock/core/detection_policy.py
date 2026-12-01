@@ -10,6 +10,7 @@ from vacuum_dock.core.beacon_pose import BeaconPoseEstimator, Pose
 from vacuum_sim_bridge.dock_profile import DockProfile
 
 POLICIES = ('prior', 'silent')
+SIGNAL_TIMEOUT_S = 0.6                        # 012-R30: age above which a beacon reading is no beam
 Reading = Optional[Tuple[float, float]]       # (value, receive time)
 
 

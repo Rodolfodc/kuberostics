@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterable
 from vacuum_sim_bridge.dock_profile import DockProfile
 
 DOCK_NAME = 'home_dock'
-PLUGIN_NAME = 'simple_charging_dock'
+PLUGIN_NAME = 'beacon_dock'
 
 
 def opennav_params(dock: DockProfile) -> Dict[str, Any]:
@@ -30,14 +30,25 @@ def opennav_params(dock: DockProfile) -> Dict[str, Any]:
     }}}
 
 
-def scale_timeouts(params: Dict[str, Any], names: Iterable[str], sim_slowdown: float) -> Dict[str, Any]:
-    """Copy of `params` with the listed timeout parameters multiplied by `sim_slowdown` (>= 1.0, finite)."""
+def check_slowdown(sim_slowdown: float) -> float:
     if not (math.isfinite(sim_slowdown) and sim_slowdown >= 1.0):
         raise ValueError(f'sim_slowdown must be a finite number >= 1.0, got {sim_slowdown!r}')
-    out = dict(params)
+    return sim_slowdown
+
+
+def scale_timeouts(params: Dict[str, Any], names: Iterable[str], sim_slowdown: float) -> Dict[str, Any]:
+    """Copy of `params` with the listed timeout parameters multiplied by `sim_slowdown` (>= 1.0, finite). A dotted
+    name addresses a nested parameter. A listed name that is absent is an error: it would stay silently unscaled."""
+    check_slowdown(sim_slowdown)
+    out = copy.deepcopy(params)
     for name in names:
-        if name in out:
-            out[name] = out[name] * sim_slowdown
+        *path, leaf = name.split('.')
+        holder = out
+        for key in path:
+            holder = holder.get(key) if isinstance(holder, dict) else None
+        if not (isinstance(holder, dict) and leaf in holder):
+            raise ValueError(f'timeout {name!r} is not in the parameters: write its value there so it can be scaled')
+        holder[leaf] = holder[leaf] * sim_slowdown
     return out
 
 

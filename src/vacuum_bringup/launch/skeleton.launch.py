@@ -129,6 +129,10 @@ def launch_arguments():
                                           'or ia368ii (random values of the IA368II server). When '
                                           'sim_bridges.launch.py also runs, give THAT one beacon:=ia368ii, or two '
                                           'beacon nodes publish'),
+        DeclareLaunchArgument('beacon_zmq_host', default_value='localhost',
+                              description='CoppeliaSim ZeroMQ host of the beacon node'),
+        DeclareLaunchArgument('beacon_zmq_port', default_value='23000',
+                              description='CoppeliaSim ZeroMQ port of the beacon node'),
         DeclareLaunchArgument('start_docked', default_value='',
                               description='Supervisor start_docked: empty = true whenever a dock strategy is active '
                                           '(the simulator starts the robot on the dock)'),
@@ -211,7 +215,8 @@ def supervisor_parameters():
              'dock_goal_enabled': ParameterValue(dock_wiring.DockGoalEnabled(), value_type=bool),
              'start_docked': ParameterValue(dock_wiring.StartDocked(), value_type=bool),
              'dock_server_wait_s': ParameterValue(SupervisorTimeouts('dock_server_wait_s'), value_type=float),
-             'undock_timeout_s': ParameterValue(SupervisorTimeouts('undock_timeout_s'), value_type=float)}]
+             'undock_timeout_s': ParameterValue(SupervisorTimeouts('undock_timeout_s'), value_type=float),
+             'dock_feedback_stale_s': ParameterValue(SupervisorTimeouts('dock_feedback_stale_s'), value_type=float)}]
 
 
 def _core_node_names():

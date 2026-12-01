@@ -45,7 +45,7 @@ def test_012_R25_shipped_numbers_equal_the_derivation_from_the_world_numbers():
 
 def test_012_R25_database_entry_staging_offset_and_contact_strength():
     d = DockProfile.from_params(block('myrobot'))
-    assert d.database_entry() == {'type': 'simple_charging_dock', 'frame': 'map',
+    assert d.database_entry() == {'type': 'beacon_dock', 'frame': 'map',
                                   'pose': [d.docked_base_x, d.docked_base_y, d.docked_base_yaw]}
     assert d.staging_offset() == -1.0
     assert d.contact_strength() == pytest.approx(0.95)

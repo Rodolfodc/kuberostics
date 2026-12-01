@@ -11,7 +11,7 @@ from action_msgs.msg import GoalStatus
 from nav2_msgs.action import DockRobot, UndockRobot
 from rclpy.action import ActionClient
 
-from vacuum_supervisor.dock_rows import DOCK, UNDOCK
+from vacuum_supervisor.dock_rows import DOCK, UNDOCK, silence_expected, undock_server_limit
 from vacuum_supervisor.feedback_watchdog import FeedbackWatchdog, SERVER_NOT_READY
 
 
@@ -25,6 +25,8 @@ class DockGoals:
         self._pending_since = 0.0
         self._handle = None
         self._kind = ''
+        self._navigate = True                        # navigate_to_staging_pose of the next dock goal
+        self._state: Optional[int] = None            # last DockRobot feedback state of the goal
         self._retry_timer = None
         self._undock_deadline: Optional[float] = None
         self._watchdog = FeedbackWatchdog(float(node.get_parameter('dock_feedback_stale_s').value), logger=self._log)
@@ -51,6 +53,7 @@ class DockGoals:
     def execute(self, effect) -> None:
         match effect.kind:
             case 'send_dock':
+                self._navigate = bool(effect.value)
                 self._request(DOCK)
             case 'send_undock':
                 self._request(UNDOCK)
@@ -113,12 +116,15 @@ class DockGoals:
         self._pending = None
         self._seq += 1
         seq, self._kind = self._seq, kind
+        self._state = None
         if kind == DOCK:
             goal = DockRobot.Goal(use_dock_id=True, dock_id=str(self._node.get_parameter('dock_id').value),
-                                  navigate_to_staging_pose=True)
+                                  navigate_to_staging_pose=self._navigate)
         else:
-            goal = UndockRobot.Goal()
-        self._log.info(f'sending {kind} goal (dock_id {getattr(goal, "dock_id", "-")})')
+            limit = float(self._node.get_parameter('undock_timeout_s').value)
+            goal = UndockRobot.Goal(max_undocking_time=undock_server_limit(limit))    # default: 30 s wall
+        self._log.info(f'sending {kind} goal (dock_id {getattr(goal, "dock_id", "-")}, navigate to staging '
+                       f'{getattr(goal, "navigate_to_staging_pose", "-")})')
         client.send_goal_async(goal, feedback_callback=lambda fb, s=seq: self._on_feedback(s, fb)).add_done_callback(
             lambda fut, s=seq, k=kind: self._on_accepted(fut, s, k))
 
@@ -141,6 +147,7 @@ class DockGoals:
 
     def _on_feedback(self, seq: int, feedback) -> None:
         if seq == self._seq:
+            self._state = getattr(feedback.feedback, 'state', None)
             self._watchdog.feed(time.monotonic())
 
     def _on_result(self, future, seq: int, kind: str) -> None:
@@ -166,7 +173,7 @@ class DockGoals:
         if self._handle is None:
             return
         client = self._clients[self._kind]
-        reason = self._watchdog.check(now, client.server_is_ready())
+        reason = self._watchdog.check(now, client.server_is_ready(), silence_expected(self._kind, self._state))
         if reason is not None:
             self._counts['dock_feedback_stale'] += 1
             if reason == SERVER_NOT_READY:

@@ -2,7 +2,7 @@
 
 The decision (`dock_strategy`, `beacon`, `nav`, `with_sequencer`) is only known when the launch runs, while the Node
 actions are built before, so the pieces that depend on it are Substitutions evaluated at that time: the remaps of
-`myrobot` and `autodocking_server` (a remap to the same topic is a no-op), the extra names of the managers, the
+`myrobot_server` and `autodocking_server` (a remap to the same topic is a no-op), the extra names of the managers, the
 supervisor parameters. The strategy nodes themselves come from an OpaqueFunction.
 """
 from typing import Dict, List
@@ -48,11 +48,12 @@ def remap(real: str, legacy: str, sink_when) -> _Dock:
 
 
 def ia368ii_remaps(base: Dict[str, list]) -> Dict[str, list]:
-    """IA368II_REMAPS extended with the strategy-dependent remaps (node-scoped, 012-R21, R22)."""
+    """IA368II_REMAPS extended with the strategy-dependent remaps (node-scoped, 012-R21, R22). Keys are executable
+    names, which is how `skeleton.launch.py` looks them up (the node of `myrobot_server` is named `myrobot`)."""
     out = {k: list(v) for k, v in base.items()}
     out['autodocking_server'] = [(base['autodocking_server'][0][0],
                                   remap(MUX_DOCKING, LEGACY_DOCKING, lambda d: d.strategy.dock_goal_enabled))]
-    out['myrobot'] = [(STRENGTH, remap(STRENGTH, LEGACY_STRENGTH, lambda d: d.beacon == 'sim')),
+    out['myrobot_server'] = [(STRENGTH, remap(STRENGTH, LEGACY_STRENGTH, lambda d: d.beacon == 'sim')),
                       (ANGLE, remap(ANGLE, LEGACY_ANGLE, lambda d: d.beacon == 'sim'))]
     return out
 
@@ -93,7 +94,7 @@ class StartDocked(Substitution):
 
 def beacon_actions(context) -> list:
     """The charging-base beacon node when the beacon is the simulated one (012-R22): the same condition that sinks the
-    `myrobot` outputs, so each charging-base topic keeps exactly one publisher. A profile without a `dock.*` block has
+    `myrobot_server` outputs, so each charging-base topic keeps exactly one publisher. A profile without a `dock.*` block has
     no beacon (as in vacuum_sim_bridge/sim_bridges.launch.py)."""
     from launch_ros.actions import Node
     from vacuum_sim_bridge.robot_profile import load_profile, profile_path
@@ -105,8 +106,10 @@ def beacon_actions(context) -> list:
             get_logger('vacuum_bringup.dock').warning(
                 f'beacon:=sim but the profile of robot {robot!r} has no dock.* block: the beacon node is not started')
         else:
+            endpoint = {'zmq_host': LaunchConfiguration('beacon_zmq_host').perform(context),
+                        'zmq_port': int(LaunchConfiguration('beacon_zmq_port').perform(context))}
             actions.append(Node(package='vacuum_sim_bridge', executable='my_robot_charging_base_node',
-                                name='my_robot_charging_base_node', output='screen', parameters=[path]))
+                                name='my_robot_charging_base_node', output='screen', parameters=[path, endpoint]))
     return actions
 
 

@@ -74,7 +74,7 @@ class DockProfile:
 
     def database_entry(self) -> Dict[str, Any]:
         """The `opennav_docking` dock database entry: the docked base pose in `frame_id`."""
-        return {'type': 'simple_charging_dock', 'frame': self.frame_id,
+        return {'type': 'beacon_dock', 'frame': self.frame_id,
                 'pose': [self.docked_base_x, self.docked_base_y, self.docked_base_yaw]}
 
     def staging_offset(self) -> float:

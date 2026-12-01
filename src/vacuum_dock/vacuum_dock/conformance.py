@@ -175,9 +175,11 @@ def _server_checks(h: Harness) -> List[CheckResult]:
     _wait_for_monitor(h)
     docked, staging = _dock_poses()
     world = _start_world(h, staging)
+    fresh, fresh_goals = _fresh_undock_check(h, world, docked, staging)
+    out.append(fresh)
     approach, goals = _approach_checks(h, world, docked, staging)
     out += approach
-    out.append(_telemetry_check(h, goals_total=goals))
+    out.append(_telemetry_check(h, goals_total=fresh_goals + goals))
     out += checks_contract.declared_topics(h.node, ['docking_server', 'dock_pose_estimator', 'dock_monitor'])
     nav = FakeNavigateToPose(on_arrive=lambda _: setattr(world, 'pose', staging))
     try:
@@ -187,6 +189,7 @@ def _server_checks(h: Harness) -> List[CheckResult]:
         out.append(checks_staging.staging_and_approach_never_overlap(h, world, nav, staging))
         out.append(checks_bounds.hanging_navigation_is_bounded(h, world, nav))
         out.append(checks_bounds.feedback_rate(h, world, staging))
+        out.append(checks_bounds.return_goal_at_the_dock(h, world, docked))
         out.append(checks_bounds.no_beam_and_no_prior(h, world, staging))
         out.append(checks_bounds.blocked_undock_is_bounded(h, world, docked))
         h.spin_for(2.0)
@@ -235,6 +238,24 @@ def _dock_once_tf_is_ready(h: Harness, goal, world, start):
     return ok, res, sent
 
 
+def _fresh_undock_check(h: Harness, world, docked, staging):
+    """(result, goals sent): `UndockRobot` as the first goal of a server that never docked, the robot starting at the
+    docked pose (012-R63, D-43). Sent again (bounded) while the server aborts with UNKNOWN before the robot moved (its
+    TF buffer is still empty)."""
+    from nav2_msgs.action import UndockRobot
+    world.pose = docked
+    ok, res, sent, warming_up = False, None, 0, True
+    while warming_up and sent < TF_WARMUP_ATTEMPTS:
+        h.spin_for(3.0)
+        ok, res = h.call(UndockRobot, '/myRobot/undock', UndockRobot.Goal(), None, timeout=60.0)
+        sent += 1
+        warming_up = bool(res and res.result.error_code == UNKNOWN_ERROR and world.distance_to(docked) < 0.01)
+    error = world.distance_to(staging)
+    return CheckResult('C13a', '012-R63', 'UndockRobot on a server that never docked leaves the dock',
+                       'success true, within 0.15 m of the staging pose', f'{_brief(ok, res)}, {error:.3f} m away',
+                       bool(res and res.result.success) and error <= 0.15), sent
+
+
 def _approach_checks(h: Harness, world, docked, staging):
     """Returns (results, goals sent).
 
@@ -249,7 +270,7 @@ def _approach_checks(h: Harness, world, docked, staging):
                        bool(res and res.result.success) and error <= 0.10)]
     world.pose = docked                   # C13 starts at the docked pose whatever the approach left
     h.spin_for(1.0)
-    ok, res = h.call(UndockRobot, '/myRobot/undock', UndockRobot.Goal(dock_type='simple_charging_dock'), None,
+    ok, res = h.call(UndockRobot, '/myRobot/undock', UndockRobot.Goal(), None,
                      timeout=60.0)
     error = world.distance_to(staging)
     out.append(CheckResult('C13', '012-R12', 'UndockRobot from the docked pose returns to the staging pose',

@@ -3,6 +3,8 @@ name: opennav
 manager: nav
 nodes:
   - {package: opennav_docking, executable: opennav_docking, name: docking_server, params: [opennav_docking.yaml]}
-  - {package: vacuum_dock, executable: dock_pose_estimator, name: dock_pose_estimator, manager: core, uses_profile: true}
-timeout_params: [dock_approach_timeout, initial_perception_timeout, wait_charge_timeout, rotate_to_dock_timeout]
+  - {package: vacuum_dock, executable: dock_pose_estimator, name: dock_pose_estimator, manager: core, uses_profile: true,
+     timeouts: {signal_timeout_s: 0.6}}          # times sim_slowdown
+timeout_params: [dock_approach_timeout, initial_perception_timeout, wait_charge_timeout, rotate_to_dock_timeout,
+                 controller.transform_tolerance, beacon_dock.external_detection_timeout]
 profile_adapter: vacuum_dock.core.dock_config:opennav_params

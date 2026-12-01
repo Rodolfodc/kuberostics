@@ -1,5 +1,6 @@
 """Beacon bridge core (spec 012-R34, R35, D-41): the float signals of the scene dock script to strength and angle."""
 import math
+import random
 
 import pytest
 
@@ -32,19 +33,26 @@ def test_012_R34_missing_signals_mean_no_beam_and_both_values_are_zero():
     assert b.poll() == (0.0, 0.0)
 
 
-def test_012_R34_the_signals_are_cleared_after_each_read_so_a_left_beam_reads_zero_next_time():
+def test_012_R34_only_the_strength_is_cleared_so_a_left_beam_reads_zero_next_time():
     b, sim, _ = bridge()
     h = handle_of(sim)
     sim.signals.update({f'{h}StrengthSignal': 0.5, f'{h}RelativeAngle': 0.05})
     assert b.poll()[0] == 0.5
     assert b.poll() == (0.0, 0.0)
-    assert f'{h}StrengthSignal' in sim.cleared and f'{h}RelativeAngle' in sim.cleared
+    assert sim.cleared == [f'{h}StrengthSignal']
 
 
-def test_012_R34_the_beacon_signal_carries_the_robot_handle_so_the_scene_script_can_find_the_sensor():
+def test_012_R34_the_beacon_signal_carries_the_robot_handle_and_is_set_only_while_there_is_no_reading():
     b, sim, _ = bridge()
+    h = handle_of(sim)
     b.poll()
-    assert sim.int_signals == {'Beacon': handle_of(sim)}
+    assert sim.int_signals == {'Beacon': h}                     # the scene script keeps answering it
+    sim.int_signals.clear()
+    sim.signals.update({f'{h}StrengthSignal': 0.5, f'{h}RelativeAngle': 0.0})
+    b.poll()
+    assert sim.int_signals == {}
+    b.poll()                                                    # no reading (simulator restart, left beam): set again
+    assert sim.int_signals == {'Beacon': h}
 
 
 def test_012_R35_positive_angle_means_the_dock_is_on_the_left_and_is_kept_unchanged():
@@ -71,7 +79,7 @@ def test_012_R34_out_of_range_values_are_limited_and_logged(strength, angle, exp
 def test_012_R34_beam_found_and_lost_are_logged_once_each():
     b, sim, logs = bridge()
     h = handle_of(sim)
-    sim.signals[f'{h}StrengthSignal'] = 0.5
+    sim.signals.update({f'{h}StrengthSignal': 0.5, f'{h}RelativeAngle': 0.1})
     b.poll()
     b.poll()
     b.poll()
@@ -86,3 +94,50 @@ def test_012_R34_a_simulator_error_propagates_and_the_handle_is_looked_up_again(
         b.poll()
     sim.fail = False
     assert b.poll() == (0.0, 0.0)
+
+
+class ScriptedSim(FakeSim):
+    """The scene script runs between two Remote API calls: after the calls whose index is in `steps` it writes both
+    signals in one step, as the course beacon script does."""
+
+    def __init__(self, steps, angle=0.1):
+        super().__init__()
+        self.steps, self.calls, self.angle = steps, 0, angle
+
+    def _check(self):
+        super()._check()
+        self.calls += 1
+        if (self.calls - 1) in self.steps and 'Beacon' in self.int_signals:
+            h = self.int_signals['Beacon']
+            self.signals.update({f'{h}StrengthSignal': 0.5, f'{h}RelativeAngle': self.angle})
+
+
+@pytest.mark.parametrize('seed', range(40))
+def test_012_R34_no_interleaving_of_the_scene_script_gives_a_strength_with_a_made_up_angle(seed):
+    rng = random.Random(seed)
+    sim = ScriptedSim({i for i in range(200) if rng.random() < 0.5})
+    b = BeaconBridge(sim, DockProfile(), '/myRobot')
+    readings = [b.poll() for _ in range(30)]
+    assert None not in readings                                 # the pair is never torn by our own clears
+    assert set(readings) <= {(0.0, 0.0), (0.5, 0.1)}
+    assert (0.5, 0.1) in readings
+
+
+def test_012_R34_a_strength_without_its_angle_is_skipped_never_published_as_angle_zero():
+    b, sim, logs = bridge()
+    sim.signals[f'{handle_of(sim)}StrengthSignal'] = 0.8
+    assert b.poll() is None
+    assert any('torn' in line for line in logs)
+
+
+@pytest.mark.parametrize('beam, calls', [(True, 3), (False, 2)])
+def test_012_R34_a_poll_costs_as_few_remote_api_calls_as_possible(beam, calls):
+    sim = ScriptedSim(set())
+    b = BeaconBridge(sim, DockProfile(), '/myRobot')
+    b.poll()
+    if beam:
+        h = sim.int_signals['Beacon']
+        sim.signals.update({f'{h}StrengthSignal': 0.5, f'{h}RelativeAngle': 0.1})
+    before = sim.calls
+    b.poll()
+    assert sim.calls - before == calls

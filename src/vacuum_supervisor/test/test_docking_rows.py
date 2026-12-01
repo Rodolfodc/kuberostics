@@ -2,6 +2,8 @@
 Pure logic, no ROS. Requirements: 012-R50 to R59, R79 and C13c, C25."""
 import pytest
 
+from vacuum_supervisor.dock_rows import silence_expected, undock_server_limit
+from vacuum_supervisor.feedback_watchdog import FeedbackWatchdog
 from vacuum_supervisor.submode_machine import (COVERING, DOCKING, ESCAPING, EXPLORING, NONE, SubmodeMachine,
                                                dock_error_name)
 
@@ -335,3 +337,124 @@ def test_012_R79_dock_request_notifications_carry_component_attempt_unanswered_a
         assert part in text
     (_, _, ok), = notes(m.on_mode('AUTODOCKING'))
     assert 'attempt 4' in ok and 'behaviour_server' in ok
+
+
+# ---------------------------------------------------------------- 012-R55: phases without feedback by design
+def test_012_R55_undock_and_the_staging_drive_are_silent_by_design_and_the_approach_is_not():
+    assert silence_expected('undock', None)
+    assert silence_expected('dock', 1)                          # NAV_TO_STAGING_POSE, published once
+    assert not silence_expected('dock', None) and not silence_expected('dock', 3)
+
+
+def test_012_R55_a_silent_phase_is_not_stale_but_a_vanished_server_still_is():
+    watchdog = FeedbackWatchdog(10.0)
+    watchdog.arm(0.0)
+    assert watchdog.check(100.0, True, silence_expected=True) is None
+    assert watchdog.check(109.0, True) is None                  # the window restarts when the phase ends
+    assert watchdog.check(110.0, True) == 'feedback_stale'
+    watchdog.arm(0.0)
+    assert watchdog.check(1.0, False, silence_expected=True) == 'server_not_ready'
+
+
+def test_012_R59_the_server_undock_limit_stays_below_the_supervisor_bound():
+    assert undock_server_limit(660.0) == pytest.approx(594.0)
+
+
+# ---------------------------------------------------------------- 012-R59: bounded undock with the mode republished
+def test_012_R59_the_republished_cleaning_mode_does_not_reset_the_undock_attempts():
+    m = docked(undock_max_attempts=2)
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']
+    assert kinds(m.on_undock_result(False, 905, 'blocked')) == ['start_dock_retry']
+    for _ in range(5):                                          # behaviour_server publishes the mode at 5 Hz
+        assert m.on_mode('CLEANING') == []
+    assert kinds(m.on_dock_retry_due()) == ['send_undock']
+    m.on_mode('CLEANING')
+    fx = m.on_undock_result(False, 905, 'blocked')
+    assert notes(fx)[0][:2] == ('ERROR', 'UNDOCK_FAILED') and 'attempt 2 of 2' in notes(fx)[0][2]
+    for _ in range(5):
+        assert m.on_mode('CLEANING') == []
+    assert m.snapshot()['undock_goals'] == 2
+
+
+# ---------------------------------------------------------------- 012-R58: an interrupted undock may be half way out
+def interrupted(how):
+    """An undock stopped by the battery rule, then the mode the request produces."""
+    m = docked(undock_max_attempts=2)
+    m.on_mode('CLEANING')
+    how(m)
+    fx = m.on_battery(0.4)
+    assert 'request_dock' in kinds(fx)
+    return m, m.on_mode('AUTODOCKING')
+
+
+@pytest.mark.parametrize('how', [
+    lambda m: None,                                                     # goal running
+    lambda m: m.on_undock_result(False, 905, 'blocked'),                # waiting for the retry
+    lambda m: (m.on_undock_result(False, 905, 'x'), m.on_dock_retry_due(),
+               m.on_undock_result(False, 905, 'x')),                    # UNDOCK_FAILED
+    lambda m: (m.on_dock_unavailable('UNDOCK_TIMEOUT', 'x'), m.on_dock_retry_due(),
+               m.on_dock_unavailable('UNDOCK_TIMEOUT', 'x')),
+], ids=['running', 'retry-wait', 'failed', 'timed-out'])
+def test_012_R58_after_an_interrupted_or_failed_undock_the_robot_is_sent_back_to_the_dock(how):
+    m, fx = interrupted(how)
+    assert 'send_dock' in kinds(fx) and m.submode == DOCKING
+    assert kinds(m.on_dock_result(True, 0, '')) == ['notify']
+    assert m.docked
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']      # and the next start undocks again
+
+
+def test_012_R59_a_failed_undock_still_never_covers_from_the_dock():
+    m = docked(undock_max_attempts=1)
+    m.on_mode('CLEANING')
+    m.on_undock_result(False, 905, 'blocked')
+    m.on_mode('IDLE')
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']      # docked stays true: undock again, no coverage
+
+
+def test_012_R63_a_rejected_undock_goal_never_moved_so_no_dock_goal_follows():
+    m = docked(undock_max_attempts=1)
+    m.on_mode('CLEANING')
+    m.on_undock_result(False, 1, 'goal rejected')
+    assert 'send_dock' not in kinds(m.on_mode('AUTODOCKING'))
+
+
+# ---------------------------------------------------------------- 012-R63: the return goal never plans from the pocket
+def navigate(fx):
+    """`navigate_to_staging_pose` of the dock goal among the effects."""
+    value, = [e.value for e in fx if e.kind == 'send_dock']
+    return value
+
+
+def mode_cancelled(m):
+    return m.on_mode('AUTODOCKING')                             # the mode leaves CLEANING during the undock
+
+
+@pytest.mark.parametrize('how', [
+    lambda m: (m.on_battery(0.4), m.on_mode('AUTODOCKING'))[1],
+    mode_cancelled,
+    lambda m: (m.on_undock_result(False, 905, 'x'), m.on_battery(0.4), m.on_mode('AUTODOCKING'))[2],
+    lambda m: (m.on_undock_result(False, 905, 'x'), m.on_dock_retry_due(), m.on_undock_result(False, 905, 'x'),
+               m.on_mode('AUTODOCKING'))[3],
+], ids=['battery', 'mode', 'battery-in-retry-wait', 'undock-failed'])
+def test_012_R63_the_dock_goal_after_an_unfinished_undock_does_not_navigate_and_neither_does_its_retry(how):
+    m = docked(undock_max_attempts=2, dock_max_attempts=2)
+    m.on_mode('CLEANING')
+    assert navigate(how(m)) is False
+    m.on_dock_result(False, 904, 'no detection')
+    assert navigate(m.on_dock_retry_due()) is False
+    m.on_dock_result(True, 0, '')
+    m.on_mode('CLEANING')
+    m.on_undock_result(True, 0, '')                             # out of the dock: the next return navigates again
+    assert navigate(m.on_mode('AUTODOCKING')) is True
+
+
+def test_012_R63_a_normal_dock_goal_navigates_to_the_staging_pose():
+    assert navigate(machine().on_mode('AUTODOCKING')) is True
+
+
+def test_012_R63_once_coverage_starts_the_robot_is_elsewhere_and_the_next_dock_navigates():
+    m = docked()
+    m.on_mode('CLEANING')
+    m.on_mode('IDLE')                                           # cancelled undock: not docked any more
+    assert kinds(m.on_mode('CLEANING')) == ['send_cover_room']
+    assert navigate(m.on_mode('AUTODOCKING')) is True
