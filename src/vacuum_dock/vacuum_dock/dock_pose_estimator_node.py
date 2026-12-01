@@ -6,6 +6,7 @@ import time
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import PoseStamped
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 from std_msgs.msg import Float32
 from tf2_ros import Buffer, TransformListener
@@ -116,7 +117,9 @@ class DockPoseEstimatorNode(LifecycleNode):
 
 
 def main(args=None) -> None:
-    spin(DockPoseEstimatorNode, args)
+    # Nothing here blocks (TF is read without a timeout). With the multi-threaded executor the TF and beacon rates took
+    # a whole CPU and the 10 Hz timer stalled for seconds on Lyrical (012-R30).
+    spin(DockPoseEstimatorNode, args, SingleThreadedExecutor)
 
 
 if __name__ == '__main__':
