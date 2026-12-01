@@ -228,7 +228,8 @@ class CoreNodeNames(Substitution):
 def check_mapping(context, *args, **kwargs):
     """One broadcaster of map -> my_robot_odom, and no silently ignored map_file."""
     mapping = LaunchConfiguration('mapping').perform(context) == 'true'
-    if mapping and LaunchConfiguration('map_tf').perform(context).lower() == 'true':
+    # the same evaluation as the condition of the map_tf include ('1' includes it too)
+    if mapping and IfCondition(LaunchConfiguration('map_tf')).evaluate(context):
         raise RuntimeError('mapping:=true already publishes map -> my_robot_odom: drop map_tf:=true')
     if not mapping and LaunchConfiguration('map_file').perform(context):
         raise RuntimeError('map_file needs mapping:=true')

@@ -62,9 +62,15 @@ def test_003_R26_core_manager_lists_the_nodes_of_the_mode_before_the_supervisor(
     assert names == CORE[:-1] + added + CORE[-1:]
 
 
-def test_003_R05_a_second_broadcaster_of_map_to_odom_is_refused(skeleton):
+@pytest.mark.parametrize('map_tf', ['true', 'True', '1'])   # every spelling IfCondition includes map_tf for
+def test_003_R05_a_second_broadcaster_of_map_to_odom_is_refused(skeleton, map_tf):
     with pytest.raises(RuntimeError, match='drop map_tf'):
-        skeleton.check_mapping(context_with(mapping='true', map_tf='true'))
+        skeleton.check_mapping(context_with(mapping='true', map_tf=map_tf))
+
+
+@pytest.mark.parametrize('map_tf', ['false', 'False', '0'])
+def test_003_R05_mapping_without_map_tf_is_accepted(skeleton, map_tf):
+    assert skeleton.check_mapping(context_with(mapping='true', map_tf=map_tf)) == []
 
 
 def test_003_R06_map_file_without_mapping_is_refused(skeleton):
