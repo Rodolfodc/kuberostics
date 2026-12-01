@@ -48,7 +48,7 @@ flowchart TB
 
     subgraph MAP["Room awareness (mapping)"]
       SLAM["SLAM / map<br/>PLANNED"]:::planned
-      ROOMS["room_segmenter · exploration_server<br/>BUILT, own launches, not in the skeleton"]:::built
+      ROOMS["room_segmenter (no launch file) · exploration_server (exploration.launch.py)<br/>BUILT, not in the skeleton"]:::built
     end
 
     MQB["cloud_sync<br/>lifecycle_manager_optional (cloud:=true), network only in CHARGED<br/>BUILT"]:::built

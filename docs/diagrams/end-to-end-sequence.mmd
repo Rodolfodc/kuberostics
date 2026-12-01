@@ -48,7 +48,7 @@ sequenceDiagram
   SEL->>PRJ: /myRobot/perception/detections (header.stamp = t0)
   Note over PRJ: depth cached at t0 stays on the robot, TF queried at t0<br/>projector node in detection.launch.py, not in the skeleton
   PRJ->>SEM: /detections_markers (position on the map)
-  Note over SEM: room awareness: MapDiff, RoomSegmenter, RoomTracker, RoomLabeler run in room_segmenter (own launch), SLAM is PLANNED
+  Note over SEM: room awareness: MapDiff, RoomSegmenter, RoomTracker, RoomLabeler run in the room_segmenter node (no launch file), SLAM is PLANNED
   end
 
   rect rgb(250,238,238)

@@ -51,7 +51,8 @@ Paths: `spool_dir` default `""` = `$ROS_HOME/vacuum/cloud_sync` or `~/.ros/vacuu
 `policy_path`: the **node** default `""` means "no download" (009b-R06), because `escape_server`'s `""` means "no policy"
 (spec 008) and the two must never disagree. The **launches** resolve their `policy_path` argument once to an absolute
 path (empty = `$ROS_HOME/vacuum/escape_policy.json`, else `~/.ros/vacuum/escape_policy.json`) and pass the same string to
-`cloud_sync` and, to `escape_server` with spec 008 T812 (PR #77, open: `escape_server` on `main` has no `policy_path` yet) (009b-R07).
+`cloud_sync` and, once spec 008 T812 adds the parameter, to `escape_server` (009b-R07). T812 is in PR #77, still open:
+`escape_server` on `main` has no `policy_path` yet.
 
 ROS domain: `vacuum_cloud_sync` tests use domain **232** (the spare of spec 000 §7, taken here).
 

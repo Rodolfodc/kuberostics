@@ -463,4 +463,4 @@ Deployment view and the main sequences as built, with planned parts in grey. Sou
 | End of cleaning, docking, sync (sync planned) | `docs/diagrams/built-so-far-seq4-dock-sync.mmd` | `docs/diagrams/render/built-so-far-seq4-dock-sync.svg` |
 | Ordered shutdown | `docs/diagrams/built-so-far-seq5-shutdown.mmd` | `docs/diagrams/render/built-so-far-seq5-shutdown.svg` |
 
-`docs/diagrams/built-so-far-tooling.mmd` was not refreshed in this change and may lag behind the code.
+These diagrams were not refreshed in this change: `built-so-far.mmd` and `built-so-far-seq4-dock-sync.mmd` still show the cloud sync as planned, although `cloud_sync` is on `main` (`cloud:=true`), and `built-so-far-tooling.mmd` may also lag behind the code.
