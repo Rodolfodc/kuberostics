@@ -60,7 +60,7 @@ class EpisodeLogger(BaseCallback):
                 continue
             self.n_episodes += 1
             ep = info['episode']
-            self.recent[info['cls']] = (self.recent[info['cls']] + [float(info['success'])])[-100:]
+            self.recent[info['cls']] = (self.recent.get(info['cls'], []) + [float(info['success'])])[-100:]
             self.run.append_csv('episodes.csv', EPISODE_COLUMNS, {
                 'timesteps': self.num_timesteps, 'episode': self.n_episodes, 'env_index': i,
                 'episode_seed': info['episode_seed'], 'cls': info['cls'], 'return': ep['r'], 'length': ep['l'],
@@ -116,19 +116,19 @@ class ValidationEval(BaseCallback):
                'success_rate': allr['success_rate'], 'time_median_s': allr['time_median_s'],
                'contacts_mean': allr['contacts_mean'], 'free_after_rate': allr['free_after_rate'],
                'is_best': int(is_best)}
-        for c in CLASS_ORDER:
-            row['success_%s' % c] = res[c]['success_rate']
+        for c in CLASS_ORDER:                              # a class can be absent when traps take its episodes
+            row['success_%s' % c] = res.get(c, {}).get('success_rate', math.nan)
         self.run.append_csv('eval.csv', EVAL_COLUMNS, row)
         self.logger.record('val/success_rate', allr['success_rate'])
         self.logger.record('val/time_median_s', 0.0 if math.isinf(t_med) else t_med)
         self.logger.record('val/contacts_mean', allr['contacts_mean'])
         self.logger.record('val/free_after_rate', allr['free_after_rate'])
         for c in CLASS_ORDER:
-            self.logger.record('val/success_%s' % c, res[c]['success_rate'])
+            self.logger.record('val/success_%s' % c, row['success_%s' % c])
         self.logger.dump(self.num_timesteps)
         self.last = res
         print('[eval] steps=%d val success=%.3f %s median_t=%.2fs%s' % (
-            self.num_timesteps, allr['success_rate'], {c: round(res[c]['success_rate'], 2) for c in CLASS_ORDER},
+            self.num_timesteps, allr['success_rate'], {c: round(row['success_%s' % c], 2) for c in CLASS_ORDER},
             allr['time_median_s'], ' *best*' if is_best else ''), flush=True)
 
 
@@ -276,7 +276,7 @@ def main(argv=None) -> int:
                'steps_per_s': round(steps / wall, 1) if wall > 0 else 0.0}
     if evaluator is not None and evaluator.last is not None:
         last = evaluator.last
-        summary.update({'final_val': {c: last[c]['success_rate'] for c in (*CLASS_ORDER, 'all')},
+        summary.update({'final_val': {c: last[c]['success_rate'] for c in (*CLASS_ORDER, 'all') if c in last},
                         'best_val_success': evaluator.best[0], 'best_step': evaluator.best_step})
         best_zip = run.path / 'checkpoints' / 'best_model.zip'
         if best_zip.exists():

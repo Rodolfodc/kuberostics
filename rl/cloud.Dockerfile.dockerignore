@@ -1,0 +1,8 @@
+# Context of cloud.Dockerfile (the repository root): only the code it copies. Never runs or weights.
+**
+!rl/**
+!src/vacuum_coverage/**
+rl/runs
+**/__pycache__
+**/weights.json*
+**/*.zip
