@@ -17,6 +17,9 @@ Pose = Tuple[float, float, float]
 
 DEFAULT_MAP_NAME = 'house'
 TRANSFORM_TIMEOUT_FLOOR_S = 1.0     # two periods of the about 2 Hz odometry of the simulated robot
+# Scans are spaced in ROBOT time: at 1.5 rad/s (above any teleop or coverage turn) 0.1 s is 0.15 rad, under half of
+# coarse_search_angle_offset (0.349). The bridges stamp with wall time, so the wall interval is this times sim_slowdown.
+MIN_SCAN_INTERVAL_ROBOT_S = 0.1
 
 
 class MappingMode(Enum):
@@ -66,7 +69,7 @@ def slam_timing(sim_slowdown: float) -> Dict[str, float]:
         raise ValueError('sim_slowdown must be a number > 0, got %r' % sim_slowdown)
     return {
         'transform_timeout': max(TRANSFORM_TIMEOUT_FLOOR_S, 0.2 * factor),
-        'minimum_time_interval': 0.5 * factor,
+        'minimum_time_interval': MIN_SCAN_INTERVAL_ROBOT_S * factor,
         'map_update_interval': 2.0 * factor,
     }
 
