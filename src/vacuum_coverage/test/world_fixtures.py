@@ -48,6 +48,7 @@ class FakeWorld(Node):
         self.odom_pub = self.create_publisher(Odometry, '/myrobot/odom', 10)
         self.scan_pub = self.create_publisher(LaserScan, '/scan', 10)
         self.dt = 1.0 / rate_hz
+        self._last_tick = time.monotonic()
         self.create_timer(self.dt, self._tick)
 
     def _record(self, name):
@@ -79,12 +80,16 @@ class FakeWorld(Node):
         return 3.0 if abs(wrap(self.yaw - self.door_yaw)) < 0.9 else 0.1
 
     def _tick(self):
-        # the robot follows the last escape command for 0.3 s (the mux timeout is 0.5 s)
-        if time.monotonic() - self.escape_cmd_t < 0.3:
+        # the robot follows the last escape command for 0.3 s (the mux timeout is 0.5 s). It integrates the time that
+        # really passed since the last tick (a physical robot does not slow down because the host is loaded), capped
+        # so that one long stall cannot teleport it
+        now_s = time.monotonic()
+        dt, self._last_tick = min(now_s - self._last_tick, 0.25), now_s
+        if now_s - self.escape_cmd_t < 0.3:
             v, w = self.escape_cmd.linear.x, self.escape_cmd.angular.z
-            self.x += v * math.cos(self.yaw) * self.dt
-            self.y += v * math.sin(self.yaw) * self.dt
-            self.yaw = wrap(self.yaw + w * self.dt)
+            self.x += v * math.cos(self.yaw) * dt
+            self.y += v * math.sin(self.yaw) * dt
+            self.yaw = wrap(self.yaw + w * dt)
         now = self.get_clock().now().to_msg()
         if self.with_odom:
             odom = Odometry()
