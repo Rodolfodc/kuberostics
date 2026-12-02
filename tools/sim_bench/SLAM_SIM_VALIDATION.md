@@ -10,6 +10,69 @@ Machine: load 2.7 to 3.3, llama-server up, real-time factor about 0.17. Raw maps
 Scripts: `slam_route_drive.py` (unstamped Twist 0.2 m/s and 0.6 rad/s on `/myRobot/mux/teleop`, steered on the simulator
 ground truth, logs ground truth, odometry and the `map -> my_robot_odom` TF) and `slam_map_check.py` (map against the House walls).
 
+## Third round 2026-12-02 (feat/slam 162d747 plain-merged; `minimum_travel_distance` 0.02, `scan_buffer_size` 100, loop chain 50, loop responses 0.5/0.6)
+
+Same setup as the earlier rounds (Jazzy, own container `slamval-jazzy`, `ROS_DOMAIN_ID=91`, `sim_slowdown:=5`, ground-truth odometry, solid walls,
+0.2 m/s and 0.6 rad/s, GUI mode with display off, fresh simulator per run, load 1.7 to 2.6, llama-server up). Route `rooms` of
+`slam_planned_drive.py` (16 waypoints, about 1240 wall s, 0 stuck events, so the stuck recovery still never fired). The parameters were overridden
+with `slam_params_file:=/out/slam_NAME.yaml` on the command line of `skeleton.launch.py` (it reaches the included `mapping.launch.py`; `src/` is
+untouched) and read back with `ros2 param get`. Times are wall seconds from the stack start (driving starts at about +45 s, as in round 2).
+Scripts added: `slam_val_up.sh`, `slam_val_run.sh`, `slam_graph_dump.py`, `slam_spot_turn.py`. Maps and logs: `~/vacuum_maps_val/r*`.
+
+| Criterion | Run 1: `do_loop_closing` true, 0.02 | Run 2: `do_loop_closing` false, 0.02 | Run 3: true, `minimum_travel_distance` 0.05 |
+|---|---|---|---|
+| map -> odom yaw range under 0.05 rad | FAIL 0.937 | FAIL 0.097 (marginal, drift to 0.08 at t+387 s) | FAIL 0.059 (marginal) |
+| No TF step above 5 cm | FAIL 15 steps, largest 3.07 m | FAIL 14 steps, largest 0.247 m (all at t+365 to 390 s but one at t+482 s) | FAIL 4 steps, largest 0.244 m (t+354 to 368 s, one at t+1072 s) |
+| Occupied-cell median to House walls, no alignment, under 0.15 m | FAIL 0.450 m (p90 9.9 m) | PASS 0.100 m (p90 1.1 m) | PASS 0.050 m (p90 1.15 m) |
+| Wall cells in the known area with an occupied cell within 0.10 m | 56.8 % | 88.9 % | 98.0 % |
+| No double walls | FAIL, smeared map | PASS (image) | PASS (image) |
+| `room_segmenter` regions | 4 (of a garbage map) | 2 | 2 (the House has ten; 6 to 11 components under 2 m2 dropped, known area 63 to 66 m2) |
+| Loop closure on revisit (closing on) | no message in the log, none distinguishable | n/a (closing off) | no message in the log (see below) |
+| Final SLAM pose against ground truth | 5.9 m off | 0.02 m | 0.04 m |
+
+**Findings.**
+
+1. With closing on and 0.02 m, the long route diverges again, at t+665 s: a TF step of 3.07 m while the robot, at the far end of the east room
+   (5.16, 3.52), turns in place (heading 2.9 to -2.6), then 11 steps of 0.3 to 1.2 m and a yaw walk to 0.94 rad in 25 s. It is the second dead end of the
+   route; the first one (north end of the narrow room, (3.6, 4.4), return at t+365 to 380 s: this is the "t+350 s kitchen to hall" transition of round 2)
+   gave a 0.24 m step in run 1 and did not diverge. Nothing in the log marks a loop closure; the 3 m jump is the signature of a false match, but the
+   graph was not captured at that moment, so the cause (closure or local matcher) is not proven by run 1 alone.
+2. With closing off (run 2) the same 1240 s route does not diverge: yaw within 0.097 rad, final pose 0.02 m from the truth, clean map. That makes the loop
+   closer, not the local matcher, the cause of the divergence at 0.02 m. Run 3 shows it is also the combination: `minimum_travel_distance` 0.05 with
+   closing on passed the east-room dead end and ended 0.04 m from the truth, but one run does not prove 0.05 is robust.
+3. At the north dead end (t+354 to 390 s in every run) the matcher steps the map by 0.24 to 0.25 m in x, with or without closing, with 0.02 or 0.05:
+   0.25 m is half of `correlation_search_space_dimension` (0.5). The map then stays 0.1 to 0.3 m off for the rest of the route (the ground truth moved
+   less than the window: the matcher is fooled by the long featureless corridor walls, which slide along the scan). It breaks the 5 cm TF step rule in all three runs;
+   the 0.1 m median distance in run 2 and 0.05 m in run 3 show the map itself stays aligned.
+4. The strict yaw (0.05 rad) and step (5 cm) criteria are not met by any run; run 2 and run 3 are within 0.1 rad and 0.25 m.
+
+**Perfect on-the-spot turn.** It does NOT trigger a scan. `slam_spot_turn.py` with `minimum_travel_distance` 0.5, `minimum_travel_heading` 0.1 (the
+shipped value): two turns of 3.5 rad each (7 rad, 70 times the heading threshold) added 0 nodes (graph: 1 node, the first scan, read 10 s after the turns; the
+ground-truth odometry drifted 140 mm in the second turn, below 0.5). So `minimum_travel_heading` is ineffective in this slam_toolbox build and scans during
+a turn are only processed when the pose of the turning robot drifts by `minimum_travel_distance`: here the odometry drifts about 0.14 m in a 3.5 rad
+turn (the pivot is not at the odometry point), which is why 0.02 and 0.05 work and 0.2 does not. A robot turning exactly about its odometry point would
+produce no scans. Not tested: any heading-triggered setting (there is none in slam_toolbox's parameter list that this run found).
+
+**Loop closure evidence.** No log line names a closure (`grep -i loop` only matches file names). The pose graph (`slam_graph_dump.py`, edges minus nodes
+minus 1) had 179 edges beyond the chain in run 1 (1024 nodes), 435 in run 2 (closing off, 1008 nodes) and 46 in run 3 (397 nodes), so the count includes the
+local scan-to-scan links and does not tell closures apart. Run 3's revisit of the livingroom ended with a step-free TF, consistent with, but not proof of, a
+correct closure. A clean closure test needs the graph captured before and after a revisit, or the `/slam_toolbox/graph_visualization` edges between nodes far
+apart in index.
+
+**Defects for ros-dev** (`src/` not edited):
+
+1. `src/vacuum_mapping/config/slam_toolbox.yaml:51` (`minimum_travel_distance: 0.02`): the comment at lines 45 to 50 already says heading does not trigger scans; confirmed
+   above. With closing on this value diverged on the long route (run 1); 0.05 passed one run. Keep the comment, and do not rely on a heading trigger.
+2. `slam_toolbox.yaml:61-66` (loop closing and the guessed 0.5/0.6 responses): the only run that diverged had closing on; the same route with `do_loop_closing: false`
+   did not. Candidate: raise `loop_match_minimum_response_fine`, shrink `loop_search_maximum_distance` (3.0), or ship closing off until a clean closure is shown.
+3. `slam_toolbox.yaml:67` (`correlation_search_space_dimension: 0.5`): the 0.24 to 0.25 m steps in all runs equal half of this window; a larger window or
+   a larger `minimum_travel_distance` (0.05 reduced the steps from 14 to 4) would be the next trial.
+4. `src/vacuum_bringup/launch/skeleton.launch.py:286` (`mapping_include`): `slam_params_file` is not in the forwarded tuple `('map_file', 'map_name', 'maps_dir', 'sim_slowdown')`; the command-line
+   argument reached `mapping.launch.py` anyway (the value was read back), so it works only by launch-context leakage. Not a failure, but not declared in the contract of the skeleton.
+5. The merge defect of the earlier round (3 tests of `test_skeleton_mapping.py`) was not re-run here; the conflict of `skeleton.launch.py` with origin/main
+   (lines 267 and 314) was resolved by taking the 162d747 side (`CoreNodeNames.names` plus `dock_wiring.ManagerNames`), the file still parses.
+6. Tool note: `stopSimulation` on a running scene hangs the Remote API (hit once more); every run used `tools/sim.sh stop` + `start` + `bridge_live_setup.py`.
+
 ## Re-run 2026-12-02 (feat/slam 7b19fb9 + main merged; `minimum_time_interval` 0.1 s robot time, `minimum_travel_heading` 0.1)
 
 Same setup as above (Jazzy, own container, `ROS_DOMAIN_ID=77`, `sim_slowdown:=5`, ground-truth odometry, solid walls, 0.2 m/s),
