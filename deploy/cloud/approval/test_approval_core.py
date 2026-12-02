@@ -448,3 +448,99 @@ def test_r16_approvals_item_is_typed_for_dynamodb_even_when_the_table_exists():
     assert call["TableName"] == "approvals"
     assert call["Item"] == {"run_id": {"S": "r"}, "approver": {"S": "owner"}, "time": {"S": NOW}, "sha256": {"S": "ab"},
                             "override": {"BOOL": False}}
+
+
+# ---------------------------------------------------------------- hardening: eval.json sha256 and single-use tokens
+
+def eval_with(sha, passed=True):
+    return json.dumps({"pass": passed, "sha256": sha, "policy": {"success_rate": 0.61}}).encode()
+
+
+def test_r16_approval_refuses_an_eval_made_for_other_weights(world):
+    store, table = world
+    add(store, "run1", eval_bytes=eval_with("ab" * 32))
+    with pytest.raises(core.ApprovalError, match="differs"):
+        approve(store, table, "run1")
+    assert store.writes == [] and table.items == []
+
+
+def test_r16_approval_accepts_a_matching_or_absent_eval_sha256(world):
+    store, table = world
+    weights = add(store, "run1")
+    add(store, "run2", eval_bytes=eval_with(hashlib.sha256(b'{"format": "vacuum-escape-policy/1", "run": "run2"}').hexdigest()))
+    approve(store, table, "run1")                 # hand-written eval.json without a sha256 stays accepted
+    approve(store, table, "run2")
+    assert weights and len(table.items) == 2
+
+
+@pytest.mark.parametrize("sha", ["0" * 64, "", "xyz", "ab" * 31, 12, None, ["ab" * 32]])
+@pytest.mark.parametrize("passed", [True, False])
+def test_r16_a_zeroed_or_malformed_eval_sha256_is_never_approvable(world, sha, passed):
+    store, table = world
+    add(store, "run1", eval_bytes=eval_with(sha, passed))
+    cand = core.load_candidate(store, "run1")
+    assert "sha256" in cand.problem
+    with pytest.raises(core.ApprovalError):
+        approve(store, table, "run1")
+    with pytest.raises(core.ApprovalError):
+        override(store, table, "run1")
+    assert store.writes == [] and table.items == []
+
+
+def test_r16_override_of_a_hash_mismatch_is_recorded_with_the_mismatch(world, caplog):
+    store, table = world
+    weights = add(store, "run1", eval_bytes=eval_with("ab" * 32, passed=True))
+    with caplog.at_level(logging.INFO):
+        override(store, table, "run1", "same model, re-exported")
+    record = json.loads(store.objects["approved/escape_policy.json.override.json"])
+    assert record["sha256"] == hashlib.sha256(weights).hexdigest()
+    assert record["sha256_mismatch"] == {"eval": "ab" * 32, "weights": hashlib.sha256(weights).hexdigest()}
+    assert table.items[0]["sha256_mismatch"] == "ab" * 32
+    assert [r for r in caplog.records if r.levelno == logging.WARNING and "mismatch" in r.getMessage()]
+
+
+def test_r16_override_of_a_failing_candidate_with_matching_sha_has_no_mismatch(world):
+    store, table = world
+    weights = add(store, "run1", passed=False)
+    override(store, table, "run1")
+    assert "sha256_mismatch" not in json.loads(store.objects["approved/escape_policy.json.override.json"])
+    assert weights
+
+
+def form_nonce_free_token(dash, path):
+    return form_token(dash.handle("GET", path, AUTH).body)
+
+
+def test_r16_replaying_an_approval_post_fails(world):
+    store, table = world
+    add(store, "run1")
+    dash = dashboard(store, table)
+    token = form_nonce_free_token(dash, "/")
+    assert post(dash, "/approve", run_id="run1", token=token).status == 200
+    writes = list(store.writes)
+    assert post(dash, "/approve", run_id="run1", token=token).status == 409
+    assert store.writes == writes and len(table.items) == 1
+    # a fresh page gives a fresh token, so the owner can approve the same candidate again
+    assert post(dash, "/approve", run_id="run1", token=form_nonce_free_token(dash, "/")).status == 200
+
+
+def test_r16_replaying_an_override_post_fails(world):
+    store, table = world
+    add(store, "bad", passed=False)
+    dash = dashboard(store, table)
+    token = form_nonce_free_token(dash, "/override?run_id=bad")
+    assert post(dash, "/override", run_id="bad", token=token, action="override", reason="r").status == 200
+    assert post(dash, "/override", run_id="bad", token=token, action="override", reason="r").status == 409
+    assert len(table.items) == 1
+
+
+def test_r16_two_pages_get_different_tokens_and_a_failed_post_can_be_retried(world):
+    store, table = world
+    add(store, "run1")
+    dash = dashboard(store, table)
+    assert form_nonce_free_token(dash, "/") != form_nonce_free_token(dash, "/")
+    token = form_nonce_free_token(dash, "/")
+    store.fail_put = "approved/escape_policy.json"
+    assert post(dash, "/approve", run_id="run1", token=token).status == 502
+    store.fail_put = None
+    assert post(dash, "/approve", run_id="run1", token=token).status == 200   # nothing was approved before: same form works
