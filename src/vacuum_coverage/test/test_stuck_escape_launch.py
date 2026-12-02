@@ -35,6 +35,13 @@ OWNERS = {'stuck_detector', 'escape_server'}
 # then needs about 3x the wall time (a 0.2 m reverse took 4 s), so the unscaled 5 s primary and 17 s goal budgets of
 # the real nodes ran out (a timeout failure, on main too). The documented launch argument scales every wall-clock
 # budget of the pair together, so each one keeps its meaning relative to the robot; the node defaults stay as they are.
+# SCOPE: this one test therefore runs with sim_slowdown:=2 (relaxed budgets) and a 20 Hz fake world (which also changes
+# the odometry and scan cadence the guard sees). It verifies the escape FLOW, NOT the real-time 5 s primary / 17 s goal
+# budgets. Those are covered by test_slowdown_escape_stuck.py (test_005_R12_launch_keeps_the_defaults_at_factor_one,
+# test_005_R12_escape_defaults_agree_with_the_node, test_005_R12_escape_budgets_scale_from_the_config_defaults) and the
+# unscaled node tests in test_stuck_escape_nodes.py (test_005_R12_timeout_stops_the_robot_and_returns_failure,
+# test_005_R10_R11_blocked_primary_runs_the_fallback_and_succeeds). This reduces the flake; it does not claim to
+# eliminate it.
 FAKE_WORLD_SLOWDOWN = 2.0
 # fewer odometry and 360-range scan messages per second: less work for the starved test process, which showed
 # 'odometry lost' (escape_server stale-odometry guard, kept as it is) when its 50 Hz timer fell behind
