@@ -31,6 +31,14 @@ from autostart_wait import AutostartWaiter
 from world_fixtures import FakeWorld, forward_command_publisher, wait_for
 
 OWNERS = {'stuck_detector', 'escape_server'}
+# The fake world shares the starved test process: seen on Jazzy with the whole package under --cpus=4, the robot
+# then needs about 3x the wall time (a 0.2 m reverse took 4 s), so the unscaled 5 s primary and 17 s goal budgets of
+# the real nodes ran out (a timeout failure, on main too). The documented launch argument scales every wall-clock
+# budget of the pair together, so each one keeps its meaning relative to the robot; the node defaults stay as they are.
+FAKE_WORLD_SLOWDOWN = 2.0
+# fewer odometry and 360-range scan messages per second: less work for the starved test process, which showed
+# 'odometry lost' (escape_server stale-odometry guard, kept as it is) when its 50 Hz timer fell behind
+FAKE_WORLD_RATE_HZ = 20.0
 
 
 @pytest.mark.launch_test
@@ -40,7 +48,8 @@ def generate_test_description():
         SetEnvironmentVariable('ROS_DOMAIN_ID', os.environ['ROS_DOMAIN_ID']),
         SetEnvironmentVariable('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST'),
         SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '0'),
-        IncludeLaunchDescription(PythonLaunchDescriptionSource(source)),
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(source),
+                                 launch_arguments={'sim_slowdown': str(FAKE_WORLD_SLOWDOWN)}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
 
@@ -50,7 +59,7 @@ class TestStuckEscapeAlone(unittest.TestCase):
     def setUpClass(cls):
         cls.context = rclpy.Context()
         rclpy.init(context=cls.context, domain_id=int(os.environ['ROS_DOMAIN_ID']))
-        cls.world = FakeWorld(cls.context)
+        cls.world = FakeWorld(cls.context, rate_hz=FAKE_WORLD_RATE_HZ)
         cls.probe = rclpy.create_node('stuck_escape_launch_probe', context=cls.context)
         cls.events = []
         cls.probe.create_subscription(StuckEvent, '/myRobot/stuck', cls.events.append, 10)
