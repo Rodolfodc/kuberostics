@@ -278,8 +278,8 @@ class CoverageServerNode(LifecycleNode):
         return GoalResponse.ACCEPT
 
     def _on_cancel(self, goal_handle) -> CancelResponse:
-        self.get_logger().info('cancel requested: cancelling the Nav2 goal (005-R22)')
-        self._cancel_nav()
+        self._cancel_nav()          # first: a log call can stall under load, and the cancel is the safety action
+        self.get_logger().info('cancel requested: the Nav2 goal was cancelled (005-R22)')
         self._wake.set()
         return CancelResponse.ACCEPT
 
