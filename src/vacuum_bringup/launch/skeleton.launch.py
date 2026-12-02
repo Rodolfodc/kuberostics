@@ -235,6 +235,13 @@ def supervisor_parameters():
              'dock_feedback_stale_s': ParameterValue(SupervisorTimeouts('dock_feedback_stale_s'), value_type=float)}]
 
 
+def _core_node_names():
+    import yaml
+    path = os.path.join(get_package_share_directory('vacuum_bringup'), 'config', 'lifecycle_core.yaml')
+    with open(path) as handle:
+        return list(yaml.safe_load(handle)['lifecycle_manager_core']['ros__parameters']['node_names'])
+
+
 def _nav_node_names():
     import yaml
     path = os.path.join(get_package_share_directory('vacuum_bringup'), 'config', 'lifecycle_nav.yaml')
