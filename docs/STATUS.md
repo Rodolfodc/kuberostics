@@ -1,7 +1,8 @@
 # Project status: what runs today
 
-Baseline: the integration branch `main_local` at `14e05f7` (2026-11-29). Several PRs are merged there but are still
-open on GitHub, so `main` lags behind this page. Per-task status: `specs/*/tasks.md`. Diagrams of what is built:
+Baseline: the integration branch `main_local` at `14e05f7` (2026-11-29). Several PRs are merged there but were still
+open on GitHub at that date, so this page can be ahead of `main` (for example docking, SLAM and the escape policy wiring, PRs #89, #95
+and #77, are open and not in `main`). Parts of this page were written before PR #74 merged; the dock-when-idle rows below are corrected. Per-task status: `specs/*/tasks.md`. Diagrams of what is built:
 `docs/architecture.md`, sections 10 and 11. "Not verified" means nothing in this repository measured it.
 
 ## Per package
@@ -9,7 +10,7 @@ open on GitHub, so `main` lags behind this page. Per-task status: `specs/*/tasks
 | Package | What is real | What is a stub, opt-in or missing | Tests (both distros in Docker) |
 |---|---|---|---|
 | `vacuum_interfaces` | `Submode`, `StuckEvent`, `Notification`, `OffloadStatus`, `Room`, `RoomArray`, `Escape`, `CoverRoom`, `Explore`, `SetRoomLabel` (equal to `contracts/interfaces.md`) | - | build only |
-| `vacuum_supervisor` | `supervisor` LifecycleNode over the pure `SubmodeMachine`: COVERING, ESCAPING, ESCAPE_FAILED with the stop lock, EXPLORING (003-R14), cover_room/explore feedback watchdog with Nav2 cancel (005-R34), dock-request rows (005-R30) | EXPLORING needs `explore_on_start` (default false, no launch sets it); on this branch the dock rows still need `dock_after_coverage:=true` (default false). The owner decided on 2026-11-29 to dock whenever idle (T520 option B): default true, implemented in open PR #74 (`feat/dock-when-idle`), not yet merged here; no watch of the sequencer telemetry (005-R37) | pytest + rclpy node tests |
+| `vacuum_supervisor` | `supervisor` LifecycleNode over the pure `SubmodeMachine`: COVERING, ESCAPING, ESCAPE_FAILED with the stop lock, EXPLORING (003-R14), cover_room/explore feedback watchdog with Nav2 cancel (005-R34), dock-request rows (005-R30) | EXPLORING needs `explore_on_start` (default false, no launch sets it); `dock_after_coverage` now defaults to true (dock whenever idle, owner decision of 2026-11-29, T520 option B, PR #74 merged into `main`); no watch of the sequencer telemetry (005-R37) | pytest + rclpy node tests |
 | `vacuum_safety` | `stop_guard` (zero `Twist` at 10 Hz on `mux/stop` while locked, D-22) | - | pytest + node + SIGINT tests |
 | `vacuum_stubs` | stubs of `coverage_server`, `escape_server`, `stuck_detector` (spec 001) | they are the default of `skeleton.launch.py` | pytest + node tests |
 | `vacuum_coverage` | real `coverage_server` (lanes, `NavigateToPose` goals, tracker), real `escape_server` (`EscapeScript`, fallback sweep), real `stuck_detector` (`StuckCore`); `stuck_escape.launch.py`, `coverage.launch.py`; `escape_policy.py` toolbox (D-31, proposed) | opt-in through the skeleton (`real_coverage`, `real_nodes`); escape `strategy` is always `scripted` (the policy toolbox is not wired); speed limits are placeholders until T503; not tuned in the simulator (T514 to T517) | pytest + node + launch tests |
@@ -18,6 +19,7 @@ open on GitHub, so `main` lags behind this page. Per-task status: `specs/*/tasks
 | `vacuum_mapping` | pure cores (`RoomSegmenter`, `RoomTracker`, `RoomLabeler`, `FrontierFinder`, `MapDiff`), `room_segmenter` node (segment, save, set_label, rooms file), `exploration_server` node and `exploration.launch.py` | no `slam_toolbox`, no `mapping.launch.py`, no `odom_tf_bridge`; nodes not under a manager nor in the skeleton (T316); not run in the simulator; `README.md` of the package is outdated | pytest + node + launch + kill tests |
 | `vacuum_grid` | `GridView` | - | pytest |
 | `vacuum_detection` | `detector` (ultralytics or `null` backend), `detection_selector` (circuit breaker, age and watermark), `image_throttle`, `projector`; `detection.launch.py` (`offload`, `with_projector`, `autostart`, own `lifecycle_manager_optional`) | not part of the skeleton; the YOLO weights are not in the repo; the cloud side needs the local k3d cluster | pytest + node + launch tests (backend `null`) |
+| `vacuum_cloud_sync` | `cloud_sync` node (spool, MQTT upload, approved-weights download, spec 009b) and `cloud_sync.launch.py` with an optional own manager | not part of the skeleton; the cloud side needs the local k3d cluster; not run end to end here (not verified) | pytest + node tests |
 | `vacuum_contract_tests` | `contract.py` generated from `topics.yaml`; live checks against the skeleton (`test_live_launch.py`, T022) | IA368II-owned interfaces need the checkout (T023) | pytest + live launch test |
 
 Outside `src/`: `docker/detector` (cloud detector image, built locally only), `infra/` (Terraform module, validated
@@ -73,7 +75,7 @@ repository and the hang is fixed (`f74e7ef`), but the chaos run was not repeated
   and publish the mode themselves (`tools/sim_bench/full_live_mode_pub.py`).
 - **Docking not validated in the simulator.** Docking is driven by the IA368II `autodocking_server`, and `myrobot_server`
   fakes the base signal at random in AUTODOCKING (D-08); a simulator test is planned (T535). The dock request is
-  decided (owner, 2026-11-29: dock when idle, `stop` on `/myRobot/start_stop`, PR #74, not merged here). After charging
+  decided (owner, 2026-11-29: dock when idle, `stop` on `/myRobot/start_stop`, PR #74, merged). After charging
   the IA368II latch keeps the robot in CHARGED until an external `start` (a dock job, a cloud request or a person); no
   scheduler package exists in this repository.
 - **No full cleaning cycle recorded** in the simulator (T514 to T517 have no recorded result).
