@@ -112,6 +112,9 @@ def launch_arguments():
         DeclareLaunchArgument('maps_dir', default_value='',
                               description='With mapping:=true: directory of the map files; empty = that of map_file, '
                                           'else ./maps'),
+        DeclareLaunchArgument('slam_params_file', default_value='',
+                              description='With mapping:=true: slam_toolbox parameters file; empty = the packaged '
+                                          'vacuum_mapping/config/slam_toolbox.yaml'),
         DeclareLaunchArgument('real_coverage', default_value='false',
                               description='Run the real coverage_server of vacuum_coverage instead of the stub'),
         DeclareLaunchArgument('real_nodes', default_value='false',
@@ -283,7 +286,8 @@ def check_mapping(context, *args, **kwargs):
 
 def mapping_include(condition):
     """Spec 003: the nodes only; lifecycle_manager_core of this file starts them (CoreNodeNames)."""
-    arguments = {name: LaunchConfiguration(name) for name in ('map_file', 'map_name', 'maps_dir', 'sim_slowdown')}
+    arguments = {name: LaunchConfiguration(name) for name in ('map_file', 'map_name', 'maps_dir', 'sim_slowdown',
+                                                          'slam_params_file')}
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_mapping'), 'launch',
                                                             'mapping.launch.py'])),
