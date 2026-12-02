@@ -13,13 +13,13 @@ from geometry_msgs.msg import Twist  # noqa: E402
 from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
 from rclpy.action import ActionClient  # noqa: E402
 from rclpy.action.client import GoalStatus  # noqa: E402
-from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.lifecycle import TransitionCallbackReturn  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
 from lifecycle_msgs.msg import State, Transition  # noqa: E402
 from lifecycle_msgs.srv import ChangeState, GetState  # noqa: E402
+from vacuum_contract_tests.spin import Parties  # noqa: E402
 from vacuum_interfaces.action import CoverRoom  # noqa: E402
 
 from coverage_fixtures import rect_room  # noqa: E402
@@ -43,11 +43,13 @@ class System:
             self.nodes.append(self.nav)
         if with_map:
             self.nodes.append(MapPublisher(RASTER))
-        self.executor = MultiThreadedExecutor(num_threads=8)
-        for n in self.nodes:
-            self.executor.add_node(n)
-        self.thread = threading.Thread(target=self.executor.spin, daemon=True)
-        self.thread.start()
+        # the node under test, the fake Nav2 (blocking execute callback) and the map with the probe, each on its own
+        # executor (separate processes in production): vacuum_contract_tests/spin.py
+        self.parties = Parties()
+        self.parties.serve([self.node], threads=4)
+        if self.nav:
+            self.parties.serve([self.nav], threads=4)
+        self.parties.serve([n for n in self.nodes if n is not self.node and n is not self.nav])
         self.twists = []
         for name in MUX_INPUTS:
             self.probe.create_subscription(Twist, '/myRobot/mux/' + name, self.twists.append, QOS)
@@ -121,11 +123,10 @@ class System:
                 except Exception:           # already deactivated by the test (Jazzy raises, Lyrical does not)
                     pass
         finally:
-            self.executor.shutdown()
+            self.parties.stop()
             for n in self.nodes:
                 n.destroy_node()
             rclpy.try_shutdown()
-            self.thread.join(timeout=2)
 
 
 @pytest.fixture

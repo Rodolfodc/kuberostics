@@ -7,7 +7,6 @@ Domain IDs: range 1-5 of conftest.py (this package), one context and domain per 
 import itertools
 import math
 import os
-import threading
 import time
 
 import pytest
@@ -19,13 +18,13 @@ from diagnostic_msgs.msg import DiagnosticArray  # noqa: E402
 from geometry_msgs.msg import Twist  # noqa: E402
 from rclpy.action import ActionClient  # noqa: E402
 from rclpy.action.client import GoalStatus  # noqa: E402
-from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.lifecycle import TransitionCallbackReturn  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
 from std_msgs.msg import Bool  # noqa: E402
 from std_srvs.srv import Trigger  # noqa: E402
 from vacuum_contract_tests.contract import find_contract  # noqa: E402
+from vacuum_contract_tests.spin import Parties  # noqa: E402
 from vacuum_interfaces.action import Escape  # noqa: E402
 from vacuum_interfaces.msg import StuckEvent  # noqa: E402
 
@@ -68,11 +67,11 @@ class Rig:
                 DiagnosticArray, f'/myRobot/telemetry/{name}',
                 lambda m, n=name: self.telemetry.__setitem__(n, {kv.key: kv.value for kv in m.status[0].values}), 10)
         self.client = ActionClient(self.probe, Escape, '/myRobot/escape')
-        self.executor = MultiThreadedExecutor(num_threads=8, context=self.context)
-        for n in self.nodes:
-            self.executor.add_node(n)
-        self.thread = threading.Thread(target=self.executor.spin, daemon=True)
-        self.thread.start()
+        # the fake world and the probe on their own executor, the nodes under test on another (two processes in
+        # production): see vacuum_contract_tests/spin.py
+        self.parties = Parties()
+        self.parties.serve([n for n in (self.probe, self.world) if n is not None], self.context)
+        self.parties.serve([n for n in (self.detector, self.escape) if n is not None], self.context, threads=4)
         if up:
             self.up()
 
@@ -118,11 +117,10 @@ class Rig:
                         except Exception:       # already deactivated by the test (Jazzy raises, Lyrical does not)
                             pass
         finally:
-            self.executor.shutdown()
+            self.parties.stop()
             for n in self.nodes:
                 n.destroy_node()
             self.context.try_shutdown()
-            self.thread.join(timeout=3)
 
 
 @pytest.fixture

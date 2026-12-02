@@ -15,7 +15,6 @@ supervisor when T315/T512 land. No simulator, no Nav2; the fake velocity publish
 import os
 import signal
 import subprocess
-import threading
 import time
 
 import pytest
@@ -29,8 +28,8 @@ from geometry_msgs.msg import Twist  # noqa: E402
 from lifecycle_msgs.msg import State, Transition  # noqa: E402
 from lifecycle_msgs.srv import ChangeState, GetState  # noqa: E402
 from rclpy.action import ActionClient  # noqa: E402
-from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
+from vacuum_contract_tests.spin import Parties  # noqa: E402
 from vacuum_interfaces.action import Explore  # noqa: E402
 
 from exploration_fixtures import HANG, FakeNav, MapPublisher, one_frontier_cells, wait_for  # noqa: E402
@@ -66,11 +65,12 @@ def test_R31_kill_mid_goal_stand_in_watchdog_silences_mux_nav_within_budget():
     get_state = probe.create_client(GetState, '/exploration_server/get_state')
     cancel_all = probe.create_client(CancelGoal, '/navigate_to_pose/_action/cancel_goal')
     client = ActionClient(probe, Explore, '/myRobot/explore')
-    executor = MultiThreadedExecutor(num_threads=6, context=context)
-    for n in (nav, maps, probe):
-        executor.add_node(n)
-    thread = threading.Thread(target=executor.spin, daemon=True)
-    thread.start()
+    # the fake Nav2 (blocking execute callback), the map and the probe on their own executors, as the processes they
+    # stand for (vacuum_contract_tests/spin.py); the cancel-all call and the fake controller must not wait for each other
+    parties = Parties()
+    parties.serve([nav], context, threads=4)
+    parties.serve([maps], context)
+    parties.serve([probe], context)
     env = dict(os.environ, ROS_DOMAIN_ID=str(domain), ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
     proc = subprocess.Popen([_node_executable(), '--ros-args', '-r', '__node:=exploration_server'], env=env)
     try:
@@ -130,8 +130,7 @@ def test_R31_kill_mid_goal_stand_in_watchdog_silences_mux_nav_within_budget():
             proc.kill()
             proc.wait(timeout=5)
         nav.stopped = True
-        executor.shutdown()
+        parties.stop()
         for n in (nav, maps, probe):
             n.destroy_node()
         context.try_shutdown()
-        thread.join(timeout=2)

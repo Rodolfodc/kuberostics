@@ -1,7 +1,6 @@
 """exploration_server LifecycleNode wiring, in-process rclpy against a fake NavigateToPose server (no Nav2).
 Requirements: 003-R10 to R13, R26, R31, R32. No fixed sleeps: every wait polls a condition.
 """
-import threading
 import time
 
 import pytest
@@ -12,12 +11,12 @@ from diagnostic_msgs.msg import DiagnosticArray  # noqa: E402
 from geometry_msgs.msg import Twist  # noqa: E402
 from rclpy.action import ActionClient  # noqa: E402
 from rclpy.action.client import GoalStatus  # noqa: E402
-from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.lifecycle import TransitionCallbackReturn  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
 from std_msgs.msg import Bool  # noqa: E402
+from vacuum_contract_tests.spin import Parties  # noqa: E402
 from vacuum_interfaces.action import Explore  # noqa: E402
 from vacuum_interfaces.msg import Notification  # noqa: E402
 
@@ -41,11 +40,13 @@ class System:
         self.maps = MapPublisher(one_frontier_cells() if cells is None else cells) if with_map else None
         if self.maps:
             self.nodes.append(self.maps)
-        self.executor = MultiThreadedExecutor(num_threads=8)
-        for n in self.nodes:
-            self.executor.add_node(n)
-        self.thread = threading.Thread(target=self.executor.spin, daemon=True)
-        self.thread.start()
+        # the node under test, the fake Nav2 (blocking execute callback) and the map with the probe, each on its own
+        # executor (separate processes in production): vacuum_contract_tests/spin.py
+        self.parties = Parties()
+        self.parties.serve([self.node], threads=4)
+        if self.nav:
+            self.parties.serve([self.nav], threads=4)
+        self.parties.serve([n for n in self.nodes if n is not self.node and n is not self.nav])
         self.twists = []
         for name in MUX_INPUTS:
             self.probe.create_subscription(Twist, '/myRobot/mux/' + name, self.twists.append, QOS)
@@ -87,8 +88,7 @@ class System:
     def close(self):
         if self.nav:
             self.nav.stopped = True     # a HANG goal would keep an executor thread (and its join) alive
-        self.executor.shutdown()
-        self.thread.join(timeout=3)
+        self.parties.stop()
         for n in self.nodes:
             n.destroy_node()
         rclpy.shutdown()

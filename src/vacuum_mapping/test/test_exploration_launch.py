@@ -10,7 +10,6 @@ process as a failure, so that test spawns the node as an independent process.
 Domain: the rotating id of conftest.py (mapping range 220-229), read from the environment inside the test item.
 """
 import os
-import threading
 import unittest
 
 # The id comes from the rotating counter of conftest.py (its autouse fixture runs before the launch test item
@@ -31,8 +30,8 @@ from lifecycle_msgs.msg import State  # noqa: E402
 from lifecycle_msgs.srv import GetState  # noqa: E402
 from rclpy.action import ActionClient  # noqa: E402
 from rclpy.action.client import GoalStatus  # noqa: E402
-from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from std_msgs.msg import Bool  # noqa: E402
+from vacuum_contract_tests.spin import Parties  # noqa: E402
 from vacuum_interfaces.action import Explore  # noqa: E402
 
 from exploration_fixtures import (LATCHED, REACH, FakeNav, MapPublisher, known_cells,  # noqa: E402
@@ -62,11 +61,12 @@ class TestExplorationAlone(unittest.TestCase):
         cls.get_state = cls.probe.create_client(GetState, '/exploration_server/get_state')
         cls.explored = []
         cls.probe.create_subscription(Bool, '/myRobot/map/explored', lambda m: cls.explored.append(m.data), LATCHED)
-        cls.executor = MultiThreadedExecutor(num_threads=6, context=cls.context)
-        for n in (cls.nav, cls.maps, cls.probe):
-            cls.executor.add_node(n)
-        cls.thread = threading.Thread(target=cls.executor.spin, daemon=True)
-        cls.thread.start()
+        # the fake Nav2 (blocking execute callback), the map and the probe on their own executors, as the processes
+        # they stand for: vacuum_contract_tests/spin.py
+        cls.parties = Parties()
+        cls.parties.serve([cls.nav], cls.context, threads=4)
+        cls.parties.serve([cls.maps], cls.context)
+        cls.parties.serve([cls.probe], cls.context)
 
     @classmethod
     def _on_reach(cls, index):
@@ -75,11 +75,10 @@ class TestExplorationAlone(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.nav.stopped = True
-        cls.executor.shutdown()
+        cls.parties.stop()
         for n in (cls.nav, cls.maps, cls.probe):
             n.destroy_node()
         cls.context.try_shutdown()
-        cls.thread.join(timeout=2)
 
     def _state(self):
         if not self.get_state.service_is_ready():

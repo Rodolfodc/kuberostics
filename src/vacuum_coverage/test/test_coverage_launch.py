@@ -25,7 +25,7 @@ from diagnostic_msgs.msg import DiagnosticArray
 from lifecycle_msgs.srv import GetState
 from rclpy.action import ActionClient
 from rclpy.action.client import GoalStatus
-from rclpy.executors import MultiThreadedExecutor
+from vacuum_contract_tests.spin import Parties
 from vacuum_interfaces.action import CoverRoom
 
 from coverage_fixtures import rect_room
@@ -64,19 +64,19 @@ class TestCoverageAlone(unittest.TestCase):
             with cls.telemetry_lock:
                 cls.telemetry.append(msg)
         cls.probe.create_subscription(DiagnosticArray, '/myRobot/telemetry/coverage_server', on_telemetry, 10)
-        cls.executor = MultiThreadedExecutor(num_threads=6, context=cls.context)
-        for n in (cls.nav, cls.maps, cls.probe):
-            cls.executor.add_node(n)
-        cls.thread = threading.Thread(target=cls.executor.spin, daemon=True)
-        cls.thread.start()
+        # the fake Nav2 (blocking execute callback), the map and the probe on their own executors, as the processes
+        # they stand for: vacuum_contract_tests/spin.py
+        cls.parties = Parties()
+        cls.parties.serve([cls.nav], cls.context, threads=4)
+        cls.parties.serve([cls.maps], cls.context)
+        cls.parties.serve([cls.probe], cls.context)
 
     @classmethod
     def tearDownClass(cls):
-        cls.executor.shutdown()
+        cls.parties.stop()
         for n in (cls.nav, cls.maps, cls.probe):
             n.destroy_node()
         cls.context.try_shutdown()
-        cls.thread.join(timeout=2)
 
     def _state(self):
         if not self.get_state.service_is_ready():
