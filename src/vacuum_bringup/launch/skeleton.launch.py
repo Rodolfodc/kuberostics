@@ -52,6 +52,8 @@ from launch_ros.actions import Node
 from launch_ros.descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
+from vacuum_bringup import dock_wiring
+
 CMD_VEL = '/myRobot/cmd_vel'
 
 # (executable, node name). The IA368II launch names the myrobot_server node `myrobot`, and that is the
@@ -132,6 +134,24 @@ def launch_arguments():
                               description='Robot profile (spec 011): vacuum_sim_bridge config/robots/<robot>.yaml '
                                           '(myrobot, p3dx) for the vacuum wheel bridge; its robot_radius_m goes to '
                                           'coverage_server and the Nav2 costmaps; unknown name fails the launch'),
+        DeclareLaunchArgument('dock_strategy', default_value='',
+                              description='Dock strategy (spec 012, vacuum_dock/strategies): opennav, stub, ia368ii. '
+                                          'Empty = the default opennav (needs nav:=true with_sequencer:=true, else '
+                                          'an ERROR is logged and ia368ii starts); a name given here must be able '
+                                          'to start or the launch fails with the reason'),
+        DeclareLaunchArgument('beacon', default_value='',
+                              description='Charging-base beacon: sim (default; this launch starts '
+                                          'my_robot_charging_base_node and myrobot_server outputs go to legacy sinks) '
+                                          'or ia368ii (random values of the IA368II server). When '
+                                          'sim_bridges.launch.py also runs, give THAT one beacon:=ia368ii, or two '
+                                          'beacon nodes publish'),
+        DeclareLaunchArgument('beacon_zmq_host', default_value='localhost',
+                              description='CoppeliaSim ZeroMQ host of the beacon node'),
+        DeclareLaunchArgument('beacon_zmq_port', default_value='23000',
+                              description='CoppeliaSim ZeroMQ port of the beacon node'),
+        DeclareLaunchArgument('start_docked', default_value='',
+                              description='Supervisor start_docked: empty = true whenever a dock strategy is active '
+                                          '(the simulator starts the robot on the dock)'),
         DeclareLaunchArgument('with_sequencer', default_value='false',
                               description='Start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true) '
                                           'and let the sequencer (not autostart) start the managers'),
@@ -140,9 +160,10 @@ def launch_arguments():
 
 def ia368ii_nodes(condition):
     nodes = []
+    remaps = dock_wiring.ia368ii_remaps(IA368II_REMAPS)
     for executable, name in IA368II_NODES:
         nodes.append(Node(package='myrobot_bringup', executable=executable, name=name, output='screen',
-                          remappings=IA368II_REMAPS.get(executable, []), condition=condition))
+                          remappings=remaps.get(executable, []), condition=condition))
     nodes.append(Node(
         package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager',
         output='screen', condition=condition,
@@ -165,9 +186,11 @@ class SupervisorTimeouts(Substitution):
         return f'SupervisorTimeouts({self._name})'
 
     def perform(self, context):
-        from vacuum_supervisor.slowdown import WALL_CLOCK_PARAMS, scaled_timeout_params
+        from vacuum_supervisor.slowdown import (DOCK_WALL_CLOCK_PARAMS, WALL_CLOCK_PARAMS, scaled_dock_params,
+                                                scaled_timeout_params)
         factor = LaunchConfiguration('sim_slowdown').perform(context)
-        return repr(scaled_timeout_params(factor).get(self._name, WALL_CLOCK_PARAMS[self._name]))
+        scaled = {**scaled_timeout_params(factor), **scaled_dock_params(factor)}
+        return repr(scaled.get(self._name, {**WALL_CLOCK_PARAMS, **DOCK_WALL_CLOCK_PARAMS}[self._name]))
 
 
 class RobotProfileFile(Substitution):
@@ -204,7 +227,26 @@ def check_robot(context, *args, **kwargs):
 
 def supervisor_parameters():
     """escape_timeout_s grows with sim_slowdown, like the escape budgets it must stay above (001-R09)."""
-    return [{'escape_timeout_s': ParameterValue(SupervisorTimeouts('escape_timeout_s'), value_type=float)}]
+    return [{'escape_timeout_s': ParameterValue(SupervisorTimeouts('escape_timeout_s'), value_type=float),
+             'dock_goal_enabled': ParameterValue(dock_wiring.DockGoalEnabled(), value_type=bool),
+             'start_docked': ParameterValue(dock_wiring.StartDocked(), value_type=bool),
+             'dock_server_wait_s': ParameterValue(SupervisorTimeouts('dock_server_wait_s'), value_type=float),
+             'undock_timeout_s': ParameterValue(SupervisorTimeouts('undock_timeout_s'), value_type=float),
+             'dock_feedback_stale_s': ParameterValue(SupervisorTimeouts('dock_feedback_stale_s'), value_type=float)}]
+
+
+def _core_node_names():
+    import yaml
+    path = os.path.join(get_package_share_directory('vacuum_bringup'), 'config', 'lifecycle_core.yaml')
+    with open(path) as handle:
+        return list(yaml.safe_load(handle)['lifecycle_manager_core']['ros__parameters']['node_names'])
+
+
+def _nav_node_names():
+    import yaml
+    path = os.path.join(get_package_share_directory('vacuum_bringup'), 'config', 'lifecycle_nav.yaml')
+    with open(path) as handle:
+        return list(yaml.safe_load(handle)['lifecycle_manager_nav']['ros__parameters']['node_names'])
 
 
 class CoreNodeNames(Substitution):
@@ -222,7 +264,7 @@ class CoreNodeNames(Substitution):
             from vacuum_mapping.core.mapping_plan import managed_nodes, mapping_mode
             at = names.index('supervisor')
             names[at:at] = managed_nodes(mapping_mode(LaunchConfiguration('map_file').perform(context)))
-        return yaml.safe_dump(names, default_flow_style=True)
+        return dock_wiring.ManagerNames(names, 'core').perform(context)
 
 
 def check_mapping(context, *args, **kwargs):
@@ -262,6 +304,7 @@ def core_nodes(stub_coverage, stub_nodes):
                     # the YAML says autostart true (stand-alone use); with the sequencer it must be false
                     {'autostart': ParameterValue(PythonExpression(
                         ["'", LaunchConfiguration('with_sequencer'), "' != 'true'"]), value_type=bool),
+                     # the YAML list, the mapping nodes and the names the dock strategy appends (003-R26, 012-R71, R23)
                      'node_names': ParameterValue(CoreNodeNames(), value_type=List[str])}]))
     return nodes
 
@@ -295,7 +338,11 @@ def sequencer_nodes(nav_manager_condition, seq_nav, seq_no_nav, seq_cloud_nav, s
                     output='screen', parameters=[config('lifecycle_sequencer.yaml'), {'managers': managers}],
                     condition=cond)
     nodes = [Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_nav',
-                  output='screen', parameters=[config('lifecycle_nav.yaml')], condition=nav_manager_condition),
+                  output='screen', parameters=[config('lifecycle_nav.yaml'),
+                              # the names the dock strategy appends to the YAML list (012-R71, R23)
+                              {'node_names': ParameterValue(dock_wiring.ManagerNames(_nav_node_names(), 'nav'),
+                                                            value_type=List[str])}],
+                  condition=nav_manager_condition),
              sequencer(['lifecycle_manager_core', 'lifecycle_manager_nav'], seq_nav),
              sequencer(['lifecycle_manager_core'], seq_no_nav),
              sequencer(['lifecycle_manager_core', 'lifecycle_manager_nav', 'lifecycle_manager_optional'],
@@ -425,6 +472,7 @@ def generate_launch_description():
         *launch_arguments(),
         OpaqueFunction(function=check_robot),
         OpaqueFunction(function=check_mapping),
+        OpaqueFunction(function=dock_wiring.strategy_actions),
         *ia368ii_nodes(with_ia368ii),
         *core_nodes(stub_coverage, stub_nodes),
         *sequencer_nodes(

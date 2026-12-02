@@ -13,6 +13,7 @@ string COVERING=COVERING
 string GOTO_ROOM=GOTO_ROOM
 string ESCAPING=ESCAPING
 string ESCAPE_FAILED=ESCAPE_FAILED
+string DOCKING=DOCKING          # spec 012: both directions (DockRobot goal, UndockRobot goal)
 
 builtin_interfaces/Time stamp
 string mode        # copy of the last /myRobot/behaviour/mode received
@@ -59,7 +60,12 @@ Codes in use (checked against the code on `main`; the registry is documentation,
 | `STOP_GUARD_LOST` | ERROR | `lifecycle_sequencer` | `stop_guard` left `active` while running; nav deactivated (005-R36) | `vacuum_bringup/manager_sequencer.py` |
 | `COVERAGE_DONE` | INFO | `supervisor` | `cover_room` ended with success while the mode is CLEANING; docking requested when the dock-when-idle rule allows it (`dock_after_coverage`, default true, 005-R30) | `vacuum_supervisor/submode_machine.py` |
 | `COVERAGE_FAILED` | WARN | `supervisor` | `cover_room` ended with failure while the mode is CLEANING; docking requested when the dock-when-idle rule allows it (`dock_after_coverage`, default true, 005-R30) | `vacuum_supervisor/submode_machine.py` |
-| `DOCK_REQUEST_FAILED` | ERROR | `supervisor` | mode still CLEANING after the request, `dock_request_timeout_s` later; stays in NONE and does not resend in that idle episode (005-R30) | `vacuum_supervisor/submode_machine.py` |
+| `BATTERY_LOW_DOCK` | WARN | `supervisor` | `/myRobot/battery_state` at or below `battery_dock_threshold` (default 0.5) in CLEANING with no stop lock: goals cancelled, docking requested once per episode (005-R30); the text carries the battery value | `vacuum_supervisor/submode_machine.py` |
+| `DOCK_REQUEST_FAILED` | ERROR | `supervisor` | 3 unanswered dock requests (mode still CLEANING `dock_request_timeout_s` after each), and again after every 3 more (6, 9, ...); the supervisor keeps retrying every `dock_retry_period_s` until AUTODOCKING or until the lock, a goal or a mode change ends the episode (005-R30) | `vacuum_supervisor/submode_machine.py` |
+| `DOCK_REQUEST_OK` | INFO | `supervisor` | the mode became AUTODOCKING after a dock request; the text carries the attempt that worked and the elapsed time (005-R30) | `vacuum_supervisor/submode_machine.py` |
+| `DOCKED` | INFO | `supervisor` | the `DockRobot` goal succeeded; the text carries the component, the attempt `n of N` and the elapsed time (012-R53) | `vacuum_supervisor/dock_rows.py` |
+| `DOCK_FAILED` | ERROR | `supervisor` | the `DockRobot` goal failed `dock_max_attempts` times; the text carries the error code and name, the component, `attempt n of N`, the elapsed time and the missing dependency when there is one (`DOCK_SERVER_ABSENT`, `FEEDBACK_STALE`); no further goal in the episode, the mode is untouched (012-R53, R79) | `vacuum_supervisor/dock_rows.py` |
+| `UNDOCK_FAILED` | ERROR | `supervisor` | the `UndockRobot` goal failed `undock_max_attempts` times (also a `StuckEvent` while undocking or no result within `undock_timeout_s`); the robot stays docked, no coverage goal, the lock is untouched (012-R59, R79) | `vacuum_supervisor/dock_rows.py` |
 | `CLOUD_SYNC_FAILED` | WARN | `cloud_sync` | a dock sync attempt failed (broker or weights store unreachable, timeout); at most once per CHARGED episode; the spool is kept (009b-R09) | planned, `vacuum_cloud_sync` (spec 009b) |
 | `POLICY_DOWNLOADED` | INFO | `cloud_sync` | new approved weights written at `policy_path`; `escape_server` loads them by its own gate (009b-R09, D-32) | planned, `vacuum_cloud_sync` (spec 009b) |
 

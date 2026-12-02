@@ -40,3 +40,15 @@ def scaled_timeout_params(factor: Any) -> Dict[str, float]:
     if factor == 1.0:
         return {}
     return {name: value * factor for name, value in WALL_CLOCK_PARAMS.items()}
+
+
+# Spec 012-R55, R59: wall-clock bounds of the docking goals (the drive itself is slow with the simulator).
+DOCK_WALL_CLOCK_PARAMS = {'dock_server_wait_s': 10.0, 'undock_timeout_s': 60.0, 'dock_feedback_stale_s': 10.0}
+
+
+def scaled_dock_params(factor: Any) -> Dict[str, float]:
+    """Overrides for the supervisor dock bounds: {} for factor 1.0, else each one times `factor`."""
+    factor = parse_factor(factor)
+    if factor == 1.0:
+        return {}
+    return {name: value * factor for name, value in DOCK_WALL_CLOCK_PARAMS.items()}

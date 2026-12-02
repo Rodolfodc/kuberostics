@@ -18,6 +18,7 @@ from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from vacuum_interfaces.action import CoverRoom, Escape, Explore
@@ -25,6 +26,7 @@ from vacuum_interfaces.msg import Notification, StuckEvent, Submode
 
 from vacuum_supervisor.feedback_watchdog import CancelWindow, FeedbackWatchdog
 from vacuum_supervisor.slowdown import ESCAPE_TIMEOUT_S
+from vacuum_supervisor.dock_goals import DockGoals
 from vacuum_supervisor.submode_machine import Effect, SubmodeMachine
 
 # QoS of the IA368II contract (specs/000-system/contracts/topics.yaml, profile ia368ii).
@@ -58,10 +60,15 @@ class SupervisorNode(LifecycleNode):
         # 005-R30 and dock-when-idle (owner decision 2026-11-29): on by default, an idle robot must be on the dock.
         self.declare_parameter('dock_after_coverage', True)
         self.declare_parameter('dock_request_timeout_s', 30.0)
+        # The dock request is retried indefinitely: dock_request_timeout_s between attempts 1 to 3, then this period.
+        self.declare_parameter('dock_retry_period_s', 30.0)
         # 005-R30: in CLEANING the IA368II behaviour_server answers "stop" with AUTODOCKING (and sets
         # stop_requested, so after charging it ends in CHARGED instead of resuming CLEANING).
         self.declare_parameter('start_stop_service', '/myRobot/start_stop')
         self.declare_parameter('dock_command', 'stop')
+        # Fraction 0..1 (0.0 disables): at or below it in CLEANING the supervisor requests docking itself (the IA368II
+        # BATTERY_LOW 0.25 is hard-coded and read-only). Same request path as dock-when-idle.
+        self.declare_parameter('battery_dock_threshold', 0.5)
         # 003-R14: EXPLORING rows; off by default (spec 001 holds unchanged until amendment A1).
         self.declare_parameter('explore_on_start', False)
         self.declare_parameter('explore_action', '/myRobot/explore')
@@ -71,6 +78,20 @@ class SupervisorNode(LifecycleNode):
         self.declare_parameter('feedback_stale_s', 2.5)
         self.declare_parameter('nav_cancel_s', 1.0)
         self.declare_parameter('nav_action', '/navigate_to_pose')
+        # Spec 012: DockRobot / UndockRobot goals of the stock opennav_docking server (or any strategy). The launch sets
+        # dock_goal_enabled from the strategy manifest; false keeps every row as before the spec (012-R57).
+        self.declare_parameter('dock_goal_enabled', False)
+        self.declare_parameter('dock_action', '/myRobot/dock')
+        self.declare_parameter('undock_action', '/myRobot/undock')
+        self.declare_parameter('dock_id', 'home_dock')
+        self.declare_parameter('dock_max_attempts', 2)
+        self.declare_parameter('dock_retry_delay_s', 3.0)
+        self.declare_parameter('dock_feedback_stale_s', 10.0)
+        self.declare_parameter('dock_server_wait_s', 10.0)
+        self.declare_parameter('start_docked', False)
+        self.declare_parameter('undock_max_attempts', 2)
+        self.declare_parameter('undock_retry_delay_s', 3.0)
+        self.declare_parameter('undock_timeout_s', 60.0)
         self._dock_requester = dock_requester if dock_requester is not None else self._request_dock_default
         self._dock_client = None
         self._dock_timer = None
@@ -79,7 +100,15 @@ class SupervisorNode(LifecycleNode):
         # cleanup/configure cycle (001-R22). Only a process restart starts unlocked.
         self._machine = SubmodeMachine(
             logger=self.get_logger(), dock_after_coverage=bool(self.get_parameter('dock_after_coverage').value),
-            explore_on_start=bool(self.get_parameter('explore_on_start').value))
+            explore_on_start=bool(self.get_parameter('explore_on_start').value),
+            battery_dock_threshold=float(self.get_parameter('battery_dock_threshold').value),
+            dock_goal_enabled=bool(self.get_parameter('dock_goal_enabled').value),
+            start_docked=bool(self.get_parameter('start_docked').value),
+            dock_max_attempts=int(self.get_parameter('dock_max_attempts').value),
+            dock_retry_delay_s=float(self.get_parameter('dock_retry_delay_s').value),
+            undock_max_attempts=int(self.get_parameter('undock_max_attempts').value),
+            undock_retry_delay_s=float(self.get_parameter('undock_retry_delay_s').value))
+        self._dock_goals = DockGoals(self)
         self._last_stuck: Optional[StuckEvent] = None
         self._cover_handle = None
         self._escape_handle = None
@@ -113,10 +142,13 @@ class SupervisorNode(LifecycleNode):
             DiagnosticArray, '/myRobot/telemetry/supervisor', 10)
         self._sub_mode = self.create_subscription(
             String, self.get_parameter('mode_topic').value, self._on_mode, QOS_IA368II)
+        self._sub_battery = self.create_subscription(
+            BatteryState, '/myRobot/battery_state', self._on_battery, QOS_IA368II)
         self._sub_stuck = self.create_subscription(StuckEvent, '/myRobot/stuck', self._on_stuck, 10)
         self._cover_client = ActionClient(self, CoverRoom, self.get_parameter('cover_room_action').value)
         self._escape_client = ActionClient(self, Escape, self.get_parameter('escape_action').value)
         self._explore_client = ActionClient(self, Explore, self.get_parameter('explore_action').value)
+        self._dock_goals.configure()
         self._sub_explored = self.create_subscription(Bool, EXPLORED_TOPIC, self._on_explored, QOS_LATCHED)
         self._srv_reset = self.create_service(Trigger, '/myRobot/supervisor/reset', self._on_reset)
         self._configure_dock_client()
@@ -154,11 +186,13 @@ class SupervisorNode(LifecycleNode):
         for pub in (self._pub_submode, self._pub_lock, self._pub_notify, self._pub_telemetry):
             self.destroy_publisher(pub)
         self.destroy_subscription(self._sub_mode)
+        self.destroy_subscription(self._sub_battery)
         self.destroy_subscription(self._sub_stuck)
         self.destroy_service(self._srv_reset)
         self._cover_client.destroy()
         self._escape_client.destroy()
         self._explore_client.destroy()
+        self._dock_goals.cleanup()
         self.destroy_subscription(self._sub_explored)
         if self._dock_client is not None:
             self.destroy_client(self._dock_client)
@@ -172,6 +206,10 @@ class SupervisorNode(LifecycleNode):
     def _on_mode(self, msg: String) -> None:
         if self._active:
             self._apply(self._machine.on_mode(msg.data))
+
+    def _on_battery(self, msg: BatteryState) -> None:
+        if self._active:
+            self._apply(self._machine.on_battery(msg.percentage))
 
     def _on_stuck(self, msg: StuckEvent) -> None:
         if self._active:
@@ -204,20 +242,23 @@ class SupervisorNode(LifecycleNode):
         elif effect.kind == 'send_explore':
             self._pending_explore = True
             self._try_send_explore()
+        elif effect.kind in ('send_dock', 'send_undock', 'cancel_dock', 'start_dock_retry'):
+            self._dock_goals.execute(effect)
         elif effect.kind == 'send_escape':
             self._send_escape()
         elif effect.kind == 'request_dock':
             self._request_dock()
         elif effect.kind == 'start_dock_timer':
-            self._start_dock_timer()
+            self._start_dock_timer(effect.value)
         elif effect.kind == 'cancel_dock_timer':
             self._stop_dock_timer()
         elif effect.kind == 'lock_stop':
             self.get_logger().warning(f'lock_stop = {self._machine.locked}')
             self._pub_lock.publish(Bool(data=self._machine.locked))
         elif effect.kind == 'notify':
-            severity, code = effect.value
-            self._notify(severity, code, f'{code}: submode {self._machine.submode} ({self._machine.reason})')
+            severity, code, *detail = effect.value
+            text = detail[0] if detail else f'submode {self._machine.submode} ({self._machine.reason})'
+            self._notify(severity, code, f'{code}: {text}')
         else:
             self.get_logger().error(f'unknown effect {effect.kind}')
 
@@ -237,6 +278,7 @@ class SupervisorNode(LifecycleNode):
         self._explore_watchdog.disarm()
         self._escape_seq += 1
         self._stop_escape_timer()
+        self._dock_goals.cancel()
         for handle in (self._cover_handle, self._explore_handle, self._escape_handle):
             if handle is not None:
                 handle.cancel_goal_async()
@@ -337,14 +379,14 @@ class SupervisorNode(LifecycleNode):
         self._apply(self._machine.on_explore_result(success=ok))   # aborted or cancelled by the server: failed
 
     def _on_explore_lost(self, reason: str, now: float) -> None:
-        self.get_logger().error(f'explore server lost ({reason}): cancelling /navigate_to_pose, action failed')
         self._explore_seq += 1                        # a late result of the lost goal is stale
         handle, self._explore_handle = self._explore_handle, None
+        self._cancel_nav_for_loss(now)
         if handle is not None:
             handle.cancel_goal_async()                # best effort: the server may be gone
-        self._drop_nav_cancel_request()
-        self._cancel_window.start(now)
-        self._try_cancel_nav(now)
+        silence = self._explore_watchdog.last_silence_s
+        self.get_logger().error(f'explore server lost ({reason}, silent for {silence:.2f} s): '
+                                'cancelled /navigate_to_pose, action failed')
         self._apply(self._machine.on_explore_result(success=False))   # continues with the partial map
 
     # ---------------------------------------------------------------- watchdog (005-R34)
@@ -358,20 +400,27 @@ class SupervisorNode(LifecycleNode):
             self._on_explore_lost(reason, now)
         if self._cancel_window.pending:
             self._try_cancel_nav(now)
+        self._dock_goals.watch(now)
 
     def _on_cover_lost(self, reason: str, now: float) -> None:
-        self.get_logger().error(f'cover_room server lost ({reason}): cancelling /navigate_to_pose, action failed')
         self._cover_seq += 1                          # a late result of the lost goal is stale
         handle, self._cover_handle = self._cover_handle, None
+        self._cancel_nav_for_loss(now)
         if handle is not None:
             handle.cancel_goal_async()                # best effort: the server may be gone
+        self.get_logger().error(f'cover_room server lost ({reason}, silent for {self._watchdog.last_silence_s:.2f} s): '
+                                'cancelled /navigate_to_pose, action failed')
+        self._apply(self._machine.on_cover_result(success=False))     # treated as a failed action (005-R30 rows)
+
+    def _cancel_nav_for_loss(self, now: float) -> None:
+        """Sends the cancel-all of a lost server. Nothing on the way here may log (005-R34): an rclpy log call looks
+        up its caller with many GIL-releasing system calls and was measured to block for seconds on Lyrical."""
         # A new cover_room goal is held by _try_send_cover_room (CancelWindow.holds) while this window is pending
         # (<= nav_cancel_s), so the cancel-all and its retries cannot hit the Nav2 goals of a new coverage.
         # Every call site of the window uses time.monotonic().
         self._drop_nav_cancel_request()              # a request left unanswered by an earlier loss must not block
         self._cancel_window.start(now)
         self._try_cancel_nav(now)
-        self._apply(self._machine.on_cover_result(success=False))     # treated as a failed action (005-R30 rows)
 
     def _drop_nav_cancel_request(self) -> None:
         fut, self._nav_cancel_future = self._nav_cancel_future, None
@@ -395,9 +444,9 @@ class SupervisorNode(LifecycleNode):
         self._drop_nav_cancel_request()
         self._nav_cancels += 1
         self._nav_cancel_sent_at = now
-        self.get_logger().warning('cancelling all navigate_to_pose goals')
         self._nav_cancel_future = self._nav_cancel_client.call_async(CancelGoal.Request())
         self._nav_cancel_future.add_done_callback(self._on_nav_cancel_done)
+        self.get_logger().warning('cancelling all navigate_to_pose goals')     # after the send (005-R34)
 
     def _on_nav_cancel_done(self, future) -> None:
         if future is not self._nav_cancel_future:
@@ -408,8 +457,8 @@ class SupervisorNode(LifecycleNode):
         except Exception as exc:                      # noqa: B902
             self.get_logger().error(f'navigate_to_pose cancel failed: {exc!r}')
             return                                    # the window decides whether to retry
+        self._cancel_window.done()                    # before the log: it may outlast the window
         self.get_logger().info(f'navigate_to_pose cancel answered (return_code {code})')
-        self._cancel_window.done()
 
     # ---------------------------------------------------------------- docking request (005-R30)
     def _configure_dock_client(self) -> None:
@@ -447,9 +496,10 @@ class SupervisorNode(LifecycleNode):
             level(f'docking request answered: accepted={resp.accepted} ({resp.message})')
         self._dock_client.call_async(request).add_done_callback(done)
 
-    def _start_dock_timer(self) -> None:
+    def _start_dock_timer(self, kind=None) -> None:
         self._stop_dock_timer()
-        timeout_s = float(self.get_parameter('dock_request_timeout_s').value)
+        name = 'dock_retry_period_s' if kind == 'retry' else 'dock_request_timeout_s'
+        timeout_s = float(self.get_parameter(name).value)
         self._dock_timer = self.create_timer(timeout_s, self._on_dock_timeout)
 
     def _stop_dock_timer(self) -> None:
@@ -544,10 +594,12 @@ class SupervisorNode(LifecycleNode):
         self._try_send_cover_room()
         self._try_send_explore()
         self._try_send_escape()
+        self._dock_goals.tick()
 
     def _publish_telemetry(self) -> None:
         snap = self._machine.snapshot()
         snap.update(self._watchdog.snapshot(), nav_cancels=self._nav_cancels)
+        snap.update(self._dock_goals.snapshot())
         snap.update({f'explore_{k}': v for k, v in self._explore_watchdog.snapshot().items()})
         status = DiagnosticStatus(
             name=self.get_name(), hardware_id='vacuum',

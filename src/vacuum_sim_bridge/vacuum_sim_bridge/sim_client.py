@@ -27,6 +27,13 @@ class SimClient(Protocol):
     def set_joint_velocities(self, left_handle: int, right_handle: int, left: float, right: float) -> None:
         """drive_mode 'joints': joint target velocities (rad/s) of the two motors (011-R03)."""
 
+    def read_float_signal(self, name: str) -> Optional[float]:
+        """Float signal, or None when it is not set (outside the beam the dock script sets nothing)."""
+
+    def clear_signal(self, name: str) -> None: ...
+
+    def set_int_signal(self, name: str, value: int) -> None: ...
+
     def handle_vision_sensor(self, handle: int) -> None:
         """Render one frame of a sensor that is set to explicit handling."""
 
@@ -144,6 +151,18 @@ class ZmqSimClient:
 
     def get_sim_time(self):
         return self._call(lambda sim: float(sim.getSimulationTime()))
+
+    def read_float_signal(self, name):
+        def read(sim):
+            value = sim.getFloatSignal(name)
+            return None if value is None else float(value)
+        return self._call(read)
+
+    def clear_signal(self, name):
+        return self._call(lambda sim: sim.clearFloatSignal(name))
+
+    def set_int_signal(self, name, value):
+        return self._call(lambda sim: sim.setInt32Signal(name, int(value)))
 
     def _atomic_write(self, sim, names, left, right):
         if self._sandbox is None:

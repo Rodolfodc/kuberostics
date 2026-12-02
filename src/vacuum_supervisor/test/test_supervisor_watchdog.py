@@ -1,7 +1,7 @@
 """Node test of the supervisor watchdog of 005-R34, with a fake Nav2 and a fake velocity publisher.
 
-The supervisor and a fake Nav2 (`NavigateToPose` server that publishes a non-zero `Twist` on `mux/nav` while
-a goal is active, like `controller_server`) run in this process; the fake `cover_room` server is a child
+The supervisor and a fake Nav2 (the cancel service of `NavigateToPose` and a non-zero `Twist` on `mux/nav` until
+a cancel-all arrives, like `controller_server`) run in this process; the fake `cover_room` server is a child
 process that the test kills mid-goal. After the kill there must be no non-zero command on `mux/nav` within
 `feedback_stale_s + nav_cancel_s + 0.5 s` (4.0 s with the defaults). This proves only the supervisor's cancel
 path; the real Nav2 cancel is shown in the simulator (T510, T517).
@@ -23,10 +23,8 @@ def _need(module):
 
 
 rclpy = _need('rclpy')
-nav2_msgs = _need('nav2_msgs')
 
 from action_msgs.srv import CancelGoal  # noqa: E402
-from nav2_msgs.action import NavigateToPose  # noqa: E402
 from rclpy.callback_groups import ReentrantCallbackGroup  # noqa: E402
 from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.node import Node  # noqa: E402
@@ -34,7 +32,7 @@ from rclpy.parameter import Parameter  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 from vacuum_interfaces.msg import Notification  # noqa: E402
 
-from nav_fakes import BUDGET_S, FakeNav2, wait_for
+from nav_fakes import BUDGET_S, FakeNav2, spin_apart, wait_for
 from ros_warmup import warm_action  # noqa: E402
 from vacuum_supervisor.supervisor_node import SupervisorNode  # noqa: E402
 
@@ -47,18 +45,14 @@ def system():
     def start(*server_args, **params):
         fake = FakeNav2()
         sup = SupervisorNode(parameter_overrides=[Parameter(k, value=v) for k, v in params.items()])
-        executor = MultiThreadedExecutor(num_threads=8)
-        executor.add_node(sup)
-        executor.add_node(fake)
-        thread = threading.Thread(target=executor.spin, daemon=True)
-        thread.start()
+        stop = spin_apart(sup, fake)
         proc = subprocess.Popen([sys.executable, FAKE_SERVER, *server_args])
-        created.update(sup=sup, fake=fake, executor=executor, thread=thread)
+        created.update(sup=sup, fake=fake, stop=stop)
         created['procs'].append(proc)
         sup.trigger_configure()
         sup.trigger_activate()
         assert wait_for(lambda: sup._cover_client.server_is_ready()), 'cover_room server not discovered'
-        assert wait_for(lambda: fake.client.server_is_ready()), 'fake Nav2 not discovered'
+        assert wait_for(lambda: sup._nav_cancel_client.service_is_ready()), 'fake Nav2 not discovered'
         warm_action(fake, '/myRobot/cover_room')       # the goal is sent once: its path must work
         assert wait_for(lambda: fake.count_publishers('/myRobot/behaviour/submode') >= 1), 'submode not matched'
         return sup, fake, proc
@@ -71,16 +65,14 @@ def system():
                 proc.kill()
             proc.wait(timeout=10)
         if 'sup' in created:
-            created['fake'].closing = True
             try:
                 created['sup'].trigger_deactivate()
                 created['sup'].trigger_cleanup()
             except Exception:               # noqa: B902
                 pass
-            created['executor'].shutdown()
+            created['stop']()
             created['sup'].destroy_node()
             created['fake'].destroy_node()
-            created['thread'].join(timeout=2)
         rclpy.try_shutdown()
 
 
@@ -91,7 +83,7 @@ def begin_coverage_with_nav_goal(sup, fake):
         fake.pub_mode.publish(String(data='CLEANING'))
         return sup._cover_handle is not None
     assert wait_for(republish_until_accepted), 'cover_room goal was not accepted'
-    fake.client.send_goal_async(NavigateToPose.Goal())          # what coverage_server does
+    fake.drive()                                              # what coverage_server asks Nav2 for
     assert wait_for(lambda: fake.active and fake.last_nonzero is not None), 'fake Nav2 not driving'
 
 
