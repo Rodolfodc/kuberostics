@@ -1,0 +1,15 @@
+# Context of cloud.Dockerfile (the repository root): only the code it copies. Never runs, weights or secrets.
+**
+!rl/requirements.cloud.txt
+!rl/requirements.lock.txt
+!rl/envs/**
+!rl/escape_rl/**
+!rl/scripts/**
+!rl/configs/**
+!src/vacuum_coverage/vacuum_coverage/**
+**/__pycache__
+**/weights.json*
+**/escape_policy.json*
+**/*.pt
+**/*.zip
+**/.env*

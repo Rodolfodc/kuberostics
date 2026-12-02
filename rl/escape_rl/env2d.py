@@ -68,6 +68,7 @@ class EscapeEnv2D(gym.Env):
         ang = self.robot.beam_angles()
         wrapped = np.arctan2(np.sin(ang), np.cos(ang))
         self._front_mask = np.abs(wrapped) <= self.robot.front_sector_half_width_rad + 1e-9
+        self.trap_pool, self.trap_fraction = self._make_trap_pool()
         self.scenario = None
         self._ready = False
         self._view = None
@@ -79,6 +80,29 @@ class EscapeEnv2D(gym.Env):
         self._renderer = self._make_renderer(render_mode, render_fps, render_size)
 
     # ------------------------------------------------------------------ helpers
+    def _make_trap_pool(self):
+        """Optional env config keys `traps` (documents, `vacuum-trap/1`) and `trap_fraction` (share of the episodes that
+        start in one of them, 009b). Without them every episode is synthetic."""
+        fraction = float(self.cfg.get('trap_fraction', 0.0))
+        if not 0.0 <= fraction <= 1.0:
+            raise ValueError('trap_fraction must be in [0, 1], got %r' % fraction)
+        if fraction == 0.0 or not self.cfg.get('traps'):
+            return None, 0.0
+        from envs.traps import TrapPool              # lazy: only runs that train on traps need the adapter
+        return TrapPool(self.cfg['traps'], self.robot), fraction
+
+    def _start_scenario(self, cls: str, rng, trap):
+        """The scenario of the episode, its noise-free start ranges and the number of resamples. A trap is used as it is;
+        a synthetic start whose front is already clear is resampled."""
+        retries = 0
+        for retries in range(int(self.cfg['trivial_start_retries']) + 1):
+            sc = trap or sample_scenario(cls, rng, self.robot, self.cfg['scenario'])
+            base = axle_to_base(sc.pose, self.robot.axle_offset_x_m)
+            clear = Laser2D(self.robot).true_ranges(sc.obstacles, base)
+            if trap is not None or not self._front_ok(clear.tolist()):
+                break                                   # a real stuck start: the front is blocked
+        return sc, clear, retries
+
     def front_clearance(self, ranges) -> Optional[float]:
         """Minimum valid range in the front sector: the success test of the node (008-R07). A fast equivalent of
         `scan_utils.sector_min(ranges, angle_min, increment, 0.0, half_width)`; `reference_front_clearance` is the
@@ -130,13 +154,10 @@ class EscapeEnv2D(gym.Env):
         rng = np.random.default_rng([ep_seed, classes.index(cls) if cls in classes else 0, 7919])
         self._draw_episode_params(rng)
 
-        obs_bank, retries = None, 0
-        for retries in range(int(self.cfg['trivial_start_retries']) + 1):
-            sc = sample_scenario(cls, rng, self.robot, self.cfg['scenario'])
-            base = axle_to_base(sc.pose, self.robot.axle_offset_x_m)
-            clear = Laser2D(self.robot).true_ranges(sc.obstacles, base)
-            if not self._front_ok(clear.tolist()):
-                break                                   # a real stuck start: the front is blocked
+        trap = None
+        if self.trap_pool is not None and 'cls' not in options:       # a requested class is always synthetic
+            trap = self.trap_pool.draw(ep_seed, self.trap_fraction)
+        sc, clear, retries = self._start_scenario(cls, rng, trap)
         self.scenario, self.start_retries = sc, retries
         self.start_trivial = self._front_ok(clear.tolist())       # still clear after all retries: counted, not hidden
         self._pose = tuple(sc.pose)
