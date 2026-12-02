@@ -10,6 +10,70 @@ Machine: load 2.7 to 3.3, llama-server up, real-time factor about 0.17. Raw maps
 Scripts: `slam_route_drive.py` (unstamped Twist 0.2 m/s and 0.6 rad/s on `/myRobot/mux/teleop`, steered on the simulator
 ground truth, logs ground truth, odometry and the `map -> my_robot_odom` TF) and `slam_map_check.py` (map against the House walls).
 
+## Re-run 2026-12-02 (feat/slam 7b19fb9 + main merged; `minimum_time_interval` 0.1 s robot time, `minimum_travel_heading` 0.1)
+
+Same setup as above (Jazzy, own container, `ROS_DOMAIN_ID=77`, `sim_slowdown:=5`, ground-truth odometry, solid walls, 0.2 m/s),
+real-time factor 0.163, GUI mode with display off, load 1.8 to 2.6, llama-server up, containers slammap-jazzy and vacdemo-jazzy
+running. New driver `slam_planned_drive.py` (A* on the wall raster, stuck recovery that backs off and re-plans; it never fired in
+these runs, so it is untested). Runs are fresh simulator + stack each; TF logged from the stack start.
+
+**The fix did not remove the yaw jump.** `param get` confirms 0.5 s wall and 0.1 rad. The jump is identical in every run
+(map -> my_robot_odom = (0.25, 0.18, 0.366) in ONE step, 43 to 56 s after start) and does not depend on the turn rate or on
+loop closing:
+
+| Run (route `turns`: 180 deg turn at the start, short legs) | Config | TF yaw | First TF step | Verdict |
+|---|---|---|---|---|
+| 2, 0.6 rad/s (also run 4) | repo (`minimum_travel_distance` 0.2) | 0 then 0.366 | 0.305 m at t+43 s | FAIL |
+| 3, 1.0 rad/s | repo, `do_loop_closing: false` | 0 then 0.370 | 0.311 m at t+45 s | FAIL (not loop closure) |
+| 5, 0.6 rad/s | `minimum_travel_distance` 0.02 | -0.0035 to 0 | none | PASS |
+| fix10, 1.0 rad/s, full route | `minimum_travel_distance` 0.02 | -0.009 to 0.026 | 1 of 5.06 cm | PASS (marginal step) |
+
+Evidence for the cause. The TF is exactly 0 (1e-20) during the whole turn, so slam_toolbox processed no scan while the robot turned
+0 to 3.1 rad, although `minimum_travel_heading` is 0.1. The first processed scan comes after the robot translated about 0.2 m
+(`minimum_travel_distance`), faces the opposite way to the only scan in the graph (180 degree field of view, no overlap), and the
+matcher returns the edge of its search window: x 0.25 = half of `correlation_search_space_dimension` 0.5, yaw 0.366 about
+`coarse_search_angle_offset` 0.349 + one fine step. With `minimum_travel_distance` 0.02 scans are processed during the turn and the
+yaw stays within 0.01 rad. Ruled out: stamp skew (scan content vs ground truth 0.27 wall s = 0.03 rad while turning, odometry vs
+ground truth under 0.02 rad, /tf and /scan arrive about 1 ms after their stamp, scans arrive at 6 Hz and odometry TF at 4.3 Hz),
+scan misses (encoded `inf`, 1 %), laser offset (laser at the robot origin, scan fits the House walls with the ground-truth pose
+within 0.03 rad), loop closure, turn rate. The earlier explanation (0.25 rad between processed scans) is refuted: scans are not
+processed at all during the turn.
+
+### Pass criteria
+
+| Criterion | Repo config (run 2) | `minimum_travel_distance` 0.02, short route (fix10) | 0.02, full 5-room route (rooms6) |
+|---|---|---|---|
+| map -> odom yaw stays under 0.05 rad | FAIL 0.366 | PASS 0.035 range | FAIL 3.62 rad range after t+350 s (before: under 0.014) |
+| No TF step above 5 cm | FAIL 0.305 m | PASS (one step 5.06 cm, marginal) | FAIL 147 steps, up to 1.49 m |
+| Median occupied cell to House walls under 0.15 m, no alignment | FAIL 0.45 m (run 1 old config, full route: 0.45 m) | PASS 0.100 m (95 % of wall cells covered) | FAIL 0.45 m, p90 9.9 m |
+| No double walls | not seen on the short route | not seen | FAIL, map smeared |
+| 1.0 rad/s turns | FAIL (run 3) | PASS (fix10) | not run |
+| At least 5 rooms incl. doorways | n/a | n/a | route covered livingroom, doorway, kitchen, hall, narrow room, east room (6 regions, 0 stuck events); `room_segmenter` found 4 rooms; the map is not usable |
+| Loop closure on revisit | none logged | none | revisit at t+1000 s happened inside the diverged map: TF steps of 0.3 to 1.5 m at t+1012 to 1171 s, not a clean closure |
+
+With the repo config the long route (run 1, 6 regions, 1153 s) gave occupied-cell median 0.45 m, 5 TF steps above 5 cm (largest 0.32 m),
+yaw 0.346 to 0.366 throughout. The 0.02 setting fixes the onset but is not sufficient for a long route: rooms6 was good for
+350 s, then diverged (yaw to 3.6 rad, steps of 1 to 1.5 m), with no loop-closure log lines (the log carries none) and 147 TF steps.
+Likely remaining causes, not proven: scans processed every few millimetres in featureless or narrow spaces (kitchen to hall
+transition, t+350 s) with the 180 degree field of view, false loop closures (`loop_search_maximum_distance` 3.0,
+`loop_search_space_dimension` 8.0, response thresholds 0.35/0.45), no overlap after turning in doorways.
+
+## For ros-dev (src/ not edited)
+
+1. `src/vacuum_mapping/config/slam_toolbox.yaml:47` `minimum_travel_distance: 0.2` is the cause of the onset jump; 0.02 removes it
+   (try 0.05 too). The comment at lines 45-46 claims the heading threshold covers turns; measured: no scan is processed during a turn.
+2. `slam_toolbox.yaml:55-62, 70` (loop closing, `correlation_search_space_dimension`, `coarse_search_angle_offset`): next suspects for the
+   divergence of the long route. A run with `do_loop_closing: false` over the full route has not been done.
+3. Merge defect found while merging origin/main into this branch: `src/vacuum_bringup/launch/skeleton.launch.py:267` (`CoreNodeNames.perform`
+   now ends with `dock_wiring.ManagerNames(names, 'core').perform(context)`) needs the dock launch arguments in the context, so
+   3 tests of `test/test_skeleton_mapping.py:54-59` (`test_003_R26_core_manager_lists...`) fail with a minimal context
+   (32 pass). Fix: add `dock_strategy`, `beacon`, `nav`, `with_sequencer` to `context_with` (line 25) with `ia368ii` / `ia368ii` / false / false.
+   The resolution also keeps main's `topics.yaml` dock note and adds `mapping_launch` to the `sim_slowdown` forwarding note.
+
+Raw maps and logs stay outside the repository (`~/vacuum_maps_val`). Scripts added: `slam_planned_drive.py`.
+
+## Previous run (2026-12-01, kept for reference)
+
 ## Verdict
 
 The mapping plumbing works; the map quality does not meet its purpose in this run. **SLAM corrupted a perfect odometry**:
