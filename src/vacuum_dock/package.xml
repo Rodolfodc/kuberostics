@@ -29,6 +29,7 @@
   <test_depend>python3-pytest</test_depend>
   <test_depend>vacuum_supervisor</test_depend>
   <test_depend>vacuum_interfaces</test_depend>
+  <test_depend>tf2_msgs</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

@@ -58,6 +58,7 @@ class Harness:
         self.strategy = strategy
         self.proc: Optional[subprocess.Popen] = None
         self.node = None
+        self.world = None                # the DockWorldAdapter of the stock server runs
         self.twists = []
         self.telemetry = []              # of dock_monitor, collected from the start
         self.log_path = ''
@@ -85,6 +86,8 @@ class Harness:
 
     def stop(self) -> None:
         import rclpy
+        if self.world is not None:
+            self.world.close()
         if self.node is not None:
             self.node.destroy_node()
         if rclpy.ok():
@@ -220,7 +223,7 @@ def _start_world(h: Harness, pose):
     from vacuum_dock.dock_world_adapter import DockWorldAdapter
     dock = load_profile(profile_path('myrobot'), lambda msg: None).dock
     world = DockWorld(dock, pose)
-    h.world = DockWorldAdapter(h.node, world)
+    h.world = DockWorldAdapter(world)
     return world
 
 

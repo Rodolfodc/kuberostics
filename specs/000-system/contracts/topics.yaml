@@ -44,7 +44,7 @@ topics:
     qos: ia368ii
     owner: [myrobot, my_robot_charging_base_node]
     frozen: true
-    note: "012 (D-41): with beacon:=sim (default) the owner is my_robot_charging_base_node, published continuously at dock.rate_hz, 0.0 = no beam, strength = 1 - d / beam_range_m; with beacon:=ia368ii the IA368II myrobot_server publishes random values. Exactly one of them runs"
+    note: "012 (D-41): with beacon:=sim (default) the owner is my_robot_charging_base_node, published continuously at dock.rate_hz, 0.0 = no beam (after beam_hold_s, default 0.5 times sim_slowdown, without a scene reading), strength = 1 - d / beam_range_m; with beacon:=ia368ii the IA368II myrobot_server publishes random values. Exactly one of them runs"
   - name: /myRobot/charging_base/relativeAngle
     type: std_msgs/msg/Float32
     qos: ia368ii
@@ -277,6 +277,7 @@ parameters:
     dock_max_attempts: {type: int, default: 2, requirement: 012-R53}
     dock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R53}
     # the DockRobot goal navigates to the staging pose except after an unfinished UndockRobot (012-R63)
+    # after an interrupted UndockRobot the goal is sent in AUTODOCKING, CHARGING or CHARGED, not only AUTODOCKING (012-R63)
     dock_feedback_stale_s: {type: double, default: 10.0, requirement: 012-R55, note: "no feedback for this long cancels the DockRobot goal and counts a failed attempt; not applied to UndockRobot (no feedback) nor while the state is NAV_TO_STAGING_POSE; times sim_slowdown in skeleton.launch.py"}
     dock_server_wait_s: {type: double, default: 10.0, requirement: 012-R55, note: "scaled by sim_slowdown; the action server must appear within it, else DOCK_SERVER_ABSENT is a failed attempt"}
     start_docked: {type: bool, default: false, requirement: 012-R58, note: "the robot starts on the dock (the simulator launch sets true): the first start undocks before covering"}
@@ -522,7 +523,8 @@ parameters:
     dock.angle_signal: {type: string, default: RelativeAngle}
     dock.rate_hz: {type: double, default: 10.0, note: "beacon bridge rate"}
   my_robot_charging_base_node:
-    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, clears only the strength after a read (so a strength and its angle are never torn), sets the Int32 signal Beacon to the robot handle while there is no reading; nothing is published for a torn reading; the achieved rate is below dock.rate_hz when the simulator is slow (logged every 30 s); also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
+    beam_hold_s: {type: double, default: 0.5, requirement: 012-R34, note: "the launches (sim_bridges and skeleton) set 0.5 times sim_slowdown, below the signal_timeout_s of dock_pose_estimator (0.6 times sim_slowdown); wall seconds the last valid strength and angle are repeated while the scene signal is missing; 0.0 reports no beam on the first miss; finite, not negative; a lost beam is reported this much later"}
+    robot_path: {type: string, default: /myRobot, requirement: 012-R34, note: "plain node (D-27 exception approved 2026-11-29); reads the float signals <robot handle><dock.strength_signal> and <dock.angle_signal>, clears only the strength after a read (so a strength and its angle are never torn), sets the Int32 signal Beacon to the robot handle while there is no reading; nothing is published for a torn reading; a missing strength signal repeats the last valid pair for up to beam_hold_s before 0.0 / 0.0 is published (the scene script writes once per simulation step, slower than the polls); the achieved rate is below dock.rate_hz when the simulator is slow (logged every 30 s); also declares every dock.* key of dock_profile and zmq_host, zmq_port"}
   my_robot_scan_node:
     rate_hz: {type: double, default: 10.0}
   my_robot_vision_node:
@@ -597,6 +599,7 @@ parameters:
   # detection_launch defaults to false because its own with_manager (default true) already drives the transitions.
   sim_bridges_launch:               # vacuum_sim_bridge/launch/sim_bridges.launch.py
     beacon: {type: string, default: sim, values: [sim, ia368ii], requirement: 012-R22, note: "sim starts my_robot_charging_base_node (only when the profile has the dock.* block; a profile without it, such as p3dx, logs a warning and starts none)"}
+    sim_slowdown: {type: double, default: 1.0, requirement: 012-R34, note: "must be >= 1.0; only scales the beam_hold_s of my_robot_charging_base_node"}
     odom_source: {type: string, default: ground_truth, values: [ground_truth, wheels], note: "passed to my_robot_odometry_node"}
     robot: {type: string, default: myrobot, requirement: 011-R01, note: "profile <share>/vacuum_sim_bridge/config/robots/<robot>.yaml (myrobot, p3dx); unknown name fails at startup with the list"}
     params_file: {type: string, default: "", requirement: 011-R01, note: "empty = the profile of robot; non-empty overrides it (robot then only names the robot); config/sim_bridge.yaml stays equal to robots/myrobot.yaml minus robot_radius_m (test); start this launch or the stock 2025S2 bridges, never both"}
@@ -640,7 +643,7 @@ parameters:
     map_tf: {type: bool, default: false, requirement: 003-R05, note: "include map_tf.launch.py: the TF map -> my_robot_odom only, no /map"}
     map_source: {type: string, default: static, values: [static, slam], requirement: 003-R05, note: "forwarded to map_tf_launch when map_tf is true"}
     real_coverage: {type: bool, default: false, requirement: 005-R26, note: "real coverage_server of vacuum_coverage (coverage_launch with autostart false, same node name under lifecycle_manager_core) instead of the stub"}
-    sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
+    sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; also scales the dock bounds of the supervisor and strategy and the beam_hold_s of my_robot_charging_base_node (012-R24, R34); NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
     real_nodes: {type: bool, default: false, requirement: 005-R26, note: "real escape_server and stuck_detector of vacuum_coverage (stuck_escape_launch with autostart false, same node names under lifecycle_manager_core) instead of the stubs; implies real_coverage"}
     with_sequencer: {type: bool, default: false, requirement: 005-R35, note: "start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true); the sequencer, not autostart, starts the managers"}
     robot: {type: string, default: myrobot, requirement: 011-R01, note: "robot profile (spec 011): the skeleton does not include sim_bridges.launch.py; it passes the resolved robots/<robot>.yaml as the parameters of the vacuum my_robot_cmd_vel_node it starts (wheel_bridge vacuum; today config/sim_bridge.yaml), its robot_radius_m to coverage_launch and nav_launch, and the name to cloud_sync robot; ignored by the stock bridge"}

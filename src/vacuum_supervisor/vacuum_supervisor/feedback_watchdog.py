@@ -22,6 +22,7 @@ class FeedbackWatchdog:
         self._armed_at: Optional[float] = None
         self._last_feedback: Optional[float] = None
         self._metrics = {'arms': 0, 'feedback': 0, 'losses': 0}
+        self.last_silence_s = 0.0           # of the last loss, for the caller's log line
 
     @property
     def armed(self) -> bool:
@@ -42,10 +43,15 @@ class FeedbackWatchdog:
     def disarm(self) -> None:
         if self.armed:
             self._log.info('feedback watchdog disarmed')
+        self._clear()
+
+    def _clear(self) -> None:
         self._armed_at = self._last_feedback = None
 
     def check(self, now: float, server_ready: bool, silence_expected: bool = False) -> Optional[str]:
         """Returns the loss reason once and disarms; None while the server looks alive or no goal is active.
+        Logs nothing: the caller acts first and logs afterwards, because a log call can block longer than the budget
+        of the action it would delay (005-R34).
         With `silence_expected` (the goal publishes no feedback in this phase) only the server readiness counts, and
         the stale window restarts when the phase ends."""
         if not self.armed:
@@ -59,10 +65,9 @@ class FeedbackWatchdog:
             reason = FEEDBACK_STALE
         if reason is None:
             return None
-        silence = now - self._last_feedback
+        self.last_silence_s = now - self._last_feedback
         self._metrics['losses'] += 1
-        self._log.error(f'action server lost: {reason} (no feedback for {silence:.2f} s)')
-        self.disarm()
+        self._clear()
         return reason
 
     def snapshot(self) -> Dict[str, Any]:

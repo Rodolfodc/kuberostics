@@ -194,3 +194,15 @@ def test_012_R22_the_beacon_node_gets_the_zmq_endpoint_of_the_launch_arguments(o
                 values[perform(ctx, key)] = value
     host = yaml.safe_load(perform(ctx, values['zmq_host']))          # launch_ros keeps strings YAML-encoded
     assert (host, values['zmq_port']) == expected
+
+
+@pytest.mark.parametrize('slowdown', [1.0, 11.0])
+def test_012_R34_the_beacon_hold_stays_below_the_estimator_signal_timeout(slowdown):
+    from vacuum_dock.core.detection_policy import SIGNAL_TIMEOUT_S
+    from vacuum_sim_bridge.beacon_core import beam_hold_for
+    _, ctx = context(dock_strategy='ia368ii', beacon='sim', sim_slowdown=slowdown)
+    node, = beacon_nodes(ctx)
+    values = {perform(ctx, key): value for entry in node._Node__parameters if isinstance(entry, dict)
+              for key, value in entry.items()}
+    assert values['beam_hold_s'] == pytest.approx(beam_hold_for(slowdown))
+    assert values['beam_hold_s'] < SIGNAL_TIMEOUT_S * slowdown

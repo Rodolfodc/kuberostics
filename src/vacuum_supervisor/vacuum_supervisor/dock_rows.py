@@ -54,6 +54,8 @@ class DockRows:
         # An undock ended without success: the robot may be partly out, or still in the pocket. A dock goal is then
         # allowed although `docked`, and it never navigates to the staging pose (012-R63).
         self.undock_moved = False
+        # The undock was cancelled (mode, battery), not failed: CHARGING and CHARGED ask for the dock too (012-R63).
+        self.undock_interrupted = False
         self.max_attempts = {DOCK: int(dock_max_attempts), UNDOCK: int(undock_max_attempts)}
         self.retry_delay_s = {DOCK: float(dock_retry_delay_s), UNDOCK: float(undock_retry_delay_s)}
         self.kind = IDLE                       # which goal the submode DOCKING stands for
@@ -91,9 +93,7 @@ class DockRows:
             case ('DOCKING', 'undock'):
                 if mode == 'CLEANING':
                     return []
-                self.docked = False                                 # a cancelled undock may have moved the robot
-                self.undock_moved = True
-                self.attempts = 0                                   # a dock goal that follows has its own count
+                self._interrupt_undock()
                 self._cancel_goal(f'mode {mode or "<empty>"}')
                 return [Effect('cancel_dock')] + self._after_cancel(mode)
             case ('ESCAPING', _):
@@ -110,10 +110,10 @@ class DockRows:
                     return [Effect('cancel_actions')] + self.send_dock_goal(('AUTODOCKING',))
                 return None
             case ('NONE', _):
-                if mode == 'AUTODOCKING':
-                    return self.send_dock_goal(('AUTODOCKING',))
+                if self._wants_dock(mode):
+                    return self.send_dock_goal(DOCK_MODES)
                 if mode == 'CLEANING':
-                    return self._maybe_undock()
+                    return self.maybe_undock()
                 return None
             case _:
                 return None
@@ -122,9 +122,15 @@ class DockRows:
         """After the cancel the generic rows are not run, so CLEANING (a user start) is served here."""
         if mode == 'CLEANING':
             return self._m.cleaning_row_effects()
-        if mode == 'AUTODOCKING':
-            return self.send_dock_goal(('AUTODOCKING',))
+        if self._wants_dock(mode):
+            return self.send_dock_goal(DOCK_MODES)
         return []
+
+    def _wants_dock(self, mode: str) -> bool:
+        """AUTODOCKING asks for the dock. After an interrupted undock CHARGING and CHARGED do too (012-R63): near the
+        base `behaviour_server` passes through AUTODOCKING within seconds of a `stop`, and the robot may be off the
+        dock. After UNDOCK_FAILED only AUTODOCKING does (012-R59); the next start undocks again."""
+        return mode == 'AUTODOCKING' or (self.undock_interrupted and mode in DOCK_MODES)
 
     # ------------------------------------------------------------ sending goals
     def send_dock_goal(self, modes=('AUTODOCKING',)) -> List['Effect']:
@@ -148,8 +154,9 @@ class DockRows:
     def on_cleaning_started(self) -> None:
         """Coverage or exploration starts: the robot leaves the neighbourhood of the dock."""
         self.undock_moved = False
+        self.undock_interrupted = False
 
-    def _maybe_undock(self) -> Optional[List['Effect']]:
+    def maybe_undock(self) -> Optional[List['Effect']]:
         from vacuum_supervisor.submode_machine import Effect
         m = self._m
         if not (self.enabled and self.docked) or m.locked or m.coverage_blocked:
@@ -157,6 +164,7 @@ class DockRows:
         if self.undock_failed:
             return []                                               # the failed episode ends with the next start
         self.attempts = 0
+        self.undock_interrupted = False                             # a new undock: its own outcome counts
         self._begin(UNDOCK, 'undock before coverage: robot docked')
         return [Effect('send_undock')]
 
@@ -209,6 +217,7 @@ class DockRows:
         m = self._m
         elapsed = m.now() - self._started
         self.undock_moved = False
+        self.undock_interrupted = False
         if kind == DOCK:
             self.docked = True
             self.kind = IDLE
@@ -252,9 +261,14 @@ class DockRows:
 
     # ------------------------------------------------------------ stuck, escape
     def on_stuck(self) -> Optional[List['Effect']]:
-        from vacuum_supervisor.submode_machine import ESCAPING, Effect
+        from vacuum_supervisor.submode_machine import ESCAPING, NONE, Effect
         m = self._m
-        if not self.enabled or m.locked or m.submode != DOCKING:
+        if not self.enabled or m.locked:
+            return None
+        if m.submode == NONE and self.docked:                       # an escape never plans from the dock (012-R59)
+            m._log.info(f'stuck event ignored: robot docked and idle (mode {m.mode or "<empty>"})')
+            return []
+        if m.submode != DOCKING:
             return None
         if self.kind == UNDOCK:                                     # the pocket is the cause: no escape (012-R59)
             self.goal_active = False
@@ -282,12 +296,17 @@ class DockRows:
         """Hook of SubmodeMachine._go: the submode left DOCKING. An undock still unfinished here (goal running or
         waiting for its retry) was interrupted, for example by the battery rule: it may have moved the robot."""
         if self.kind == UNDOCK:
-            self.docked = False
-            self.undock_moved = True
-            self.attempts = 0
+            self._interrupt_undock()
         self.goal_active = False
         if self.kind != IDLE and not self._m.submode == DOCKING:
             self.kind = IDLE
+
+    def _interrupt_undock(self) -> None:
+        """`UndockRobot` has no feedback, so whether the robot moved is unknown: it stays `docked` (no coverage
+        from the pocket, D-43) and also may be partly out (a dock goal is allowed, without staging navigation)."""
+        self.undock_moved = True
+        self.undock_interrupted = True
+        self.attempts = 0                                           # a dock goal that follows has its own count
 
     def _cancel_goal(self, why: str) -> None:
         from vacuum_supervisor.submode_machine import NONE

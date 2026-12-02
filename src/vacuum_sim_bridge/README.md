@@ -20,6 +20,7 @@ or activate them. All state logic is in pure-Python cores; the nodes are thin gl
   their topics or TF, in every launch. With `use_sim_time: true` and no `/clock`, those nodes never get time.
 * Wall-clock timeouts of Nav2 and coverage_server assume about real time; for a slow simulator pass
   `sim_slowdown:=<factor>` to `nav.launch.py` and `coverage.launch.py` (see their READMEs), not `use_sim_time`.
+  `sim_bridges.launch.py` takes it too: it scales the beacon's `beam_hold_s` (012-R34).
 * Startup "Message Filter dropping message ... earlier than all the data in the transform cache" (Nav2 costmaps,
   observed live at about 0.09x real time): the first scans are stamped before the first dynamic TF
   (`my_robot_odom` -> `base_footprint`) reaches the listener's cache, mostly in the first seconds, occasionally later; it did not
