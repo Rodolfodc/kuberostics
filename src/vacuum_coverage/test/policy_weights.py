@@ -24,13 +24,19 @@ def overflow_document() -> dict:
     return doc
 
 
+def atomic_write(path: str, text: str) -> None:
+    """Replaces the file in one step: a reader polling the folder never sees it empty or half written."""
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
 def write_weights(directory, document: dict, name: str = 'policy.json', sidecar: bool = True) -> str:
     path = os.path.join(str(directory), name)
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(document, f)
+    atomic_write(path, json.dumps(document))
     if sidecar:
         with open(path, 'rb') as f:
             digest = hashlib.sha256(f.read()).hexdigest()
-        with open(path + '.sha256', 'w', encoding='utf-8') as f:
-            f.write(digest + '  ' + name + '\n')
+        atomic_write(path + '.sha256', digest + '  ' + name + '\n')
     return path

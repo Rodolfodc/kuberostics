@@ -8,7 +8,7 @@ import os
 import time
 
 import pytest
-from policy_weights import overflow_document, stub_document, write_weights
+from policy_weights import atomic_write, overflow_document, stub_document, write_weights
 
 rclpy = pytest.importorskip('rclpy')
 
@@ -164,8 +164,7 @@ def test_008_R16_a_rejected_file_keeps_the_weights_and_counts_the_rejection(rig,
     Mode(r, 'CHARGED')
     assert wait_for(lambda: loaded(r), 20.0)
     sha = telemetry(r, 'policy_sha256')
-    with open(path, 'w') as f:
-        f.write('{broken')
+    atomic_write(path, '{broken')       # in one step: a truncate-then-write would be seen empty, then broken (2 rejects)
     assert wait_for(lambda: telemetry(r, 'policy_rejects') == '1', 20.0)
     assert telemetry(r, 'policy_loaded') == 'true' and telemetry(r, 'policy_sha256') == sha
     assert telemetry(r, 'policy_reason') != ''
