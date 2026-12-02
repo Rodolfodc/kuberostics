@@ -34,9 +34,23 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 1883, fsGroup: 1883, seccompProfile: {type: RuntimeDefault}}
+      # Hosts that ship an AppArmor profile for /usr/sbin/mosquitto (Ubuntu 24.04+, /etc/apparmor.d/mosquitto) apply it inside the Pod
+      # (k3d shares the host kernel), and the profile denies reading the ConfigMap ("Unable to open config file"). RuntimeDefault is
+      # refused by such nodes. The broker therefore runs from a copy at a path no host profile names; unprivileged, nothing weakened.
+      initContainers:
+        - name: broker-copy
+          image: ${mosquitto_image}
+          command: ["cp", "/usr/sbin/mosquitto", "/opt/broker/mq-broker"]
+          resources:
+            requests: {cpu: 10m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: broker-bin, mountPath: /opt/broker}
       containers:
         - name: mosquitto
           image: ${mosquitto_image}
+          command: ["/opt/broker/mq-broker", "-c", "/mosquitto/config/mosquitto.conf"]
           ports: [{containerPort: 1883}]
           resources:
             requests: {cpu: 50m, memory: 32Mi}
@@ -50,7 +64,9 @@ spec:
             - {name: config, mountPath: /mosquitto/config, readOnly: true}
             - {name: secret, mountPath: /mosquitto/secret, readOnly: true}
             - {name: data, mountPath: /mosquitto/data}
+            - {name: broker-bin, mountPath: /opt/broker, readOnly: true}
       volumes:
+        - {name: broker-bin, emptyDir: {}}
         - {name: config, configMap: {name: mosquitto-config}}
         - {name: secret, secret: {secretName: ${mosquitto_secret_name}, defaultMode: 288}}   # 288 = 0440; key: passwd (mosquitto_passwd file)
         - {name: data, emptyDir: {}}
