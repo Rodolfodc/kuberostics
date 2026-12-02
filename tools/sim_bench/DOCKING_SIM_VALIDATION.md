@@ -16,10 +16,11 @@ load 3.0 to 3.6, llama-server up, two unrelated containers besides the two untou
 Dock origin (4.100, 5.386) beam yaw -90, docked pose (4.100, 5.216) heading +y: no robot shape overlaps the wall (closest wheel 6.4 cm),
 the robot stays within 4 cm of that pose when docked (y 5.18 after charging). Raw logs: ignored `.sim/dockrun/solid*`.
 
-**D-45 pass criteria used here** (spec 012 D-45, T1228; raw logs are not committed, so they are stated): 5 `DockRobot` goals from
-the start poses A (3.20, 4.20, heading 0), B (3.00, 4.45, 180), C (3.35, 4.30, -90), A, B, each ending SUCCEEDED (the beacon
-flips CHARGING and the robot ends within about 0.11 m sensor distance of the dock with lateral offset below 1 cm), no
-`StuckEvent`, no collision abort; each followed by an `UndockRobot` goal that must SUCCEED within the 60 s limit.
+**D-45 pass criterion** (spec 012 D-45): the dockings from 3 start poses all succeed; the 5-of-5 and the conformance runs are
+acceptance measurements, not a gate. T1228 words it as 2 dockings from each of 3 poses (6); this run did the 5 of D-45
+(poses A (3.20, 4.20, heading 0), B (3.00, 4.45, 180), C (3.35, 4.30, -90), A, B), each a `DockRobot` goal that must end SUCCEEDED.
+Run settings, not part of D-45: an `UndockRobot` goal after each dock with a 60 s limit, isolated goals (supervisor not commanding).
+Measured values are reported below (retries, StuckEvent count, sensor distance, strength).
 
 | Scenario | Result |
 |---|---|
@@ -27,9 +28,9 @@ flips CHARGING and the robot ends within about 0.11 m sensor distance of the doc
 | Undock after each dock | 5/5 SUCCEEDED, 26 wall s (4.4 sim s), end 1.05 to 1.07 m out; largest `detected_pose` gap 0.41 s |
 | Undock from a docked start (fresh restart) | SUCCEEDED (26 s wall) |
 | Supervisor cycle x1, plain (start, undock, cover, battery interrupt, dock, CHARGING at 0.395 m, CHARGED, closing start) | pass; closing undock SUCCEEDED (26 wall s); the battery then interrupted again and the second dock also reached CHARGING and CHARGED |
-| Wall drive, robot alone, 0.2 m/s into the kitchen north wall from (2.0, 4.3) | stops at y 5.279 within 0.02 s of contact, z constant 0.080, no speed spike (was: 1.2 m beyond the wall) |
-| Real `stuck_detector` into the wall (teleop 0.2 m/s via `mux/teleop`) | StuckEvent NO_PROGRESS published 5.3 sim s (66 wall s) after contact (window scaled by `sim_slowdown`); `min_scan` 0.12 m |
-| Real `escape_server` after that event (goal sent by the check script) | success in 22.9 s wall: reverse 0.19 m, turn right, "front clear (0.66 m)"; the robot ended 0.15 m from the wall facing away, strategy scripted |
+| Wall drive, robot alone, 0.2 m/s into the kitchen north wall from (2.0, 4.3) | stops at y 5.279: speed 0.039 m/s one step (0.05 s) after contact, under 0.01 m/s three steps later, z constant 0.080, no speed spike (was: 1.2 m beyond the wall) |
+| Real `stuck_detector` into the wall (teleop 0.2 m/s via `mux/teleop`) | StuckEvent NO_PROGRESS published 5.3 sim s (33 wall s) after contact (window scaled by `sim_slowdown`; the detector logged 33.25 s of command with 0.023 m translation); `min_scan` 0.12 m |
+| Real `escape_server` after that event (goal sent by the check script) | success in 22.9 s wall: reverse 0.19 m, turn right, "front clear (0.66 m)"; the robot ended at (1.93, 5.13), 0.15 m from the wall, strategy scripted (heading not read) |
 | Same at an oblique approach (3.0, 4.3, heading 55) | StuckEvent after sliding to the wall at (3.72, 5.279); escape succeeded in 19.9 s wall, robot ended at (3.79, 5.145), 0.13 m off the wall |
 
 Not covered. The supervisor-driven escape (StuckEvent to the supervisor to the Escape goal): the supervisor ignores a stuck event
@@ -37,7 +38,7 @@ while the mode is CHARGED and the robot is docked and idle (`dock_rows.py` line 
 supervisor would (`supervisor_node.py` lines 535 to 550); the supervisor path in CLEANING on a map with the real walls was not run. A teleop
 command outranks escape in the mux (priority 100 against 80), so a teleop that keeps commanding forward would mask an escape. Doors,
 furniture and the roof are still not respondable. `dock_strategy:=ia368ii`, Lyrical and a map with the house walls were not run.
-Steps: as below, plus `bridge_live_setup.py --no-start` (or `solid_walls.ensure_solid_walls`) after loading the robot, and
+Steps: as below, **plus `bridge_live_setup.py --no-start` after `dock_run_sim.py load-robot`** (`load-robot` alone leaves the walls permeable), and
 `tools/sim_bench/escape_wall_check.py LABEL` inside the container after `dock_run_sim.py teleport X Y --heading H`.
 
 ## Final validation on `feat/dock` 79c7888 (2026-12-01, evening)
