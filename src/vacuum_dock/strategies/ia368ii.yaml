@@ -1,0 +1,5 @@
+# The synthetic baseline (D-45): the IA368II autodocking_server drives on mux/docking, no docking_server runs and the
+# supervisor sends no DockRobot goal (dock_goal_enabled false).
+name: ia368ii
+manager: core
+nodes: []

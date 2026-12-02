@@ -31,7 +31,7 @@ def _fresh_domain_per_test(request):
     test reused the domain of one 30 tests earlier (the GUID reuse above): the first `cover_room` goal of
     test_supervisor_watchdog was then never accepted (deterministic on Lyrical in the full run).
     """
-    if not hasattr(request.module, 'rclpy'):
+    if not hasattr(request.module, 'rclpy') or getattr(request.module, 'NO_ROS_GRAPH', False):
         yield
         return
     span = _RANGE[1] - _RANGE[0]

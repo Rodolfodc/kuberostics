@@ -14,6 +14,6 @@ Spec-driven layout (compatible with GitHub Spec Kit): `spec.md` (EARS requiremen
 | `009b-cloud` | cloud cycle: MQTT sync at the dock, retraining Jobs, approved weights |
 | `009c-llm-agent` | LLM agent (user complaint to a validated trap JSON) |
 | `011-robot-descriptor` | `robot:=<name>` profiles |
-| `012-dock` | Nav2 docking, simulated beacon (its code is in open PR #89, not merged yet) |
+| `012-dock` | Nav2 docking, simulated beacon (code in `src/vacuum_dock`, merged with PR #89) |
 
 Specs 002, 004, 006, 007 and 010 are not present. Task status is in each `tasks.md`.

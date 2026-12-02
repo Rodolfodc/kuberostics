@@ -29,10 +29,10 @@ All specs in `specs/` are drafts for review; task progress is in each `tasks.md`
 
 | Area | On `main` |
 |---|---|
-| Robot (`src/`) | supervisor, safety, bringup with a stub skeleton, coverage with scripted escape, mapping and room nodes, detection, simulator bridges, cloud sync, contract tests |
+| Robot (`src/`) | supervisor, safety, bringup with a stub skeleton, coverage with scripted escape, mapping and room nodes, detection, simulator bridges, docking (spec 012, `vacuum_dock`), cloud sync, contract tests |
 | Learned escape (`rl/`) | 2D training and evaluation; not wired into the robot, not checked in CoppeliaSim |
 | Cloud (`deploy/`, `infra/`) | detector offload and cloud-cycle services for a local k3d cluster |
-| Not yet | SLAM, own docking (spec 012), LLM agent |
+| Not yet | SLAM, LLM agent |
 
 ## Working with Claude Code
 

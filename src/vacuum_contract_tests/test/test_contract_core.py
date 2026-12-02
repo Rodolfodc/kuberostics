@@ -54,9 +54,9 @@ def test_001_R12_legacy_cleaning_output_is_a_sink(contract):
 
 
 def test_001_R12_docking_goes_to_the_mux_input(contract):
-    """001-R12: the autodocking_server output is the mux docking input."""
+    """001-R12, 012-R21: the mux docking input has one publisher, the autodocking_server or the docking_server."""
     e = exp_by_name(contract, '/myRobot/mux/docking')
-    assert e.owner == 'autodocking_server' and not e.sink
+    assert e.owner == ('autodocking_server', 'docking_server') and e.max_publishers == 1 and not e.sink
     assert e.type == 'geometry_msgs/msg/Twist'
 
 

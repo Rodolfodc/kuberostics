@@ -5,6 +5,7 @@ string COVERING=COVERING
 string GOTO_ROOM=GOTO_ROOM
 string ESCAPING=ESCAPING
 string ESCAPE_FAILED=ESCAPE_FAILED
+string DOCKING=DOCKING
 
 builtin_interfaces/Time stamp
 string mode        # copy of the last /myRobot/behaviour/mode received
