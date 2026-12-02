@@ -2,7 +2,8 @@
 
 `[P]` = can run in parallel with other `[P]` tasks of the same phase. Each task cites the requirements it meets (spec
 `spec.md`). A task is done only when the test that verifies the requirement passes. Task IDs T12xx belong to spec 012.
-Nothing here is started: the spec awaits the owner (D-37 to D-45, Q-27 to Q-43). Tests come before the code they test (red
+Implementation is on `feat/dock` (PR #89, draft); the boxes below were not re-checked against it. Open items and the
+simulator validation status are at the end of `spec.md`. Tests come before the code they test (red
 first). Contract changes are serialized: T1201 starts only when no other contract change is in flight.
 
 Dropped from revision 1 because `opennav_docking` provides them: the approach controller and its toolboxes (`BeamApproach`,
