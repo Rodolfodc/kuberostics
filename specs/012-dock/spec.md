@@ -521,19 +521,19 @@ with the real server in the pocket (T1223).
 
 Requirements below are unchanged: an unmet one is recorded here, not weakened.
 
-- **012-R59: a `StuckEvent` during the return dock goal** (after an unfinished undock) still sends `escape` near the
+- **Open behaviour (no requirement ID): a `StuckEvent` during the return dock goal** (after an unfinished undock) still sends `escape` near the
   pocket (`dock_rows.py` `on_stuck`).
 - **Test status.** Lyrical full run: 1566 tests, 0 failures, after T1216 (`dock_pose_estimator` on a
   `SingleThreadedExecutor`), T1206 (conformance fake world on its own thread) and T512/T513 (005-R34: cancel sent before
   any log; test fake on its own executor; budget unchanged). Jazzy full run showed 5 failures in `vacuum_bringup`,
   `vacuum_coverage` and `vacuum_mapping` (load-sensitive graph tests, also flaky on `main`); not re-confirmed.
 - **Simulator, measured (Jazzy only, stock configuration, solid House walls):** D-45 passed with 5 of 5 docks and 5 of 5
-  undocks (one dock needed a retry), supervisor cycles passing, CHARGING flip at about 0.39 m, zero-beam ratio 0 of 544
-  (`tools/sim_bench/DOCKING_SIM_VALIDATION.md`, branch `chore/sim-dock-validation`, head `dd546dc`). Earlier results were
+  undocks (one dock needed a retry), supervisor cycles passing, CHARGING flip at about 0.39 m
+  (`tools/sim_bench/DOCKING_SIM_VALIDATION.md`, branch `chore/sim-dock-validation`, head `dd546dc`). Zero-beam ratio 0 of 544 is from the permeable-walls run (012-R34 only). Earlier results were
   obtained with permeable walls and prove nothing about walls.
-- **Still open:** Lyrical and `dock_strategy:=ia368ii` not run in the simulator; 012-R59 (`StuckEvent` during the return dock
-  goal); the supervisor ignores stuck events while docked and idle (by design, `dock_rows.py:268-270`); teleop (priority
-  100) masks escape (80).
+- **Still open:** Lyrical and `dock_strategy:=ia368ii` not run in the simulator; the open behaviour above (`StuckEvent` during the return dock
+  goal, not 012-R59); the supervisor ignores stuck events while docked and idle (by design, `dock_rows.py:268-270`); teleop (priority
+  100) masks escape (80); the supervisor-driven escape (StuckEvent to Escape goal) was not run in the solid-walls run.
 - **012-R05 (C06) is not met by the stock server on deactivation.** Deactivating `docking_server` during staging does not
   cancel its `NavigateToPose` goal; cancelling the dock goal does. `dock_strategy_check` reports FAIL
   (`conformance.KNOWN_STOCK_FINDINGS`). No exemption is recorded; it needs a decision of the owner.
