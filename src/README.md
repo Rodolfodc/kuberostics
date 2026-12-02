@@ -25,6 +25,25 @@ Not merged yet (open pull requests, not in this tree): escape policy wiring (#77
 Several packages have their own `README.md` (`vacuum_bringup`, `vacuum_coverage`, `vacuum_detection`, `vacuum_dock`,
 `vacuum_grid`, `vacuum_mapping`, `vacuum_sim_bridge`; the `vacuum_mapping` one is outdated, see `docs/STATUS.md`); `docs/STATUS.md` says what is real and what is a stub.
 
+## README conventions
+
+Every directory that contains Python files has a `README.md` (package root, inner Python package, sub-packages,
+`launch/`, `test/`, `scripts/`); `vacuum_interfaces` has one at its root. Package roots also explain the non-Python
+files next to the code (`config/`, `launch/`, `package.xml`, `resource/`). Use these headings, in this order, and
+omit one only if it does not apply; English; under about 110 lines; name functions and classes, not line numbers.
+
+1. `# <name>` and a one-sentence purpose.
+2. `## What it does`: 3 to 6 lines, its place in the chain and what runs on the robot or only in tests.
+3. `## Layout`: table `file | role | main classes/functions | pure Python or ROS glue`.
+4. `## ROS interface` (package root only): tables of topics/services/actions and of parameters with defaults; point to
+   `specs/000-system/contracts/topics.yaml` instead of copying it.
+5. `## How it works`: states and transitions, timing, invariants, safety rules, why.
+6. `## Tests`: file, what it covers, requirement IDs, how to run one test (only commands that exist), flaky tests.
+7. `## Specs and requirements`: spec numbers and requirement IDs.
+8. `## Gotchas`: table `situation | effect | what to do` (Jazzy vs Lyrical, unstamped Twist, stop lock).
+
+Use tables for anything tabular. Describe only what exists on `main`; write "unclear from code" when unsure.
+
 ## Build and test
 
 Docker only (commands from `scripts/test-docker.sh` and CLAUDE.md; not verified here):
