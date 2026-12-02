@@ -1,6 +1,50 @@
 # Docking in CoppeliaSim: validation results (spec 012)
 
+**Verdict (current, solid walls, 2026-12-01 night):** the D-45 acceptance run passes 5/5 with the House walls solid, the
+supervisor cycle passes and the closing undock completes, and the real `stuck_detector` and `escape_server` detect and leave a
+wall contact. **All results before the solid-walls run (the sections below it) were obtained with permeable walls**:
+`/house/walls` was static and not respondable, so the robot passed through it. No wall-related collision claim stands from the
+old runs ("0 collision aborts", "no replayed pose overlaps `/house`", "none is a real contact" and similar prove nothing about walls).
+
+## Solid-walls validation (2026-12-01, night)
+
+Code: PR #94 branch (`chore/sim-dock-validation`) merged with PR #99 (`chore/sim-walls-solid`: `tools/sim_bench/solid_walls.py`,
+sets `/house/walls` respondable in the working copy at run time; the original scene file is untouched), the dock stack of
+the previous section (`feat/dock` 79c7888 code, stock configuration, `sim_slowdown` 11, free map, ground-truth odometry, real
+nodes, Jazzy `nav2dev:jazzy`, ROS domain 87). CoppeliaSim 4.10.0, GUI mode with the display off. Local-only (Art. V). Machine:
+load 3.0 to 3.6, llama-server up, two unrelated containers besides the two untouched ones; real-time factor 0.17 to 0.18.
+Dock origin (4.100, 5.386) beam yaw -90, docked pose (4.100, 5.216) heading +y: no robot shape overlaps the wall (closest wheel 6.4 cm),
+the robot stays within 4 cm of that pose when docked (y 5.18 after charging). Raw logs: ignored `.sim/dockrun/solid*`.
+
+**D-45 pass criteria used here** (spec 012 D-45, T1228; raw logs are not committed, so they are stated): 5 `DockRobot` goals from
+the start poses A (3.20, 4.20, heading 0), B (3.00, 4.45, 180), C (3.35, 4.30, -90), A, B, each ending SUCCEEDED (the beacon
+flips CHARGING and the robot ends within about 0.11 m sensor distance of the dock with lateral offset below 1 cm), no
+`StuckEvent`, no collision abort; each followed by an `UndockRobot` goal that must SUCCEED within the 60 s limit.
+
+| Scenario | Result |
+|---|---|
+| D-45: 5 docks from poses A, B, C, A, B | **5/5 SUCCEEDED**, 0 StuckEvent, 4 with 0 retries and C1 with 1 retry (re-entered perception during the approach, not a wall contact: see the C1 phases in the log); 60 to 96 wall s (10.9 to 17.1 sim s); end sensor distance 0.084 to 0.106 m, end strength 0.949 to 0.960, end angle at most 0.006 rad |
+| Undock after each dock | 5/5 SUCCEEDED, 26 wall s (4.4 sim s), end 1.05 to 1.07 m out; largest `detected_pose` gap 0.41 s |
+| Undock from a docked start (fresh restart) | SUCCEEDED (26 s wall) |
+| Supervisor cycle x1, plain (start, undock, cover, battery interrupt, dock, CHARGING at 0.395 m, CHARGED, closing start) | pass; closing undock SUCCEEDED (26 wall s); the battery then interrupted again and the second dock also reached CHARGING and CHARGED |
+| Wall drive, robot alone, 0.2 m/s into the kitchen north wall from (2.0, 4.3) | stops at y 5.279 within 0.02 s of contact, z constant 0.080, no speed spike (was: 1.2 m beyond the wall) |
+| Real `stuck_detector` into the wall (teleop 0.2 m/s via `mux/teleop`) | StuckEvent NO_PROGRESS published 5.3 sim s (66 wall s) after contact (window scaled by `sim_slowdown`); `min_scan` 0.12 m |
+| Real `escape_server` after that event (goal sent by the check script) | success in 22.9 s wall: reverse 0.19 m, turn right, "front clear (0.66 m)"; the robot ended 0.15 m from the wall facing away, strategy scripted |
+| Same at an oblique approach (3.0, 4.3, heading 55) | StuckEvent after sliding to the wall at (3.72, 5.279); escape succeeded in 19.9 s wall, robot ended at (3.79, 5.145), 0.13 m off the wall |
+
+Not covered. The supervisor-driven escape (StuckEvent to the supervisor to the Escape goal): the supervisor ignores a stuck event
+while the mode is CHARGED and the robot is docked and idle (`dock_rows.py` line 269), so the check script sent the goal itself, as the
+supervisor would (`supervisor_node.py` lines 535 to 550); the supervisor path in CLEANING on a map with the real walls was not run. A teleop
+command outranks escape in the mux (priority 100 against 80), so a teleop that keeps commanding forward would mask an escape. Doors,
+furniture and the roof are still not respondable. `dock_strategy:=ia368ii`, Lyrical and a map with the house walls were not run.
+Steps: as below, plus `bridge_live_setup.py --no-start` (or `solid_walls.ensure_solid_walls`) after loading the robot, and
+`tools/sim_bench/escape_wall_check.py LABEL` inside the container after `dock_run_sim.py teleport X Y --heading H`.
+
 ## Final validation on `feat/dock` 79c7888 (2026-12-01, evening)
+
+> **Permeable walls.** In this run `/house/walls` was static and not respondable (the robot passed through it), so statements about collisions or
+> overlaps with the House here ("0 collision aborts", "no replayed pose overlaps `/house`", "none is a real contact") prove nothing about walls; no wall-related
+> collision claim stands from this section. The solid-walls run above replaces them where a scenario was repeated.
 
 Code: PR #94 branch merged with `origin/feat/dock` 79c7888 (merge commit, no rebase), Jazzy (`nav2dev:jazzy`), stock
 configuration (collision detection on, `sim_slowdown` 11 in bridges, beacon and dock launches; read back: `beam_hold_s` 5.5,
@@ -10,7 +54,7 @@ configuration (collision detection on, `sim_slowdown` 11 in bridges, beacon and 
 factor about 0.17 (26 wall s for 4.5 sim s). Raw logs: ignored `.sim/dockrun/final*`.
 
 **Verdict:** the acceptance run D-45 passes (5/5), the three supervisor cycles pass, and the closing undock completed for
-the first time. The simulator does not stop the robot at the House walls (see below), so no run proves wall behaviour.
+the first time. The simulator did not stop the robot at the House walls in this run (see below), so no run of this section proves wall behaviour.
 
 | Scenario | Result |
 |---|---|
@@ -62,6 +106,10 @@ Procedure: the earlier steps, then `dock_cycle_run.py LABEL --variant plain|stop
 cycles, and `PREFIX=final RUNS="A1 B1 C1 A2 B2" UNDOCK_LIMIT=60 dock_run_matrix.sh` for D-45.
 
 ## Re-validation after the fixes (2026-12-01)
+
+> **Permeable walls.** In this run `/house/walls` was static and not respondable (the robot passed through it), so statements about collisions or
+> overlaps with the House here ("0 collision aborts", "no replayed pose overlaps `/house`", "none is a real contact") prove nothing about walls; no wall-related
+> collision claim stands from this section. The solid-walls run above replaces them where a scenario was repeated.
 
 Code: `feat/dock` aa1848a, stock configuration (no container patch; collision detection on), Jazzy (`nav2dev:jazzy`),
 CoppeliaSim 4.10.0 GUI mode with the display off, same House copy, dock and robot as below. Local-only (Art. V). Machine:
@@ -128,6 +176,10 @@ precheck`; `UNDOCK_LIMIT=60 dock_run_matrix.sh`. For the cycle: `dock_run_restar
 `start_stop`.
 
 ## First validation, old code (2026-11-30, `feat/dock` 78f34e2)
+
+> **Permeable walls.** In this run `/house/walls` was static and not respondable (the robot passed through it), so statements about collisions or
+> overlaps with the House here ("0 collision aborts", "no replayed pose overlaps `/house`", "none is a real contact") prove nothing about walls; no wall-related
+> collision claim stands from this section. The solid-walls run above replaces them where a scenario was repeated.
 
 The container-only helpers it names (`dock_run_remap_workaround.sh`, `dock_run_tune.sh`) are removed.
 
