@@ -22,7 +22,9 @@ def skeleton():
 
 def context_with(**arguments):
     context = LaunchContext()
-    context.launch_configurations.update({'mapping': 'false', 'map_file': '', 'map_tf': 'false', **arguments})
+    context.launch_configurations.update({'mapping': 'false', 'map_file': '', 'map_tf': 'false',
+                                        'dock_strategy': 'ia368ii', 'beacon': 'ia368ii', 'nav': 'false',
+                                        'with_sequencer': 'false', **arguments})
     return context
 
 

@@ -256,7 +256,7 @@ class CoreNodeNames(Substitution):
     def describe(self):
         return 'CoreNodeNames'
 
-    def perform(self, context):
+    def names(self, context):
         path = os.path.join(get_package_share_directory('vacuum_bringup'), 'config', 'lifecycle_core.yaml')
         with open(path, encoding='utf-8') as handle:
             names = yaml.safe_load(handle)['lifecycle_manager_core']['ros__parameters']['node_names']
@@ -264,7 +264,10 @@ class CoreNodeNames(Substitution):
             from vacuum_mapping.core.mapping_plan import managed_nodes, mapping_mode
             at = names.index('supervisor')
             names[at:at] = managed_nodes(mapping_mode(LaunchConfiguration('map_file').perform(context)))
-        return dock_wiring.ManagerNames(names, 'core').perform(context)
+        return names
+
+    def perform(self, context):
+        return yaml.safe_dump(self.names(context), default_flow_style=True)
 
 
 def check_mapping(context, *args, **kwargs):
@@ -304,8 +307,10 @@ def core_nodes(stub_coverage, stub_nodes):
                     # the YAML says autostart true (stand-alone use); with the sequencer it must be false
                     {'autostart': ParameterValue(PythonExpression(
                         ["'", LaunchConfiguration('with_sequencer'), "' != 'true'"]), value_type=bool),
-                     # the YAML list, the mapping nodes and the names the dock strategy appends (003-R26, 012-R71, R23)
-                     'node_names': ParameterValue(CoreNodeNames(), value_type=List[str])}]))
+                     # the YAML list with the mapping nodes before the supervisor (003-R26), then the names the dock
+                     # strategy appends (012-R71, R23)
+                     'node_names': ParameterValue(dock_wiring.ManagerNames(CoreNodeNames().names, 'core'),
+                                                  value_type=List[str])}]))
     return nodes
 
 
