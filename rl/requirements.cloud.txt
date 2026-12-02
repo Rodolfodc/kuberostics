@@ -1,0 +1,16 @@
+# Image of the cloud training and twin Jobs (cloud.Dockerfile), constrained by requirements.lock.txt for the training
+# stack. No GUI library. boto3 pins: those of deploy/cloud/ingestion/requirements.txt.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+gymnasium==1.4.0
+stable-baselines3==2.9.2
+numpy==2.5.5
+PyYAML==6.0.4
+tensorboard==2.21.0
+boto3==1.44.13
+botocore==1.44.13
+jmespath==1.1.0
+python-dateutil==2.9.0.post0
+s3transfer==0.19.3
+six==1.17.0
+urllib3==2.8.0

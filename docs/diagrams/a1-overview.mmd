@@ -17,7 +17,7 @@ flowchart TB
     BRIDGES["ZeroMQ bridges (2025S2)<br/>laser · camera · odometry · wheels"]
     PERC["Perception<br/>SLAM · rooms · detection · selector · projector"]
     ZR["Transport to the cloud<br/>rmw_zenoh or Zenoh bridge (Q-06)"]
-    MQB["MQTT bridge<br/>(optional, at the dock only)"]
+    MQB["cloud_sync (MQTT, HTTP)<br/>(optional, at the dock only)"]
   end
 
   subgraph HOST["Host"]
