@@ -11,6 +11,9 @@ parameter `strategy: policy`. The policy replaces only the primary phase of the 
 sweep of 005-R11, the timeouts of 005-R12 and the mux input `/myRobot/mux/escape` stay as they are (Art. VI.3).
 Weights are loaded only in mode CHARGED (Art. VII.3) by a pure-Python inference class that imports neither ROS nor torch.
 
+*Amendment (project owner, 2026-11-30):* the training method may add an evolution-strategy fine-tuning of the PPO actor on
+the argmax success. 008-R11 to R13 are unchanged.
+
 ## Out of scope
 
 - Training in CoppeliaSim (see D-29). CoppeliaSim is used only to calibrate the 2D model and to validate the policy.
@@ -96,7 +99,7 @@ Calibration and evaluation.
 | 008-R20 | On test seeds (at least 200 episodes per class), the evaluation shall report for the policy (policy phase only, 5 s) and for `EscapeScript` (primary phase alone, and primary + fallback): success rate, median and p90 time to success, truncation rate, contact steps and `free_after`. It shall report these per class and in total, with 3 training seeds and their spread. | script + committed summary table (numbers only; raw CSVs stay local) |
 | 008-R21 | Needs simulator: on the same at least 20 stuck poses as T515, each strategy (`scripted`, `policy`) shall run once per pose through the real `escape_server` with `use_sim_time`. The run shall record success, duration, final phase, collisions and whether a new `StuckEvent` follows within 10 s of resuming. The default `strategy` changes to `policy` only on the project owner's decision and only if the policy's success rate is at least the scripted one and it has no more failed escapes. | sim (local) + report |
 | 008-R22 | The ROS parts (`escape_policy.py`, the `escape_server` changes and their tests) shall build and pass on Jazzy and Lyrical (Art. X). Training (`rl/`) runs in its own Python 3.12 container, outside ROS (Q-05). The robot never imports torch or SB3. | CI matrix |
-| 008-R23 | Go/no-go on **2026-12-01**. If by then the policy's 2D test success rate (008-R20, policy phase) is below the success rate of `EscapeScript`'s primary phase on the same seeds, or its `free_after` rate is below that of `EscapeScript`'s primary phase (so a policy that only turns until the front sector reads 0.40 m, still facing the trap, does not pass), or 008-R13 parity fails, the RL policy is cut (Art. IX.3). `strategy` stays `scripted`, and the negative result is reported with its numbers. | report |
+| 008-R23 | Go/no-go on **2026-12-01**. If by then the policy's 2D test success rate (008-R20, policy phase) is below the success rate of `EscapeScript`'s primary phase on the same seeds, or its `free_after` rate is below that of `EscapeScript`'s primary phase (so a policy that only turns until the front sector reads 0.40 m, still facing the trap, does not pass), or 008-R13 parity fails, the RL policy is cut (Art. IX.3). `strategy` stays `scripted`, and the negative result is reported with its numbers. **Amended (project owner, 2026-11-30):** failing this criterion no longer cuts the policy, so the text here and elsewhere in this spec that drops work on a failed go/no-go does not apply for that reason. The criterion is still measured and reported, and the default `strategy` stays `scripted`. | report |
 
 ## Contract needs (not applied here; for the next serialized contract batch, Art. I)
 

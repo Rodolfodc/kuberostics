@@ -1,0 +1,32 @@
+# Evolution strategy on the argmax success, started from a PPO actor (base_link footprint). See escape_rl/es.py.
+# The three recorded pipelines ran with this file, after the three PPO runs (seeds 1 to 3) of
+# ppo_v1_footprint_base_link_full_val.yaml. They stopped on max_minutes; --generations repeats the count they reached:
+#   pipeline 1: RL_CPUS=12 RL_MEMORY=8g rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --generations 189
+#   pipeline 2: RL_CPUS=12 RL_MEMORY=8g rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --seed 2 --init full_val_s2 --generations 191
+#   pipeline 3: RL_CPUS=12 RL_MEMORY=8g rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --seed 3 --init full_val_s1 --generations 200
+name: es_base_link
+algo: es
+seed: 1
+env_config: env_v1.yaml
+robot_config: robot.yaml
+robot_overrides:
+  footprint_offset_x_m: 0.0
+init_run: full_val_s3            # part of the id of a recorded PPO run (the best on validation of seeds 1 to 3)
+workers: 12
+
+es:
+  pairs: 32                      # 64 candidates per generation
+  sigma: 0.05                    # perturbation of every actor weight
+  learning_rate: 0.01            # Adam
+  weight_decay: 0.005
+  episodes: 100                  # train episodes per candidate, the same for all candidates of a generation
+  class_weights: {corner: 1, leg: 3, gap: 3, wall: 1}      # training only; validation keeps 25 % each
+  time_bonus: 0.3                # an escape scores 1 plus this share of the unused budget
+  generations: 2000
+  max_minutes: 45
+
+evaluation:
+  every_generations: 10
+  episodes: 1000                 # the whole validation split
+
+golden_rows: 300

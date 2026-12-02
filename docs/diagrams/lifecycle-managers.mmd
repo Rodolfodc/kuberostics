@@ -28,8 +28,8 @@ flowchart TB
     BT["bt_navigator"]:::life
   end
 
-  subgraph OPT["3. lifecycle_manager_optional · not launched by the skeleton (an empty node list aborts)"]
-    MQ["cloud_sync (spec 009b, planned)<br/>only with cloud:=true"]:::planned
+  subgraph OPT["3. lifecycle_manager_optional · launched by the skeleton only with cloud:=true (an empty node list aborts)"]
+    MQ["cloud_sync (spec 009b)<br/>only with cloud:=true"]:::life
   end
 
   subgraph NOMGR["Lifecycle nodes outside the skeleton managers"]
@@ -42,7 +42,7 @@ flowchart TB
   LAUNCH --> SEQ
   SEQ -- "1. startup, wait is_active" --> CORE
   CORE -- "2. then (nav:=true), wait is_active" --> NAV
-  NAV -. "3. then, when it has nodes" .-> OPT
+  NAV -. "3. then, with cloud:=true" .-> OPT
   SG --> ACT --> SUP
   PL --> CT
   BT --> CT

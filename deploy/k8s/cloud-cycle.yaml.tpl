@@ -218,3 +218,62 @@ spec:
                 requests: {cpu: 50m, memory: 64Mi}
                 limits: {cpu: 500m, memory: 256Mi}
               securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+# Approval dashboard (009b-R16). No Service and no Ingress: it listens on loopback inside the Pod, so only a port-forward reaches it:
+#   tools/k3s.sh -n ${namespace} port-forward deployment/approval 8080:8080    then open http://127.0.0.1:8080
+# Basic auth comes from a Secret created out of band; the password is read from the terminal, not from the shell history:
+#   printf 'Password: '; read -rs APPROVAL_PASS; echo
+#   printf 'username=<user>\npassword=%s\n' "$APPROVAL_PASS" | tools/k3s.sh -n ${namespace} create secret generic ${approval_secret_name} --from-env-file=/dev/stdin
+#   unset APPROVAL_PASS
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: approval
+  namespace: ${namespace}
+  labels: {app: approval}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: approval}
+  template:
+    metadata:
+      labels: {app: approval}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: approval
+          image: ${approval_image}
+          imagePullPolicy: ${image_pull_policy}
+          env:
+            - {name: APPROVAL_BIND, value: 127.0.0.1}
+            - {name: APPROVAL_PORT, value: "8080"}
+            - {name: S3_ENDPOINT, value: "http://policy-store:9000"}
+            - {name: DYNAMODB_ENDPOINT, value: "http://dynamodb:8000"}
+            - {name: AWS_DEFAULT_REGION, value: us-east-1}
+            - name: APPROVAL_USER
+              valueFrom: {secretKeyRef: {name: ${approval_secret_name}, key: username}}
+            - name: APPROVAL_PASSWORD
+              valueFrom: {secretKeyRef: {name: ${approval_secret_name}, key: password}}
+            - name: AWS_ACCESS_KEY_ID   # DynamoDB Local does not check them
+              valueFrom: {secretKeyRef: {name: ${ingestion_secret_name}, key: aws-access-key-id}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: ${ingestion_secret_name}, key: aws-secret-access-key}}
+            - name: S3_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: ${minio_secret_name}, key: root-user}}
+            - name: S3_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: ${minio_secret_name}, key: root-password}}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          livenessProbe:   # exec, not tcpSocket: the kubelet cannot reach a loopback listener from outside the Pod
+            exec: {command: ["python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 3)"]}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

@@ -60,7 +60,7 @@ class EpisodeLogger(BaseCallback):
                 continue
             self.n_episodes += 1
             ep = info['episode']
-            self.recent[info['cls']] = (self.recent[info['cls']] + [float(info['success'])])[-100:]
+            self.recent[info['cls']] = (self.recent.get(info['cls'], []) + [float(info['success'])])[-100:]
             self.run.append_csv('episodes.csv', EPISODE_COLUMNS, {
                 'timesteps': self.num_timesteps, 'episode': self.n_episodes, 'env_index': i,
                 'episode_seed': info['episode_seed'], 'cls': info['cls'], 'return': ep['r'], 'length': ep['l'],
@@ -116,19 +116,19 @@ class ValidationEval(BaseCallback):
                'success_rate': allr['success_rate'], 'time_median_s': allr['time_median_s'],
                'contacts_mean': allr['contacts_mean'], 'free_after_rate': allr['free_after_rate'],
                'is_best': int(is_best)}
-        for c in CLASS_ORDER:
-            row['success_%s' % c] = res[c]['success_rate']
+        for c in CLASS_ORDER:                              # a class can be absent when traps take its episodes
+            row['success_%s' % c] = res.get(c, {}).get('success_rate', math.nan)
         self.run.append_csv('eval.csv', EVAL_COLUMNS, row)
         self.logger.record('val/success_rate', allr['success_rate'])
         self.logger.record('val/time_median_s', 0.0 if math.isinf(t_med) else t_med)
         self.logger.record('val/contacts_mean', allr['contacts_mean'])
         self.logger.record('val/free_after_rate', allr['free_after_rate'])
         for c in CLASS_ORDER:
-            self.logger.record('val/success_%s' % c, res[c]['success_rate'])
+            self.logger.record('val/success_%s' % c, row['success_%s' % c])
         self.logger.dump(self.num_timesteps)
         self.last = res
         print('[eval] steps=%d val success=%.3f %s median_t=%.2fs%s' % (
-            self.num_timesteps, allr['success_rate'], {c: round(res[c]['success_rate'], 2) for c in CLASS_ORDER},
+            self.num_timesteps, allr['success_rate'], {c: round(row['success_%s' % c], 2) for c in CLASS_ORDER},
             allr['time_median_s'], ' *best*' if is_best else ''), flush=True)
 
 
@@ -156,6 +156,25 @@ class WatchTraining(BaseCallback):
 
     def _on_training_end(self) -> None:
         self.env.close()
+
+
+class EntropyAnneal(BaseCallback):
+    """Moves `ent_coef` linearly from `start` to `end` over the run. The robot acts on the argmax (008-R13), so the
+    policy should end close to deterministic; a negative `end` pushes it there."""
+
+    def __init__(self, start: float, end: float, total_steps: int):
+        super().__init__()
+        self.start, self.end, self.total = start, end, total_steps
+
+    def value_at(self, step: int) -> float:
+        return self.start + (self.end - self.start) * min(1.0, step / self.total)
+
+    def _on_rollout_end(self) -> None:
+        self.model.ent_coef = self.value_at(self.num_timesteps)       # read by PPO.train(), which runs next
+        self.logger.record('train/ent_coef', self.model.ent_coef)
+
+    def _on_step(self) -> bool:
+        return True
 
 
 class CheckpointEvery(BaseCallback):
@@ -234,6 +253,9 @@ def main(argv=None) -> int:
         ev = cfg['evaluation']
         evaluator = ValidationEval(run, env_cfg, robot, ev['every_steps'], ev['episodes'], t0)
         callback_list = [EpisodeLogger(run), evaluator, CheckpointEvery(run, cfg['checkpoint_every_steps'])]
+        if 'ent_coef_final' in pk:
+            anneal_steps = int(pk.get('ent_anneal_fraction', 1.0) * cfg['total_timesteps'])      # then hold the final value
+            callback_list.append(EntropyAnneal(pk['ent_coef'], pk['ent_coef_final'], anneal_steps))
         if args.render:
             callback_list.append(WatchTraining(env_cfg, robot, args.render_every, args.fps))
         callbacks = CallbackList(callback_list)
@@ -254,7 +276,7 @@ def main(argv=None) -> int:
                'steps_per_s': round(steps / wall, 1) if wall > 0 else 0.0}
     if evaluator is not None and evaluator.last is not None:
         last = evaluator.last
-        summary.update({'final_val': {c: last[c]['success_rate'] for c in (*CLASS_ORDER, 'all')},
+        summary.update({'final_val': {c: last[c]['success_rate'] for c in (*CLASS_ORDER, 'all') if c in last},
                         'best_val_success': evaluator.best[0], 'best_step': evaluator.best_step})
         best_zip = run.path / 'checkpoints' / 'best_model.zip'
         if best_zip.exists():
