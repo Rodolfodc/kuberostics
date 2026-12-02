@@ -1,0 +1,37 @@
+# env_v1 with time -0.002 and contact -0.01 (diagnosis: at -0.01 per step the shaping gain of a short reverse, about 0.0075, does not pay for itself, so the policy never tries it).
+# Environment config of the 2D escape env (008-R01 to R07). Robot numbers are NOT here: see robot.yaml.
+# Every change of a number is a new config hash in the run record; keep the old file when you change a reward weight.
+version: 1
+horizon_steps: 50              # truncation after primary_budget_s (50 steps of 0.1 s); evaluation of the full escape uses 165
+trivial_start_retries: 50      # a start whose front is already clear (>= 0.40 m) is resampled, then counted in info
+
+seeds:                         # [first, last] inclusive; test seeds are never used in training (008-R05)
+  train: [0, 9999]
+  val: [10000, 10999]
+  test: [20000, 20999]
+
+classes: [corner, leg, gap, wall]    # an episode seed picks class = classes[seed % 4]: 25 % each, 250 per class in the test range
+
+randomization:                 # drawn once per episode from the episode seed (initial ranges, to be narrowed after calibration, 008-R19)
+  tau_s: [0.05, 0.30]          # wheel lag
+  k_lin: [0.8, 1.0]            # gain of the straight part of the command
+  k_ang: [0.55, 0.8]           # gain of the turning part (measured 0.64 to 0.72 in the simulator, Q-20)
+  sigma_m: [0.0, 0.02]         # laser noise, m
+  p_drop: [0.0, 0.03]          # dropped beams
+  delay_steps: [0, 1]          # scan delay, integer, both ends inclusive
+  odom_sigma: [0.0, 0.02]      # odometry error as a fraction of the distance travelled (and of the angle turned)
+
+reward:                        # 008-R06
+  time: -0.002
+  contact: -0.01
+  success: 10.0
+  truncation: -5.0
+  shaping_gamma: 0.99          # Phi = front clearance / range_cap_m, taken from the scan the agent sees
+
+scenario:                      # 008-R05
+  start_clearance_m: [0.0, 0.01]
+  wall: {max_heading_deg: 70.0}
+  corner: {heading_spread_deg: 45.0, touch_both_prob: 0.5, slack_m: [0.02, 0.25]}
+  leg: {n_legs: [1, 4], radius_m: [0.015, 0.04], spacing_m: [0.35, 0.6], heading_spread_deg: 35.0}
+  gap: {width_m: [0.36, 0.42], thickness_m: 0.08, length_m: 1.2, along_m: [0.0, 0.08], heading_deg: [35.0, 80.0]}
+  distractors: {count: [0, 3], min_clearance_m: 0.05, area_m: [0.3, 2.0]}

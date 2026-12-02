@@ -569,9 +569,11 @@ cloud:
     - {key: "traps/stuck/<trap_id>.json", writer: trap_generator, schema: schemas/trap.v1.schema.json, requirement: 009b-R12}
     - {key: "traps/llm/<trap_id>.json", writer: llm_agent, schema: schemas/trap.v1.schema.json, requirement: 009c-R04}
     - {key: "policies/candidates/<run_id>/escape_policy.json", writer: training_job, requirement: 009b-R14, note: "format vacuum-escape-policy/1 (008-R12) plus .sha256, train.json; eval.json written by twin_job (009b-R15)"}
+    - {key: "policies/candidates/<run_id>/golden.json", writer: training_job, reader: twin_job, requirement: 009b-R14, note: "observations, logits and argmax of 008-R12 (at least 200 rows), for the parity part of 008-R23"}
     - {key: "policies/approved/escape_policy.json", writer: approval, reader: cloud_sync, requirement: 009b-R16, note: "plus .sha256; anonymous read of policies/approved/ only (009b-R17); GET with If-None-Match (009b-R06)"}
+    - {key: "policies/approved/escape_policy.json.override.json", writer: approval, requirement: 009b-R16, note: "only while the approved policy is a manual override; anonymous read (009b-R17)"}
   tables:                           # DynamoDB Local
     - {name: stuck_events, partition_key: robot_id, sort_key: stamp_event, writer: ingestion, requirement: 009b-R11}
-    - {name: approvals, partition_key: run_id, writer: approval, requirement: 009b-R16}
+    - {name: approvals, partition_key: run_id, writer: approval, requirement: 009b-R16, note: "run_id, approver, time, sha256, override (bool), eval_json, reason (override only)"}
   http:
     - {path: "POST /complaints", server: llm_agent, requirement: 009c-R01, note: "body {text, robot?}; 201 {trap_id} or 422 {errors}; cluster-internal or port-forward only"}
