@@ -35,8 +35,10 @@ spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 1883, fsGroup: 1883, seccompProfile: {type: RuntimeDefault}}
       # Hosts that ship an AppArmor profile for /usr/sbin/mosquitto (Ubuntu 24.04+, /etc/apparmor.d/mosquitto) apply it inside the Pod
-      # (k3d shares the host kernel), and the profile denies reading the ConfigMap ("Unable to open config file"). RuntimeDefault is
-      # refused by such nodes. The broker therefore runs from a copy at a path no host profile names; unprivileged, nothing weakened.
+      # (k3d shares the host kernel), and the profile denies reading the ConfigMap ("Unable to open config file"); RuntimeDefault is
+      # refused by such nodes. The broker therefore runs from a copy at a path the profile does not match.
+      # WEAKENING: the host AppArmor confinement of /usr/sbin/mosquitto NO LONGER APPLIES to this broker. Still non-root, no privileged.
+      # Local k3d dev only: do not reuse this template outside local development without revisiting it.
       initContainers:
         - name: broker-copy
           image: ${mosquitto_image}

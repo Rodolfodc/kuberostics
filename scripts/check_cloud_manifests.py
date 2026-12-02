@@ -101,6 +101,34 @@ def check_object(variant: str, obj: dict, errors: list, strict: bool = False) ->
                     errors.append(f"{where}: env {e['name']} carries a literal value, use secretKeyRef")
 
 
+def check_mosquitto_copy(variant: str, dep) -> list:
+    """The broker must run from a copy (host AppArmor profile of /usr/sbin/mosquitto must not match), made by an initContainer."""
+    if not dep:
+        return [f"{variant}: Deployment/mosquitto is not rendered"]
+    errors = []
+    spec = dep["spec"]["template"]["spec"]
+    main = next((c for c in spec["containers"] if c["name"] == "mosquitto"), None)
+    if main is None:
+        return [f"{variant}: Deployment/mosquitto has no container named mosquitto"]
+    cmd = main.get("command") or [""]
+    if cmd[0] == "/usr/sbin/mosquitto" or not cmd[0].startswith("/"):
+        return [f"{variant}: Mosquitto must run from a copied path, not /usr/sbin/mosquitto: the host AppArmor profile "
+                f"(/etc/apparmor.d/mosquitto) would apply in the Pod and deny the config"]
+    init = next((c for c in spec.get("initContainers", []) if c.get("command", [""])[0] == "cp" and c["command"][-1] == cmd[0]), None)
+    if init is None:
+        return [f"{variant}: no initContainer copies the broker to {cmd[0]}"]
+    if init.get("image") != main.get("image"):
+        errors.append(f"{variant}: the copy initContainer image {init.get('image')} differs from the broker image {main.get('image')}")
+    mount_dir = cmd[0].rsplit("/", 1)[0]
+    for c in (init, main):
+        if not any(m["mountPath"] == mount_dir for m in c.get("volumeMounts", [])):
+            errors.append(f"{variant}: container {c['name']} does not mount {mount_dir} (the copy directory)")
+    for c in spec["containers"] + spec.get("initContainers", []):
+        if (c.get("securityContext", {}).get("appArmorProfile") or {}).get("type") == "Unconfined":
+            errors.append(f"{variant}: {c['name']} must not set appArmorProfile Unconfined")
+    return errors
+
+
 def check_cloud_cycle(variant: str, manifests: dict, errors: list) -> None:
     """009b-R17 and R18 on the rendered cloud-cycle objects (variants with enable_cloud_sync)."""
     want = sorted(CLOUD_CYCLE | {"Service/mosquitto-external", "Service/policy-store-external", "Service/dynamodb",
@@ -131,18 +159,7 @@ def check_cloud_cycle(variant: str, manifests: dict, errors: list) -> None:
         writes = [l for l in acl.splitlines() if re.match(r"\s*(topic|pattern)\s+(write|readwrite)\b", l)]
         if writes != ["pattern write vacuum/%u/#"]:
             errors.append(f"{variant}: the only write rule must be 'pattern write vacuum/%u/#', got {writes}")
-    dep = manifests.get("Deployment/mosquitto")
-    if dep:
-        spec = dep["spec"]["template"]["spec"]
-        cmd = spec["containers"][0].get("command") or [""]
-        if cmd[0] == "/usr/sbin/mosquitto" or not cmd[0].startswith("/"):
-            errors.append(f"{variant}: Mosquitto must run from a copied path, not /usr/sbin/mosquitto: the host AppArmor profile "
-                          f"(/etc/apparmor.d/mosquitto) would apply in the Pod and deny the config")
-        elif not any(c.get("command", [""])[0] == "cp" and c["command"][-1] == cmd[0] for c in spec.get("initContainers", [])):
-            errors.append(f"{variant}: no initContainer copies the broker to {cmd[0]}")
-        for c in spec["containers"] + spec.get("initContainers", []):
-            if (c.get("securityContext", {}).get("appArmorProfile") or {}).get("type") == "Unconfined":
-                errors.append(f"{variant}: {c['name']} must not set appArmorProfile Unconfined")
+    errors.extend(check_mosquitto_copy(variant, manifests.get("Deployment/mosquitto")))
     for k, port in (("Service/mosquitto-external", 31883), ("Service/policy-store-external", 30900)):
         svc = manifests.get(k)
         if svc and (svc["spec"].get("type") != "NodePort" or svc["spec"]["ports"][0].get("nodePort") != port):
