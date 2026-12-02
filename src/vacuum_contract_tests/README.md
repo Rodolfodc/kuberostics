@@ -50,5 +50,5 @@ See `test/README.md`. Repeat the live tests: `REPEAT_ENV=VACUUM_CONTRACT_LIVE=1 
 |---|---|---|
 | Jazzy rmw reports QoS depth 0 for endpoints it does not own | false QoS mismatch | `qos_of` takes the contract depth for 0; reliability and durability are always compared |
 | `package.xml` has no `test_depend` on `vacuum_bringup` | it would close a dependency cycle that colcon refuses to order | the live tests read the bringup share directory at run time; the workspace must be installed |
-| Interfaces of absent owners (`behaviour_server`, `myrobot`, dock owners, sensor bridges) | would be reported missing | `test_live_launch.py` excludes them (`ABSENT_OWNERS`); the opt-in live test needs the IA368II nodes |
+| Interfaces of absent owners (`behaviour_server`, `myrobot`, dock owners, sensor bridges) | would be reported missing | `test_live_launch.py` excludes them (`ABSENT_OWNERS`); only the opt-in `test_live_graph.py` needs the IA368II nodes (start `skeleton.launch.py` with its default `with_ia368ii:=true`, plus `with_teleop:=false` because teleop needs a terminal) |
 | Module-level `pytest.skip` | aborts collection of siblings under the ROS launch_testing plugin (seen on Lyrical) | skips are per-test markers |
