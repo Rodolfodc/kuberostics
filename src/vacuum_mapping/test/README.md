@@ -21,8 +21,8 @@ One test file per core or node. Test names carry the requirement (`test_003_R17_
 | `test_room_segmenter.py` | two rooms, door width, open plan, no label on occupied/unknown, determinism, timing | 003-R16, R17 |
 | `test_room_tracker.py` | stable indexes, overlap matching | 003-R19, R20 |
 | `test_room_labeler.py` | weighted vote, `min_votes`, user labels | 003-R21 |
-| `test_marker_observations.py` | marker parsing, republish safety | 003-R22 (R21) |
-| `test_room_session.py` | segmentation, tracking, labels, persistence | 003-R16 to R23, R26, R30 |
+| `test_marker_observations.py` | marker parsing, republish safety | 003-R21, R22 |
+| `test_room_session.py` | segmentation, tracking, labels, persistence | 003-R16, R18 to R23, R26, R30 |
 | `test_rooms_io.py` | rooms and rules files | 003-R21, R23, R30 |
 | `test_map_io.py` | nav2 map read/write and the `map_diff` command | 003-R33, R34 |
 | `test_map_diff.py` | divergence report | 003-R34 |

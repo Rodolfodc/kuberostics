@@ -24,22 +24,22 @@ Each test cites its requirement in the name (`test_005_R17_...`) or docstring (A
 | `test_coverage_planner.py` | lane waypoints on synthetic grids | 005-R17 (R18 in docstring) |
 | `test_region_builder.py` | region sources and unknown room | 005-R16 |
 | `test_coverage_tracker.py` | covered mask, ratio, coverable mask | 005-R21 |
-| `test_coverage_session.py` | retry/skip, timeouts, early success, `ResumeStore` | 005-R20, R21, R32 |
+| `test_coverage_session.py` | retry/skip, timeouts, early success, `ResumeStore` | 005-R19 to R21, R32 |
 | `test_coverage_run.py` | one goal from region to result | 005-R16, R17, R20, R21, R32 |
 | `test_slowdown.py` | coverage timeout scaling and launch arg | 005-R20 |
 | `test_slowdown_escape_stuck.py` | escape and stuck scaling | 005-R02, R11, R12 |
-| `test_stuck_core.py` | sliding-window detection on a simulated clock | 005-R01 to R05 (names carry R numbers) |
+| `test_stuck_core.py` | sliding-window detection on a simulated clock | 005-R01 to R03, R05 (names carry R numbers) |
 | `test_escape_script.py` | scripted escape state machine | 005-R08 to R11 |
 | `test_escape_session.py` | goal timeout, no-odometry failure, outcome stubs | 005-R12 |
-| `test_scan_utils.py` | sector minimum, side means, angle convention | no ID cited (spec 005 helpers) |
+| `test_scan_utils.py` | sector minimum, side means, angle convention | 005-R08 |
 | `test_sensor_cache.py` | scan cache, rising edge, yaw helpers | 005-R04, R05, R08 |
-| `test_escape_policy.py` | observation, actions, inference, load gate | 008-R08, R09, R13, R16 |
+| `test_escape_policy.py` | observation, actions, inference, load gate | 008-R08, R09, R13, R15, R16, R17 |
 | `test_coverage_server_node.py` | node wiring against fake Nav2 | 005-R16, R19 to R22, R26, R27, R31, R32, R34, R36 |
-| `test_stuck_escape_nodes.py` | real stuck/escape nodes in-process | 005-R01 to R06, R08 to R14, R26, R27 |
+| `test_stuck_escape_nodes.py` | real stuck/escape nodes in-process | 005-R01, R02, R04 to R06, R08, R10 to R14, R26, R27 |
 | `test_escape_shutdown.py` | clean SIGINT exit with a goal running | 005-R12 |
-| `test_coverage_launch.py` | launch_testing of `coverage.launch.py` | 005-R16, R26, R28 |
+| `test_coverage_launch.py` | launch_testing of `coverage.launch.py` | 005-R16, R19, R21, R26 to R28 |
 | `test_coverage_launch_radius.py` | `robot_radius_m` hand-off | 011-R06 |
-| `test_stuck_escape_launch.py` | launch_testing of `stuck_escape.launch.py` | 005-R01, R08, R26, R28, R33 |
+| `test_stuck_escape_launch.py` | launch_testing of `stuck_escape.launch.py` | 005-R01, R04, R08, R12, R13, R26, R28, R33 |
 
 Run one (not verified here): `cd src/vacuum_coverage && PYTHONPATH=../vacuum_mapping python3 -m pytest test/test_coverage_planner.py`. Everything: `scripts/test-docker.sh [jazzy|lyrical]`.
 

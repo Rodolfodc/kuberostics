@@ -76,7 +76,7 @@ All three are `rclpy.lifecycle.LifecycleNode`s under `lifecycle_manager_core`. N
 
 ## Tests
 
-Per-file table in `test/README.md`. Cited IDs: 005-R01 to R05, R08 to R13, R16 to R22, R26 to R28, R31, R32, R34, R36; 008-R08, R09, R13, R16; 011-R06.
+Per-file table in `test/README.md`. Cited IDs: 005-R01 to R06, R08 to R14, R16 to R22, R26 to R28, R31 to R34, R36; 008-R08, R09, R13, R15, R16, R17; 011-R06.
 
 | Group | Covers | How to run |
 |---|---|---|
@@ -101,65 +101,22 @@ The repository records no flaky tests for this package; `test/lifecycle_client.p
 | Grid helpers | come from `vacuum_mapping`, no `vacuum_grid` dependency in `package.xml` | keep that in mind before importing `vacuum_grid` |
 | `package.xml` description | still says the nodes "follow later" | outdated; code is the source of truth |
 
----
+## Details worth keeping
 
-Details kept from earlier revisions of this README.
+Launch arguments of `vacuum_bringup/launch/skeleton.launch.py` that start the real nodes (both default `false`, so the stubs of `vacuum_stubs` run unless asked):
 
-## Node details: `coverage_server` (T511, T513)
+| Argument | Starts | Notes |
+|---|---|---|
+| `real_coverage:=true` | the real `coverage_server` instead of the stub | needs `/map`, TF `map -> base_link` and `nav:=true` (Nav2) |
+| `real_nodes:=true` | the real `escape_server` and `stuck_detector` instead of the stubs | implies `real_coverage`; node names and `lifecycle_core.yaml` are the same for both variants |
+| `sim_slowdown:=<f>` | no node | forwarded to nav, coverage, stuck/escape and the supervisor `escape_timeout_s` (default 1.0) |
 
-`coverage_server` (`vacuum_coverage.coverage_server_node`, executable `coverage_server`) is the real node behind
-`/myRobot/cover_room`. It sends each lane waypoint to Nav2 as a `NavigateToPose` goal and **publishes no
-velocity** (D-24, 005-R19): Nav2's `controller_server` drives on `/myRobot/mux/nav`, and `/myRobot/mux/coverage`
-stays reserved for the stub. It publishes `/myRobot/coverage/path`, `/myRobot/coverage/covered` and
-`/myRobot/telemetry/coverage_server`.
-
-- Parameters: exactly the `coverage_server` block of `contracts/topics.yaml` (the "stub only" ones are not declared).
-  Robot radius, tool radius, lane spacing and `margin_m` are placeholders until the robot profile exists; the
-  speeds belong to the Nav2 controller configuration, not to this node.
-- Slow simulator: `coverage.launch.py sim_slowdown:=<factor>` (default `1.0`, nothing overridden) multiplies
-  `waypoint_timeout_s`, `coverage_timeout_s` and `resume_window_s` (`core/slowdown.py`, defaults read from
-  `CoverageConfig`). Use the same factor as on `nav.launch.py`; at 0.09x real time use about 11.
-- Constants, not parameters (the contract lists none yet): TF frames `map` and `base_link`.
-- Goals are rejected while there is no `/map`, no TF, no `/navigate_to_pose` server (005-R36), an unknown
-  `room_id` (the room topics wait for the Room messages of spec 003, so any non-empty `room_id` is unknown for now)
-  or another goal is running. `configure` and `activate` never wait for Nav2 (core starts before nav, 005-R35).
-- Result: success at `covered_ratio >= 0.95`; degraded success (`success=true`, `covered_ratio` below 0.95) from
-  0.70; failure below that, on too many skipped waypoints or on `coverage_timeout_s`.
-- Lifecycle: a redundant or impossible transition (activate while active, configure while configured) answers
-  `success=false` and the node keeps running (test `test_R27_redundant_lifecycle_transitions...`). Recorded
-  result: Lyrical's rclpy already does that; Jazzy's rclpy raises out of the `change_state` service callback, which
-  ended the process (seen in the launch test). The node overrides the callback to catch it, and `main` spins with
-  `spin_resilient` as a backstop, so lifecycle manager retries are safe on both distros.
-- Pose sampling: `covered_ratio` credits the cells under the poses read from TF by a 50 Hz timer of its own
-  (`POSE_PERIOD_S`), not by the decision loop. Hops up to `max_pose_gap_m` (1 m, constant of `CoverageRun`) are
-  bridged with a straight segment; a longer jump credits only its end. Robot speed times the largest gap between
-  samples must stay under 1 m (0.2 m/s real robot: no issue). Telemetry reports `pose_samples`, `max_pose_hop_m`,
-  `max_poll_gap_s` and `unbridged_hops` to check it.
-- Run alone: `ros2 launch vacuum_coverage coverage.launch.py` (autostart configure + activate); needs `/map`,
-  TF `map -> base_link` and a `NavigateToPose` server (the tests use fakes).
-- Tests: `test_coverage_run.py` (pure), `test_coverage_server_node.py` (in-process rclpy with a fake Nav2) and
-  `test_coverage_launch.py` (launch_testing). ROS_DOMAIN_ID is drawn from 1-5 by `test/conftest.py`,
-  disjoint from the other packages (allocation table in `test/conftest.py`).
-
-Test: `cd src/vacuum_coverage && PYTHONPATH=../vacuum_mapping python3 -m pytest test`.
-
-## Node details: `stuck_detector` and `escape_server` (T508, T509, T513)
-
-Real nodes behind the stubs of `vacuum_stubs`, same node names, topics, action and service (005-R26).
-`launch/stuck_escape.launch.py` runs the pair alone (`autostart:=false` leaves them unconfigured for
-`lifecycle_manager_core`); it sets `escape_server` `outcome: auto` (005-R33). `skeleton.launch.py` is not wired yet.
-
-- `stuck_detector` (`StuckCore` + `core/sensor_cache.py`): command on `/myRobot/cmd_vel`, odometry, laser, TF
-  `map -> base_link` (odometry pose plus a WARN when TF is missing), optional bumper, `~/trigger` kept. Parameters:
-  the `stuck_detector` block of the contract. Publishes nothing but `StuckEvent` and telemetry.
-- `escape_server` (`EscapeSession` in `core/escape_session.py` around `EscapeScript`): publishes ONLY on
-  `/myRobot/mux/escape` at `publish_rate_hz`; front and rear clearance from the live `/scan`; the scan geometry is
-  the live laser's (full circle from -pi if none was received). Goal timeout `goal.timeout_s` or
-  `default_timeout_s`. No odometry (or older than 1 s) fails the goal without driving blind.
-- Goal status: success and failure are both `SUCCEEDED` with `result.success`; cancel is `CANCELED`;
-  deactivation and shutdown are `ABORTED`. Every end publishes one zero `Twist` (only if the robot was commanded)
-  and then goes silent; `twist_mux` releases the input at its 0.5 s timeout.
-- `outcome`: `auto` (script) or the stub behaviours `succeed`, `fail`, `hang` (reverse, turn, then the outcome;
-  `hang` holds a zero command until cancel or timeout).
-- Tests use ROS domains 1-5 (this package), one context per test, serialized by colcon with the other tests of the
-  package; `test/world_fixtures.py` is a fake odometry and laser world that obeys only `mux/escape`.
+- **Run alone:** `ros2 launch vacuum_coverage coverage.launch.py` (autostart configure + activate; needs `/map`, TF and a `NavigateToPose` server) and `stuck_escape.launch.py` (`autostart:=false` leaves both unconfigured for `lifecycle_manager_core`; sets `escape_server` `outcome: auto`, 005-R33). Test: `cd src/vacuum_coverage && PYTHONPATH=../vacuum_mapping python3 -m pytest test`.
+- **Slow simulator:** `sim_slowdown` multiplies `waypoint_timeout_s`, `coverage_timeout_s` and `resume_window_s` (`core/slowdown.py`); use the factor of `nav.launch.py` (about 11 at 0.09x real time).
+- **Constants, not parameters:** TF frames `map` and `base_link` for the coverage pose.
+- **Goal rejection (005-R36):** no `/map`, no TF, no `/navigate_to_pose` server, an unknown `room_id` (any non-empty id is unknown until the Room messages of spec 003 exist) or another goal running. `configure` and `activate` never wait for Nav2 (005-R35).
+- **Result:** success at `covered_ratio >= 0.95`; degraded success (`success=true`, ratio below 0.95) from 0.70; failure below that, on too many skipped waypoints or on `coverage_timeout_s`.
+- **Pose sampling:** a 50 Hz timer (`POSE_PERIOD_S`) credits the cells under TF poses; hops up to `max_pose_gap_m` (1 m, constant of `CoverageRun`) are bridged by a straight segment, longer jumps credit only their end. Telemetry reports `pose_samples`, `max_pose_hop_m`, `max_poll_gap_s`, `unbridged_hops`.
+- **`stuck_detector`:** reads TF `map -> base_link` (WARN when missing) and an optional bumper; publishes only `StuckEvent` and telemetry.
+- **`escape_server`:** scan geometry is the live laser's (full circle from -pi if none yet); goal timeout `goal.timeout_s` or `default_timeout_s`; no odometry (or older than 1 s) fails the goal. Success and failure are both `SUCCEEDED` with `result.success`; cancel is `CANCELED`; deactivation and shutdown are `ABORTED`. Every end publishes one zero `Twist` (only if the robot was commanded), then silence. `outcome` `succeed`, `fail`, `hang` (holds a zero command until cancel or timeout) are the stub behaviours.
+- **Test domains:** ROS_DOMAIN_ID 1-5 drawn by `test/conftest.py`, one context per test; `test/world_fixtures.py` is a fake odometry and laser world that obeys only `mux/escape`.
