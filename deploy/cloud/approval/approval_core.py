@@ -26,6 +26,7 @@ WEIGHTS_FORMAT = "vacuum-escape-policy/1"
 MAX_REASON_CHARS = 500
 MAX_EVAL_BYTES = 256 * 1024
 MAX_EVAL_DEPTH = 32
+NO_EVAL_SHA = "no sha256 in eval.json"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 
@@ -50,13 +51,14 @@ class Candidate:
 
     @property
     def claimed_sha256(self) -> str:
-        """The sha256 that eval.json says it was made for; "" when eval.json makes no claim (hand-written ones)."""
+        """The sha256 that eval.json says it was made for; "" when it names none (the twin job always writes it)."""
         return (self.eval_doc or {}).get("sha256", "")
 
     @property
     def mismatch(self) -> bool:
-        """eval.json names other weights than the candidate holds (a well-formed claim; malformed ones are a problem)."""
-        return not self.problem and self.claimed_sha256 not in ("", self.sha256)
+        """eval.json is not bound to these weights: it names other ones or none (malformed ones are a problem).
+        The sha256 binds an evaluation to weights; it does not authenticate the evaluation."""
+        return not self.problem and self.claimed_sha256 != self.sha256
 
     @property
     def passed(self) -> bool:
@@ -173,7 +175,8 @@ def approve(store, table, cand: Candidate, approver: str, now_iso: str, log) -> 
     if cand.problem:
         raise ApprovalError(cand.problem)
     if cand.mismatch:
-        raise ApprovalError("the sha256 in eval.json differs from the sha256 of the weights: it evaluated other weights")
+        raise ApprovalError("no sha256 in eval.json: it is not bound to these weights" if not cand.claimed_sha256 else
+                            "the sha256 in eval.json differs from the sha256 of the weights: it evaluated other weights")
     if not cand.passed:
         raise ApprovalError('the candidate did not pass: "pass" is false')
     item = _item(cand, approver, now_iso, override=False, reason="")
@@ -202,11 +205,13 @@ def approve_override(store, table, cand: Candidate, approver: str, reason: str, 
               "reason": reason, "eval": finite(cand.eval_doc)}
     if cand.mismatch:
         record["sha256_mismatch"] = {"eval": cand.claimed_sha256, "weights": cand.sha256}
+        if not cand.claimed_sha256:
+            record["sha256_mismatch"]["note"] = NO_EVAL_SHA
     log.warning("OVERRIDE approval of a candidate below the criterion or with an eval sha256 mismatch: %s", json.dumps(record, sort_keys=True))
     store.put(OVERRIDE_RECORD_KEY, json.dumps(record, sort_keys=True, indent=1, allow_nan=False).encode("utf-8"))
     _publish(store, cand)
     item = _item(cand, approver, now_iso, override=True, reason=reason)
     if cand.mismatch:
-        item["sha256_mismatch"] = cand.claimed_sha256
+        item["sha256_mismatch"] = cand.claimed_sha256 or NO_EVAL_SHA
     table.put_item(item)
     return item

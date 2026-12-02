@@ -34,7 +34,7 @@ def _action(cand: Candidate, token: str) -> str:
     if cand.passed:
         return (f'<p>Result: pass</p><form method="post" action="/approve">{_hidden(run_id=cand.run_id, token=token)}'
                 '<button type="submit">Approve</button></form>')
-    why = "eval.json is for other weights (sha256 differs)" if cand.mismatch else "below the criterion (pass is false)"
+    why = "eval.json is not bound to these weights (sha256 differs or is missing)" if cand.mismatch else "below the criterion (pass is false)"
     return (f'<p><strong>Result: {why}</strong></p>'
             f'<p><a href="/override?run_id={html.escape(cand.run_id)}">Manual override...</a></p>')
 

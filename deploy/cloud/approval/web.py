@@ -3,8 +3,9 @@
 Every request needs HTTP basic auth. The browser repeats those credentials on cross-site posts, so each form also carries
 a token: an HMAC (per-process key) over the action, the run id and the digests of the weights and of eval.json. A forged
 form has no valid token, and a candidate that changed after the page was shown is refused. A token starts with a random
-nonce (16 hex digits) that the HMAC covers, and it is single use: once an approval with it succeeded, the same POST is
-refused. The used nonces live in memory; the key is per process, so a restart invalidates every token anyway.
+nonce (16 hex digits plus 8 of expiry time) that the HMAC covers, and it is single use: once an approval with it succeeded, the same POST is
+refused; it also expires after TOKEN_TTL_S. The used nonces live in memory and are pruned on expiry; the key is per process,
+so a restart invalidates every token anyway and the dashboard must run as a single replica.
 """
 import base64
 import binascii
@@ -12,6 +13,7 @@ import hashlib
 import hmac
 import secrets
 import threading
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 
@@ -19,6 +21,7 @@ import approval_core as core
 import pages
 
 MAX_BODY_BYTES = 16 * 1024
+TOKEN_TTL_S = 15 * 60
 
 
 @dataclass
@@ -41,13 +44,14 @@ def parse_basic(header: str | None):
 
 
 class Dashboard:
-    def __init__(self, store, table, user: str, password: str, now_fn, log, key: bytes | None = None):
+    def __init__(self, store, table, user: str, password: str, now_fn, log, key: bytes | None = None, clock=time.time):
         if not user or not password:
             raise ValueError("the approval dashboard needs a user and a password")
         self.store, self.table, self.now_fn, self.log = store, table, now_fn, log
         self._user, self._password = user.encode("utf-8"), password.encode("utf-8")
         self._key = key or secrets.token_bytes(32)
-        self._used = set()              # nonces of tokens that already approved something
+        self._clock = clock
+        self._used = {}                 # nonce -> expiry of the token that already approved something
         self._lock = threading.Lock()   # two approvals must not interleave the weights and the sidecar
 
     def _authenticated(self, header: str | None):
@@ -59,12 +63,13 @@ class Dashboard:
         return pair[0] if user_ok and password_ok else None
 
     def _mac(self, nonce: str, action: str, cand: core.Candidate) -> str:
+        """`nonce` is the 24 leading hex digits of a token: 16 of random and 8 of expiry time."""
         message = "\n".join((nonce, action, cand.run_id, cand.sha256, cand.eval_sha256)).encode("utf-8")
-        return hmac.new(self._key, message, hashlib.sha256).hexdigest()[:48]
+        return hmac.new(self._key, message, hashlib.sha256).hexdigest()[:40]
 
     def token(self, action: str, cand: core.Candidate) -> str:
-        """64 hex digits: a fresh nonce, then the first 48 of the HMAC over the nonce and the content."""
-        nonce = secrets.token_hex(8)
+        """64 hex digits: fresh random, expiry (epoch seconds), then 40 of the HMAC over both and the content."""
+        nonce = secrets.token_hex(8) + "%08x" % int(self._clock() + TOKEN_TTL_S)
         return nonce + self._mac(nonce, action, cand)
 
     def handle(self, method: str, target: str, authorization: str | None, body: bytes = b"") -> Response:
@@ -101,12 +106,16 @@ class Dashboard:
         return Response(200, pages.override_form(cand, self.token("override", cand)))
 
     def _checked(self, action: str, form: dict) -> tuple:
-        """The candidate as it is now, with the nonce of its token,, only if the form was issued by this process for exactly this content."""
+        """The candidate as it is now and the nonce of its token, only if this process issued the form for exactly this
+        content, not more than TOKEN_TTL_S ago and not used before."""
         cand = core.load_candidate(self.store, form.get("run_id", ""))
         token = form.get("token", "")
-        nonce = token[:16]
-        valid = len(token) == 64 and hmac.compare_digest(token[16:].encode("utf-8"), self._mac(nonce, action, cand).encode("ascii"))
-        if not valid or nonce in self._used:
+        nonce = token[:24]
+        now = self._clock()
+        self._used = {n: exp for n, exp in self._used.items() if exp >= now}   # an expired token cannot be replayed anyway
+        valid = len(token) == 64 and hmac.compare_digest(token[24:].encode("utf-8"), self._mac(nonce, action, cand).encode("ascii"))
+        expiry = int(nonce[16:], 16) if valid else 0
+        if not valid or expiry < now or nonce in self._used:
             raise core.ApprovalError("the form is stale, already used or not from this dashboard: reload the candidates")
         return cand, nonce
 
@@ -114,7 +123,7 @@ class Dashboard:
         with self._lock:
             cand, nonce = self._checked("approve", form)
             core.approve(self.store, self.table, cand, user, self.now_fn(), self.log)
-            self._used.add(nonce)
+            self._used[nonce] = int(nonce[16:], 16)
         return Response(200, pages.message_page("Approved", f"{cand.run_id} is the approved policy."))
 
     def _override(self, form, user) -> Response:
@@ -124,6 +133,6 @@ class Dashboard:
         with self._lock:
             cand, nonce = self._checked("override", form)
             core.approve_override(self.store, self.table, cand, user, form.get("reason", ""), self.now_fn(), self.log)
-            self._used.add(nonce)
+            self._used[nonce] = int(nonce[16:], 16)
         return Response(200, pages.message_page("Approved by override", f"{cand.run_id} was approved although it is below "
                                                 "the criterion. The override is recorded."))

@@ -60,7 +60,7 @@ def add(store, run_id, passed=True, weights=None, eval_bytes=None, sidecar=None)
     store.objects[base + "escape_policy.json"] = weights
     store.objects[base + "escape_policy.json.sha256"] = sidecar or f"{hashlib.sha256(weights).hexdigest()}  escape_policy.json\n".encode()
     if eval_bytes is None:
-        eval_bytes = json.dumps({"pass": passed, "policy": {"success_rate": 0.61}, "script": {"success_rate": 0.8}}).encode()
+        eval_bytes = json.dumps({"pass": passed, "sha256": hashlib.sha256(weights).hexdigest(), "policy": {"success_rate": 0.61}, "script": {"success_rate": 0.8}}).encode()
     store.objects[base + "eval.json"] = eval_bytes
     return weights
 
@@ -144,7 +144,7 @@ def test_r16_override_records_who_when_reason_numbers_and_warns(world, caplog):
     record = json.loads(store.objects["approved/escape_policy.json.override.json"])
     assert record == {"override": True, "run_id": "run1", "sha256": hashlib.sha256(weights).hexdigest(), "approver": "owner",
                       "time": NOW, "reason": "RL is go",
-                      "eval": {"pass": False, "policy": {"success_rate": 0.61}, "script": {"success_rate": 0.8}}}
+                      "eval": {"pass": False, "sha256": hashlib.sha256(weights).hexdigest(), "policy": {"success_rate": 0.61}, "script": {"success_rate": 0.8}}}
     assert store.objects["approved/escape_policy.json"] == weights
     assert [r for r in caplog.records if r.levelno == logging.WARNING and "OVERRIDE" in r.getMessage()]
     (item,) = table.items
@@ -464,13 +464,55 @@ def test_r16_approval_refuses_an_eval_made_for_other_weights(world):
     assert store.writes == [] and table.items == []
 
 
-def test_r16_approval_accepts_a_matching_or_absent_eval_sha256(world):
+def test_r16_approval_accepts_a_matching_eval_sha256(world):
     store, table = world
-    weights = add(store, "run1")
-    add(store, "run2", eval_bytes=eval_with(hashlib.sha256(b'{"format": "vacuum-escape-policy/1", "run": "run2"}').hexdigest()))
-    approve(store, table, "run1")                 # hand-written eval.json without a sha256 stays accepted
-    approve(store, table, "run2")
-    assert weights and len(table.items) == 2
+    add(store, "run1")
+    approve(store, table, "run1")
+    assert len(table.items) == 1
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_r16_an_eval_without_sha256_is_not_bound_to_the_weights(world, passed):
+    store, table = world
+    add(store, "run1", eval_bytes=json.dumps({"pass": passed}).encode())
+    cand = core.load_candidate(store, "run1")
+    assert not cand.passed and cand.overridable
+    with pytest.raises(core.ApprovalError, match="no sha256"):
+        approve(store, table, "run1")
+    assert store.writes == []
+    override(store, table, "run1", "hand-written evaluation")
+    record = json.loads(store.objects["approved/escape_policy.json.override.json"])
+    assert record["sha256_mismatch"] == {"eval": "", "weights": cand.sha256, "note": "no sha256 in eval.json"}
+    assert table.items[0]["sha256_mismatch"] == "no sha256 in eval.json"
+
+
+def test_r16_a_retry_after_a_failure_in_the_middle_of_an_override_is_consistent(world):
+    store, table = world
+    weights = add(store, "run1", passed=False)
+    store.fail_put = "approved/escape_policy.json"
+    with pytest.raises(OSError):
+        override(store, table, "run1")
+    store.fail_put = None
+    override(store, table, "run1")
+    record = json.loads(store.objects["approved/escape_policy.json.override.json"])
+    assert store.objects["approved/escape_policy.json"] == weights and record["sha256"] == hashlib.sha256(weights).hexdigest()
+    assert len(table.items) == 1
+
+
+def test_r16_a_token_expires_and_the_used_nonces_do_not_grow_forever(world):
+    store, table = world
+    add(store, "run1")
+    clock = [1000.0]
+    dash = web.Dashboard(store, table, "owner", "s3cret", lambda: NOW, log, clock=lambda: clock[0])
+    old = form_token(dash.handle("GET", "/", AUTH).body)
+    clock[0] += web.TOKEN_TTL_S + 1
+    assert post(dash, "/approve", run_id="run1", token=old).status == 409
+    token = form_token(dash.handle("GET", "/", AUTH).body)
+    assert post(dash, "/approve", run_id="run1", token=token).status == 200
+    assert len(dash._used) == 1
+    clock[0] += web.TOKEN_TTL_S + 1
+    post(dash, "/approve", run_id="run1", token="0" * 64)   # any request prunes what can no longer be replayed
+    assert dash._used == {}
 
 
 @pytest.mark.parametrize("sha", ["0" * 64, "", "xyz", "ab" * 31, 12, None, ["ab" * 32]])
