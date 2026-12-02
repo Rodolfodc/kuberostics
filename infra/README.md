@@ -67,10 +67,10 @@ tools/k3s.sh -n vacuum-cloud create secret generic mosquitto-passwd --from-file=
 
 ## Detector Pod assumptions (to confirm with the detector owner)
 
-- Executable `ros2 run vacuum_detection detector` (the detector node, not yet in the repo), node name `detector_cloud`, parameter `model`
-  (a weights path under `/weights`). `model` is not in `contracts/topics.yaml` yet; the owner of the contract should add it.
+- Executable `ros2 run vacuum_detection detector` (the node is in `src/vacuum_detection`; started by `docker/detector/run-cloud.sh`), node name
+  `detector_cloud`, parameter `model` (a weights path under `/weights`). `model` is not in `contracts/topics.yaml` yet; the owner of the contract should add it.
 - `livenessProbe` is `docker/detector/liveness.sh`: the node is in the ROS graph. A heartbeat from the detector would be a better probe.
-- Until the detector node lands the image builds and the Pod would crash-loop: that is expected, not a deployment defect.
+- The Pod also needs the YOLO weights (see above); without them `configure` fails and the Pod restarts. Not verified here: no Pod was started for this edit.
 
 ## Cloud cycle storage and ingestion (spec 009b, `enable_cloud_sync`)
 
@@ -97,7 +97,22 @@ tools/k3s.sh -n vacuum-cloud create job --from=cronjob/trap-generator trap-gener
 - The ingestion service uses the MinIO root credentials of this local cluster (a scoped service account is future work).
 - Tests: `scripts/test-cloud-services.sh` (unit, Docker), `scripts/check-cloud-live.sh` (plain Docker, no cluster).
 
-## Not built (blocked)
+## Approval dashboard (009b-R16)
 
-Training Job, digital twin, approval dashboard, LLM agent and the `aws` module are not scaffolded (spec 009b T935, T936, 009c).
-Training depends on spec 008 and on D-11 (steps per second, not settled for in-sim RL).
+Part of `enable_cloud_sync`. Before `apply`, create its Secret (keys `username`, `password`) and build and import its image:
+
+```bash
+printf 'Password: '; read -rs APPROVAL_PASS; echo
+printf 'username=<user>\npassword=%s\n' "$APPROVAL_PASS" |
+  tools/k3s.sh -n vacuum-cloud create secret generic approval-credentials --from-env-file=/dev/stdin
+unset APPROVAL_PASS
+docker build -f deploy/cloud/approval/Dockerfile -t vacuum-cloud-approval:local .
+k3d image import -c kuberostics vacuum-cloud-approval:local
+tools/k3s.sh -n vacuum-cloud port-forward deployment/approval 8080:8080      # http://127.0.0.1:8080
+```
+
+## Not built
+
+The LLM agent and the `aws` module are not scaffolded. The training and twin Job templates exist (`scripts/render-job.sh`) and so do
+their entry points `rl/scripts/train_job.py` and `rl/scripts/twin_job.py` and the image recipe `rl/cloud.Dockerfile` (spec 009b
+T939, T940 are still unchecked in `tasks.md`; no Job run is recorded in the repository).

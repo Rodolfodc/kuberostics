@@ -25,11 +25,14 @@ Using Spec Kit is optional.
 
 ## Status
 
-| Spec | Status |
+All specs in `specs/` are drafts for review; task progress is in each `tasks.md`.
+
+| Area | On `main` |
 |---|---|
-| 000-system | draft for review |
-| 001-skeleton | draft for review |
-| 009a-offload | draft for review |
+| Robot (`src/`) | supervisor, safety, bringup with a stub skeleton, coverage with scripted escape, mapping and room nodes, detection, simulator bridges, docking (spec 012, `vacuum_dock`), cloud sync, contract tests |
+| Learned escape (`rl/`) | 2D training and evaluation; not wired into the robot, not checked in CoppeliaSim |
+| Cloud (`deploy/`, `infra/`) | detector offload and cloud-cycle services for a local k3d cluster |
+| Not yet | SLAM, LLM agent |
 
 ## Working with Claude Code
 
@@ -53,7 +56,7 @@ scripts/setup_env.sh            # installs what is missing (asks for sudo) and v
 scripts/setup_env.sh --check    # only verifies, installs nothing
 ```
 
-It installs apt packages, Docker, the Docker images (`osrf/ros:jazzy-desktop-full`, `ros:lyrical-ros-base`, `minlag/mermaid-cli`),
+It installs apt packages, Docker, the Docker images (`IMAGES_ALL` in `scripts/setup_env.sh`),
 kubectl, k3d, terraform, the firewall for ports 23000-23099, CoppeliaSim 4.10.0, the `.venv` (`requirements.txt`) and the
 third-party code (`deps.repos`). The *House* scene (`scene_house.ttt`) lives outside the repository: put it one folder
 above the project root. Dependencies of the ROS packages are tracked in their `package.xml` files and installed by rosdep
@@ -61,6 +64,8 @@ inside the containers. To build and test:
 
 ```bash
 scripts/test-docker.sh            # Jazzy and Lyrical, each in a clean container
+scripts/check-cloud.sh            # validate Terraform and manifests, no cluster
+rl/run.sh python -m pytest        # tests of rl/
 scripts/render-diagrams.sh        # regenerate docs/diagrams/render/*.svg
 ```
 

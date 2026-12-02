@@ -1,0 +1,23 @@
+# Budget and data of the cloud training and twin Jobs (009b-R14, R15). The world and the algorithm settings come from
+# the two base configs of the current best policy (PPO, then the evolution strategy on the argmax); only what a Job
+# changes is here. Job limits: 4 CPUs, 4 GiB, 6 h for training; 2 CPUs, 1 h for the twin (deploy/k8s/*.yaml.tpl).
+env_config: env_v1.yaml
+robot_config: robot.yaml
+ppo_base: ppo_v1_footprint_base_link_full_val.yaml
+es_base: es_base_link.yaml
+
+traps:
+  trap_fraction: 0.5           # share of the training and validation episodes that start in a train trap
+  max_traps: 500               # per side of the split, in name order
+
+total_minutes: 330             # the strategy gets at most what PPO leaves of this; the Job is killed at 360
+ppo:
+  total_timesteps: 1000000     # about 40 min with synthetic scenarios; a 200-disc trap steps about 4 times slower
+es:
+  generations: 200
+  max_minutes: 150             # whichever comes first, and within total_minutes
+val_episodes: 1000             # checkpoint selection (validation seeds, train traps only)
+
+twin:
+  target_episodes: 800         # per strategy, spread over the held-out traps
+  max_episodes_per_trap: 50

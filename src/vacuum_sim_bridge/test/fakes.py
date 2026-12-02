@@ -13,6 +13,9 @@ class FakeSim:
         self.rgb = None
         self.depth = None
         self.fail = False
+        self.signals = {}
+        self.int_signals = {}
+        self.cleared = []
 
     def _check(self):
         if self.fail:
@@ -57,3 +60,16 @@ class FakeSim:
     def handle_vision_sensor(self, handle):
         self._check()
         self.handled = getattr(self, 'handled', []) + [handle]
+
+    def read_float_signal(self, name):
+        self._check()
+        return self.signals.get(name)
+
+    def clear_signal(self, name):
+        self._check()
+        self.cleared.append(name)
+        self.signals.pop(name, None)
+
+    def set_int_signal(self, name, value):
+        self._check()
+        self.int_signals[name] = value

@@ -73,3 +73,26 @@ def test_003_R05_a_scan_is_added_after_a_small_turn_so_the_matcher_always_starts
         params = yaml.safe_load(f)['slam_toolbox']['ros__parameters']
     assert params['minimum_travel_heading'] <= 0.1
     assert params['minimum_travel_heading'] <= COARSE_SEARCH_ANGLE / 3
+
+
+def _params():
+    with open(CONFIG) as f:
+        return yaml.safe_load(f)['slam_toolbox']['ros__parameters']
+
+
+def test_003_R05_a_scan_is_processed_during_an_in_place_turn():
+    # measured in the simulator: with 0.2 m no scan is processed while the robot turns, and the first one after the
+    # turn faces away from the graph and the matcher returns the edge of its window (map -> odom yaw 0.366)
+    assert _params()['minimum_travel_distance'] <= 0.02
+
+
+def test_003_R05_scan_buffer_and_loop_chain_cover_the_same_distance_as_at_a_spacing_of_0_2_m():
+    # scans every 0.02 m instead of every 0.2 m: counts of scans must grow 10x or the window shrinks to 0.2 m
+    p = _params()
+    assert p['scan_buffer_size'] * p['minimum_travel_distance'] >= 2.0
+    assert p['loop_match_minimum_chain_size'] * p['minimum_travel_distance'] >= 1.0
+
+
+def test_003_R05_loop_closure_needs_a_strong_match_before_it_moves_the_map():
+    p = _params()
+    assert p['loop_match_minimum_response_coarse'] >= 0.5 and p['loop_match_minimum_response_fine'] >= 0.6

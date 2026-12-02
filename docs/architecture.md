@@ -34,7 +34,7 @@ flowchart TB
     BRIDGES["ZeroMQ bridges (2025S2)<br/>laser · camera · odometry · wheels"]
     PERC["Perception<br/>SLAM · rooms · detection · selector · projector"]
     ZR["Transport to the cloud<br/>rmw_zenoh or Zenoh bridge (Q-06)"]
-    MQB["MQTT bridge<br/>(optional, at the dock only)"]
+    MQB["cloud_sync (MQTT, HTTP)<br/>(optional, at the dock only)"]
   end
 
   subgraph HOST["Host"]
@@ -86,7 +86,7 @@ flowchart TB
   end
 
   subgraph LMOPT["lifecycle_manager_optional"]
-    MQB["MQTT bridge"]
+    MQB["cloud_sync<br/>(cloud:=true)"]
   end
 
   subgraph LMNAV["lifecycle_manager_nav (Q-09, started after core by lifecycle_sequencer)"]
@@ -182,7 +182,9 @@ flowchart LR
   class SLAM planned
 ```
 
-## 4. Cloud and asynchronous cycle (spec 009b, planned)
+## 4. Cloud and asynchronous cycle (spec 009b)
+
+Code for `cloud_sync`, the ingestion, trap generator and approval services and the training and twin jobs is on `main`; no end-to-end run of this cycle is recorded here (T937). `escape_server` does not load a policy on `main` (T812, PR #77).
 
 Stuck events are spooled on the robot and go up only at the dock (CHARGED), ingestion stores and indexes them, the trap generator (and the optional LLM agent, spec 009c) fill the trap pool, the owner's training Job produces a candidate, the 2D digital twin evaluates it on held-out traps (D-33), the dashboard approves a passing candidate, and `cloud_sync` downloads the weights with a conditional request and drops them as a file that `escape_server` loads under its own CHARGED gate (D-32). Source: `docs/diagrams/a4-cloud-async-cycle.mmd`.
 
@@ -348,7 +350,9 @@ sequenceDiagram
   Note over SEL: stamp ≤ watermark → dropped_watermark<br/>(no duplicate on the map)
 ```
 
-## 9. Flow: dock synchronization (spec 009b, planned)
+## 9. Flow: dock synchronization (spec 009b)
+
+`cloud_sync` is on `main`; the `escape_server` side of this flow is not (T812, PR #77), and no end-to-end run is recorded here.
 
 Only in CHARGED. Spooled stuck events go up over MQTT QoS 1 (removed after PUBACK) and weights come down with If-None-Match (304 when nothing changed); the new pair is renamed into `policy_path` and `escape_server` loads it itself (008-R16, D-32). Source: `docs/diagrams/f5-dock-sync.mmd`.
 
@@ -388,7 +392,7 @@ sequenceDiagram
 
 Three managers of our own (core, nav, optional) plus the unchanged IA368II one. With `with_sequencer:=true` the plain
 `lifecycle_sequencer` starts the managers that have nodes in order (core, then nav with `nav:=true`; the optional
-manager is not launched while empty) and shuts the started ones down in reverse with `stop_guard` last; by default
+manager is launched only with `cloud:=true`, for `cloud_sync`) and shuts the started ones down in reverse with `stop_guard` last; by default
 the core and nav managers autostart on their own. Which nodes are lifecycle or plain, and why:
 `docs/lifecycle-managers.md`. Source: `docs/diagrams/lifecycle-managers.mmd`.
 
@@ -422,8 +426,8 @@ flowchart TB
     BT["bt_navigator"]:::life
   end
 
-  subgraph OPT["3. lifecycle_manager_optional · not launched by the skeleton (an empty node list aborts)"]
-    MQ["cloud_sync (spec 009b, planned)<br/>only with cloud:=true"]:::planned
+  subgraph OPT["3. lifecycle_manager_optional · launched by the skeleton only with cloud:=true (an empty node list aborts)"]
+    MQ["cloud_sync (spec 009b)<br/>only with cloud:=true"]:::life
   end
 
   subgraph NOMGR["Lifecycle nodes outside the skeleton managers"]
@@ -436,7 +440,7 @@ flowchart TB
   LAUNCH --> SEQ
   SEQ -- "1. startup, wait is_active" --> CORE
   CORE -- "2. then (nav:=true), wait is_active" --> NAV
-  NAV -. "3. then, when it has nodes" .-> OPT
+  NAV -. "3. then, with cloud:=true" .-> OPT
   SG --> ACT --> SUP
   PL --> CT
   BT --> CT
@@ -459,5 +463,4 @@ Deployment view and the main sequences as built, with planned parts in grey. Sou
 | End of cleaning, docking, sync (sync planned) | `docs/diagrams/built-so-far-seq4-dock-sync.mmd` | `docs/diagrams/render/built-so-far-seq4-dock-sync.svg` |
 | Ordered shutdown | `docs/diagrams/built-so-far-seq5-shutdown.mmd` | `docs/diagrams/render/built-so-far-seq5-shutdown.svg` |
 
-`docs/diagrams/built-so-far-tooling.mmd`, `end-to-end-architecture.mmd` and `end-to-end-sequence.mmd` were not refreshed
-in this change and may lag behind the code.
+These diagrams were not refreshed in this change: `built-so-far.mmd` and `built-so-far-seq4-dock-sync.mmd` still show the cloud sync as planned, although `cloud_sync` is on `main` (`cloud:=true`), and `built-so-far-tooling.mmd` may also lag behind the code.

@@ -17,6 +17,7 @@ from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
+from sensor_msgs.msg import BatteryState  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 from vacuum_interfaces.action import CoverRoom, Escape  # noqa: E402
 from vacuum_interfaces.msg import Notification, Submode  # noqa: E402
@@ -49,6 +50,7 @@ class Peer(Node):
         self.notifications = []
         self.dock_requests = 0
         self.pub_mode = self.create_publisher(String, '/myRobot/behaviour/mode', QOS)
+        self.pub_battery = self.create_publisher(BatteryState, '/myRobot/battery_state', QOS)
         self.create_subscription(Submode, '/myRobot/behaviour/submode', self._on_submode, QOS)
         self.create_subscription(Notification, '/myRobot/notifications', self.notifications.append, 10)
         cb = ReentrantCallbackGroup()
@@ -172,8 +174,8 @@ def test_005_R30_cover_failure_notifies_warn_and_requests_docking(system):
     assert wait_for(lambda: peer.dock_requests == 1)
 
 
-def test_005_R30_dock_timer_expiry_notifies_error_and_sends_no_goal(system):
-    _, peer = system(dock_request_timeout_s=0.5)
+def test_005_R30_dock_timer_expiry_notifies_error_keeps_retrying_and_sends_no_goal(system):
+    _, peer = system(dock_request_timeout_s=0.5, dock_retry_period_s=60.0)
     start_covering(peer)
     peer.finish_cover(True)
     assert wait_for(lambda: (Notification.ERROR, 'DOCK_REQUEST_FAILED') in peer.codes())
@@ -182,7 +184,11 @@ def test_005_R30_dock_timer_expiry_notifies_error_and_sends_no_goal(system):
     assert peer.cover_goals == 1
     assert peer.submode.submode == 'NONE'
     assert peer.codes().count((Notification.ERROR, 'DOCK_REQUEST_FAILED')) == 1
-    assert peer.dock_requests == 3                      # T520: first request plus two resends, then give up
+    # owner: retried indefinitely; attempts 1 to 3 wait dock_request_timeout_s, the 4th (sent with the report) waits
+    # dock_retry_period_s, so no 5th request and no second report within the test
+    assert wait_for(lambda: peer.dock_requests == 4)
+    peer.settle()
+    assert peer.dock_requests == 4
 
 
 def test_005_R30_autodocking_before_the_timer_cancels_it(system):
@@ -219,3 +225,26 @@ def test_005_R30_rows_are_off_by_default_and_the_001_behaviour_holds(system):
     assert peer.submode.submode == 'COVERING'
     assert peer.dock_requests == 0
     assert peer.codes() == []
+
+
+def test_005_R30_battery_at_the_threshold_cancels_coverage_and_requests_docking_once(system):
+    """battery_dock_threshold: /myRobot/battery_state is read by the node, goes through the dock-when-idle path."""
+    sup, peer = system(dock_request_timeout_s=60.0, battery_dock_threshold=0.5)
+    start_covering(peer)
+    assert wait_for(lambda: peer.pub_battery.get_subscription_count() >= 1), 'supervisor never subscribed'
+    # the battery is republished (5 Hz in the real server): condition wait on the effect, one message per try
+    def publish_until_requested():
+        peer.pub_battery.publish(BatteryState(percentage=0.45))
+        return peer.dock_requests >= 1
+    assert wait_for(publish_until_requested)
+    assert wait_for(lambda: (Notification.WARN, 'BATTERY_LOW_DOCK') in peer.codes())
+    assert wait_for(lambda: peer.submode.submode == 'NONE')
+    for _ in range(3):
+        peer.pub_battery.publish(BatteryState(percentage=0.40))
+        peer.settle(1)
+    assert peer.dock_requests == 1
+    assert peer.cover_goals == 1
+    assert sup._machine.snapshot()['battery_dock_requests'] == 1
+    # (above the threshold and disabled are covered without ROS in test_battery_dock.py: this package is at the
+    # 30 domains of its range with this one node test, see conftest.py)
+

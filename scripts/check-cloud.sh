@@ -5,6 +5,7 @@
 #   3. checks the policy rules in scripts/check_cloud_manifests.py (livenessProbe on every container, no privileged or
 #      hostPath, no secret values, R19 allow-lists = the two perception topics of contracts/topics.yaml, nothing with mux or
 #      cmd_vel) and validates each rendered object with kubeconform (-strict).
+#   4. renders the training and twin Job templates with scripts/render-job.sh and checks them the same way.
 # Usage: scripts/check-cloud.sh [--update-lock]   (--update-lock rewrites infra/.terraform.lock.hcl for linux and macOS)
 # Rendered output goes to .tf-render/ (gitignored). The repo is mounted read-only except infra/ for --update-lock.
 set -euo pipefail
@@ -57,6 +58,14 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$REPO":/repo:ro -v "
 echo ">> policy checks and object split ($PY_IMG)"
 docker run --rm --user "$(id -u):$(id -g)" -v "$REPO":/repo:ro -v "$OUT":/out "$PY_IMG" python3 -I /repo/scripts/check_cloud_manifests.py \
   /out /repo/specs/000-system/contracts/topics.yaml /repo/deploy/bridge
+
+echo ">> training and twin Job templates (009b-R14, R15)"
+mkdir -p "$OUT/objects/jobs"
+for kind in training twin; do
+  TF_IMG="$TF_IMG" PY_IMG="$PY_IMG" "$REPO/scripts/render-job.sh" "$kind" 20261201-120000_check >"$OUT/objects/jobs/$kind.json"
+done
+docker run --rm --user "$(id -u):$(id -g)" -v "$REPO":/repo:ro -v "$OUT":/out:ro "$PY_IMG" python3 -I /repo/scripts/check_cloud_manifests.py \
+  --jobs /out/objects/jobs
 
 echo ">> kubeconform ($KUBECONFORM_IMG)"
 docker run --rm -v "$OUT":/out:ro "$KUBECONFORM_IMG" -strict -summary -kubernetes-version 1.31.0 /out/objects
