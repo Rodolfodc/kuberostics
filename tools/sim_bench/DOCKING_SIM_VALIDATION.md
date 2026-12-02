@@ -1,5 +1,66 @@
 # Docking in CoppeliaSim: validation results (spec 012)
 
+## Final validation on `feat/dock` 79c7888 (2026-12-01, evening)
+
+Code: PR #94 branch merged with `origin/feat/dock` 79c7888 (merge commit, no rebase), Jazzy (`nav2dev:jazzy`), stock
+configuration (collision detection on, `sim_slowdown` 11 in bridges, beacon and dock launches; read back: `beam_hold_s` 5.5,
+`signal_timeout_s` 6.6, `transform_tolerance` 1.1, `external_detection_timeout` 11, `dock_feedback_stale_s` 110,
+`undock_timeout_s` 660), CoppeliaSim 4.10.0 GUI mode with the display off, free map, ground-truth odometry. Local-only
+(Art. V). Machine: load 4.0 to 4.4, llama-server up, two unrelated containers besides the two untouched ones; real-time
+factor about 0.17 (26 wall s for 4.5 sim s). Raw logs: ignored `.sim/dockrun/final*`.
+
+**Verdict:** the acceptance run D-45 passes (5/5), the three supervisor cycles pass, and the closing undock completed for
+the first time. The simulator does not stop the robot at the House walls (see below), so no run proves wall behaviour.
+
+| Scenario | Result |
+|---|---|
+| D-45: 5 docks from poses A, B, C, A, B (undock limit 60 s) | dock 5/5, 0 retries, 0 StuckEvent; end lateral offset <= 12 mm, yaw <= 0.011 rad, sensor distance 0.068 to 0.090 m; 60 to 89 wall s (10.9 to 15.3 sim s) |
+| Undocks after them, plus one from the fresh docked start | 6/6 SUCCEEDED, 25 to 27 wall s, end 0.96 to 1.02 m out; no TF gap (largest `detected_pose` gap 0.41 s) |
+| Supervisor cycle 1 (start, undock, cover, battery 0.50, dock, CHARGING, CHARGED, start, undock) | pass; closing undock SUCCEEDED (26.9 wall s) |
+| Cycle 2, same, `stop` about 10 s wall (4 s requested; the service call itself takes 3 to 4 s) after the closing `start` | pass: undock cancelled at 0.48 m, dock goal sent, DockRobot succeeded, ends 0.13 m from the dock point, CHARGED |
+| Cycle 3, battery crossing 0.50 right after the undock (closing `start` sent 2 s after the CHARGING flip) | pass: the undock completed (SUCCEEDED), then AUTODOCKING, CHARGING at 0.388 m, DockRobot succeeded, CHARGED. The supervisor does not interrupt a running undock; it waits |
+| CHARGING flip, sensor distance to the dock point | 0.384, 0.384, 0.405 (first docks), 0.388 (cycle 3 second dock), 0.394 (cycle 2 after stop) |
+| Docked guard | in every undock window of the three cycles (6 windows) no `cmd_vel` motion without a `mux/docking` command |
+| Zero-beam ratio, docked and static (150 s, `cmd_vel` and `mux/docking` all zero) | 0 of 544 strengths were 0.0 (was 34 %); rate 3.6 Hz |
+| Undock from a docked pose (fresh, plus first undock after each restart, 4 samples) | 4/4, no TF gap |
+
+Notes. During the dock approach 35 to 53 % of strengths are 0.0 because the robot is outside the beam wedge; that is not the
+earlier torn-reading defect (undocks: 0 of 5 zero). The "static" robot drifted 2.3 cm in x in 150 s with nothing commanded
+(contact with the dock). `docking_server` reported a stale `NO_BEACON` ("seen 216 s ago") before the first goal, harmless.
+
+### Interference and integrity (read this before trusting older numbers)
+
+The owner stopped and restarted the simulation by hand in the GUI during the first cycle 2 run (log kept as
+`final_cycle2_invalid.out`). That run, which showed an undock stuck for 33 s, is invalid; the simulator was restarted from a
+fresh copy of the scene, the scene prepared again and the stack restarted, and cycle 2 was repeated. A later cycle 2 start
+was also stopped by me on the coordinator's request for the wall test (`final_cycle2_aborted.out`). The matrix and cycle 1 ran
+before the interference.
+
+### Walls do not stop the robot (scene data, found by the wall test)
+
+Test: after a clean stack restart, teleop `linear.x` 0.2 m/s on `/myRobot/mux/teleop` from world (2.0, 4.3), heading +y, into
+the kitchen north wall (the dock base sits on it at y 5.386). The y position advanced at a constant 0.2 m/s (about 0.2 m per
+sim s) from 4.40 to 6.63 and never slowed: it crossed the wall and went 1.2 m beyond it, x unchanged. Nothing was applied
+except the stock wheel bridge; collision detection exists only in the Nav2 dock controller, so "on" and "off" are the same
+here and were not run separately.
+
+Read-only inspection through the Remote API: robot body `/myRobot`, wheels, bumper: respondable, dynamic (static 0);
+dynamics engine Bullet (0), step 0.05 s. `/house/walls`, `/house/floor` and `/house/roof` are **static and NOT respondable**
+(mask 0xffff). Of the 50 `/house` shapes only `Closet`, `dinertable` and the two `Cupboard` boards are respondable. The
+wheel bridge moves the robot by joint velocity (`vacuum_sim_bridge/sim_client.py` lines 194 and 195, `setJointTargetVelocity`,
+not by setting poses), so a respondable wall would block it.
+
+Likely cause: scene data, the respondable flag of the `/house/walls` shape (and the robot model is fine). It is not bridge
+code. Smallest fix: set `/house/walls` respondable in the scene working copy (a non-convex mesh; check that Bullet accepts
+it) or add wall boxes; not done here (scene and editor are read-only for this task). The earlier "undock overlaps house
+geometry" results (matrix 2 below) are the same phenomenon: the House shapes never stop the robot, so that overlap does not
+come from the dock controller. Stuck detection and the escape behaviour cannot be validated in the simulator until walls
+are respondable, and the wall interaction of coverage on the free map is unexercised.
+
+Not run: `dock_strategy:=ia368ii`, Lyrical, a map with the house walls, Nav2 inflation at the pocket.
+Procedure: the earlier steps, then `dock_cycle_run.py LABEL --variant plain|stop|battery` (after `dock_run_restart.sh`) for the
+cycles, and `PREFIX=final RUNS="A1 B1 C1 A2 B2" UNDOCK_LIMIT=60 dock_run_matrix.sh` for D-45.
+
 ## Re-validation after the fixes (2026-12-01)
 
 Code: `feat/dock` aa1848a, stock configuration (no container patch; collision detection on), Jazzy (`nav2dev:jazzy`),
