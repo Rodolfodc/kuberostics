@@ -152,8 +152,8 @@ def supervisor_escape_timeout(entities, factor):
     context.launch_configurations['sim_slowdown'] = factor
     params = node._Node__parameters
     assert len(params) == 1
-    (key, value), = params[0].items()
-    assert perform_substitutions(context, list(key)) == 'escape_timeout_s'
+    values = {perform_substitutions(context, list(key)): value for key, value in params[0].items()}
+    value = values['escape_timeout_s']
     return float(text(value.value if hasattr(value, 'value') else value, context))
 
 

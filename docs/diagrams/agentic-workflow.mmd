@@ -1,0 +1,18 @@
+flowchart TD
+  H([Human owner]) -->|task, decisions| O[Orchestrator: main session]
+  O -->|owner chosen by path| A{Owner agent}
+  A -->|specs, docs| AR[architect]
+  A -->|src/vacuum_*| RD[ros-dev]
+  A -->|docker, CI, scripts, infra| DO[devops]
+  A -->|tools/sim_bench, sim.sh| SO[sim-operator]
+  A -->|rl/| RL[rl-trainer]
+  AR & RD & DO & SO & RL --> W[Own git worktree + branch from origin/main]
+  W --> T[TDD: tests cite requirement IDs; commits cite task ID]
+  T --> P[Push + draft PR, base main]
+  P --> R{Reviewer gate, read-only, fresh context}
+  R -->|CHANGES_REQUESTED: file:line, requirement, owner| A
+  R -->|3 rounds without approval| H
+  R -->|APPROVED| H
+  H -->|merges| M[(main)]
+  G[[Guardrails: permissions, protect.sh hook, wrappers sim.sh k3s.sh tf.sh, two-distro CI gate]] -.-> W
+  L[Local LLM llama.cpp: chores and drafts only] -.-> O

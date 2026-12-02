@@ -67,10 +67,10 @@ tools/k3s.sh -n vacuum-cloud create secret generic mosquitto-passwd --from-file=
 
 ## Detector Pod assumptions (to confirm with the detector owner)
 
-- Executable `ros2 run vacuum_detection detector` (the detector node, not yet in the repo), node name `detector_cloud`, parameter `model`
-  (a weights path under `/weights`). `model` is not in `contracts/topics.yaml` yet; the owner of the contract should add it.
+- Executable `ros2 run vacuum_detection detector` (the node is in `src/vacuum_detection`; started by `docker/detector/run-cloud.sh`), node name
+  `detector_cloud`, parameter `model` (a weights path under `/weights`). `model` is not in `contracts/topics.yaml` yet; the owner of the contract should add it.
 - `livenessProbe` is `docker/detector/liveness.sh`: the node is in the ROS graph. A heartbeat from the detector would be a better probe.
-- Until the detector node lands the image builds and the Pod would crash-loop: that is expected, not a deployment defect.
+- The Pod also needs the YOLO weights (see above); without them `configure` fails and the Pod restarts. Not verified here: no Pod was started for this edit.
 
 ## Cloud cycle storage and ingestion (spec 009b, `enable_cloud_sync`)
 
@@ -113,5 +113,6 @@ tools/k3s.sh -n vacuum-cloud port-forward deployment/approval 8080:8080      # h
 
 ## Not built
 
-The LLM agent and the `aws` module are not scaffolded. The training and twin Job templates exist (`scripts/render-job.sh`), but
-their entry points and image do not (spec 009b T939, T940).
+The LLM agent and the `aws` module are not scaffolded. The training and twin Job templates exist (`scripts/render-job.sh`) and so do
+their entry points `rl/scripts/train_job.py` and `rl/scripts/twin_job.py` and the image recipe `rl/cloud.Dockerfile` (spec 009b
+T939, T940 are still unchecked in `tasks.md`; no Job run is recorded in the repository).

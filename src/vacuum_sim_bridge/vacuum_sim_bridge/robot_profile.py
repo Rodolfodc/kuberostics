@@ -13,6 +13,7 @@ from typing import Callable, Dict, List, Optional
 
 import yaml
 
+from vacuum_sim_bridge.dock_profile import DockProfile, DockProfileError, split_dock_keys
 from vacuum_sim_bridge.profile import profile_fields
 
 PROFILE_ONLY_KEYS = ('robot_radius_m',)
@@ -29,6 +30,7 @@ class LoadedProfile:
     values: Dict[str, object]     # the RobotProfile keys, lists for the tuple fields (as in the YAML)
     robot_radius_m: float
     path: str
+    dock: Optional[DockProfile] = None     # the optional `dock.*` block (spec 012, D-37); None without it
 
 
 def default_config_dir() -> str:
@@ -87,7 +89,9 @@ def _type_ok(value, default) -> bool:
 
 def validate(params: dict, source: str = 'profile') -> LoadedProfile:
     """Checks a `ros__parameters` dict (011-R02): exactly the RobotProfile keys plus robot_radius_m, right types,
-    robot_radius_m > 0, drive_mode known."""
+    robot_radius_m > 0, drive_mode known; plus the optional all-or-nothing `dock.*` block (012, D-37)."""
+    params, dock_keys = split_dock_keys(params)
+    dock = _validate_dock(dock_keys, source)
     fields = dict(profile_fields())
     expected = set(fields) | set(PROFILE_ONLY_KEYS)
     missing, extra = sorted(expected - set(params)), sorted(set(params) - expected)
@@ -105,7 +109,16 @@ def validate(params: dict, source: str = 'profile') -> LoadedProfile:
     if params['drive_mode'] not in DRIVE_MODES:
         raise ProfileError(f'{source}: drive_mode must be one of {DRIVE_MODES}, got {params["drive_mode"]!r}')
     values = {k: (list(params[k]) if isinstance(d, tuple) else params[k]) for k, d in fields.items()}
-    return LoadedProfile(values, float(radius), source)
+    return LoadedProfile(values, float(radius), source, dock)
+
+
+def _validate_dock(dock_keys: dict, source: str) -> Optional[DockProfile]:
+    if not dock_keys:
+        return None
+    try:
+        return DockProfile.from_dock_keys(dock_keys)
+    except DockProfileError as exc:
+        raise ProfileError(f'{source}: {exc}') from exc
 
 
 def load_profile(path: str, log: Optional[Callable[[str], None]] = None) -> LoadedProfile:
