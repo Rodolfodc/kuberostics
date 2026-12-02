@@ -38,13 +38,14 @@ slam_toolbox:
     transform_publish_period: 0.05
     restamp_tf: false
     throttle_scans: 1
-    minimum_time_interval: 0.5
+    minimum_time_interval: 0.1
     map_update_interval: 2.0
     stack_size_to_use: 40000000
 
-    # A scan is added after this much motion (the upstream 0.5 is coarse for an indoor robot of radius 0.18 m).
+    # A scan is added after this much motion (the upstream 0.5 is coarse for an indoor robot of radius 0.18 m). The heading
+    # of 0.1 rad keeps the matcher's start within a third of coarse_search_angle_offset even in a fast in-place turn.
     minimum_travel_distance: 0.2
-    minimum_travel_heading: 0.2
+    minimum_travel_heading: 0.1
     use_scan_matching: true
     use_scan_barycenter: true
     scan_buffer_size: 10
