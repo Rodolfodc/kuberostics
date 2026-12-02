@@ -33,7 +33,7 @@ All nodes are `LifecycleNode`s (managers: `lifecycle_manager_core`, or `lifecycl
 | `dock_pose_estimator` | `/myRobot/dock/detected_pose` | `geometry_msgs/PoseStamped` | out | docked-base pose for the stock plugin |
 | `dock_pose_estimator` | `/myRobot/telemetry/dock_pose_estimator` | `diagnostic_msgs/DiagnosticArray` | out | telemetry |
 | `dock_monitor` | `/myRobot/dock/_action/status`, `.../feedback`, `/myRobot/undock/_action/status`, result services | `action_msgs/GoalStatusArray`, feedback, get_result | in / client | derive goal events and error codes |
-| `dock_monitor` | `/myRobot/telemetry/dock_monitor` | `DiagnosticArray` | out | strategy telemetry, named dependency errors |
+| `dock_monitor` | `/myRobot/telemetry/docking_server` | `DiagnosticArray` | out | strategy telemetry, named dependency errors |
 | `dock_stub` (as `docking_server`) | `/myRobot/dock`, `/myRobot/undock` | `nav2_msgs/action/DockRobot`, `UndockRobot` | action server | stub strategy, no motion |
 | `dock_stub` | strength topic | `Float32` | in | contact detection |
 
