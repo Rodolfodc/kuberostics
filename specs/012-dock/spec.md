@@ -527,19 +527,16 @@ Requirements below are unchanged: an unmet one is recorded here, not weakened.
   `SingleThreadedExecutor`), T1206 (conformance fake world on its own thread) and T512/T513 (005-R34: cancel sent before
   any log; test fake on its own executor; budget unchanged). Jazzy full run showed 5 failures in `vacuum_bringup`,
   `vacuum_coverage` and `vacuum_mapping` (load-sensitive graph tests, also flaky on `main`); not re-confirmed.
-- **Not run in the simulator:** the fixes after `aa1848a`. The D-45 acceptance (5 of 5 docks from 3 start poses, Jazzy
-  only) is not met.
+- **Simulator, measured (Jazzy only, stock configuration, solid House walls):** D-45 passed with 5 of 5 docks and 5 of 5
+  undocks (one dock needed a retry), supervisor cycles passing, CHARGING flip at about 0.39 m, zero-beam ratio 0 of 544
+  (`tools/sim_bench/DOCKING_SIM_VALIDATION.md`, branch `chore/sim-dock-validation`, head `dd546dc`). Earlier results were
+  obtained with permeable walls and prove nothing about walls.
+- **Still open:** Lyrical and `dock_strategy:=ia368ii` not run in the simulator; 012-R59 (`StuckEvent` during the return dock
+  goal); the supervisor ignores stuck events while docked and idle (by design, `dock_rows.py:268-270`); teleop (priority
+  100) masks escape (80).
 - **012-R05 (C06) is not met by the stock server on deactivation.** Deactivating `docking_server` during staging does not
   cancel its `NavigateToPose` goal; cancelling the dock goal does. `dock_strategy_check` reports FAIL
   (`conformance.KNOWN_STOCK_FINDINGS`). No exemption is recorded; it needs a decision of the owner.
-- **Simulator validation is partial: not validated.** Last run: Jazzy only, on commit `aa1848a`
-  (`tools/sim_bench/DOCKING_SIM_VALIDATION.md`, branch `chore/sim-dock-validation`, PR #94). Isolated goals: 6 of 6 docks
-  and 6 of 6 undocks (undock limit 60 s). Supervisor cycle to CHARGED 2 of 2, but its closing undock never completed on
-  stock limits; undock from the docked start succeeded 2 of 3 times. Not run: Lyrical, a map with the house walls, Nav2
-  inflation at the pocket, `dock_strategy:=ia368ii`. The later fixes up to `58dd581` (`f695ad5` and
-  `3254b72`, beam hold, 012-R34; `f35f50f`, `25ede65` and `120f6eb`, supervisor, 012-R55, R58, R59, R63) have **not**
-  been run in the simulator. The acceptance of D-45 (Q-33) is not
-  met.
 
 ## Definition of done
 
