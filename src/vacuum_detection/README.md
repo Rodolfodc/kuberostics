@@ -51,7 +51,7 @@ Single source: `specs/000-system/contracts/topics.yaml` (topics and `parameters`
 | | `input_topic`, `output_topic` | `/camera`, rgb_throttled compressed | topics |
 | `detector` | `backend` | `ultralytics` (or `null`) | model backend |
 | | `weights` | `yolo11n.pt` local, `yolo11x.pt` cluster | weights or path |
-| | `device`, `score_threshold`, `iou_threshold`, `image_size`, `max_detections` | see `detector_node.py` | inference settings |
+| | `device`, `score_threshold`, `iou_threshold`, `image_size`, `max_detections` | `cpu`, 0.25, 0.45, 640, 100 | inference settings |
 | | `input_type`, `input_topic`, `output_topic`, `telemetry_rate_hz` | `image`, ... | `image` or `compressed` |
 | `projector` | `detections_topic`, `depth_topic`, `map_topic`, `output_topic` | `/myRobot/perception/detections`, `/camera_depth`, `/topologic_map`, `/detections_markers` | topics |
 | | `target_frame`, `camera_frame` | `map`, empty (detection header) | frames |

@@ -25,7 +25,7 @@ Docking (spec 012) as a pluggable strategy behind the Nav2 action pair `/myRobot
 
 All nodes are `LifecycleNode`s (managers: `lifecycle_manager_core`, or `lifecycle_manager_nav` for the stock server). Contract: `specs/000-system/contracts/topics.yaml`.
 
-| Node | Name | Type | Direction | Purpose |
+| Node | Topic / interface | Type | Direction | Purpose |
 |---|---|---|---|---|
 | `dock_pose_estimator` | `/myRobot/charging_base/strengthSignal` | `std_msgs/Float32` (profile `ia368ii`) | in | beam strength, 0.0 = no beam |
 | `dock_pose_estimator` | `/myRobot/charging_base/relativeAngle` | `std_msgs/Float32` | in | beam angle |
@@ -58,7 +58,14 @@ The stock server runs with the remaps in `launch_support.DOCKING_REMAPS`: `cmd_v
 - `dock_config.scale_timeouts` multiplies the wall-clock timeouts named in the manifest by `sim_slowdown` (>= 1, finite) for a slow simulator.
 - The dock plugin is `SimpleNonChargingDock`: the charging plugin refuses to undock a server that has not docked since its start, and the robot starts docked. It reads no battery state. This differs from the text of 012-R16 and C13b and needs a spec amendment. Consequence: an `UndockRobot` goal always backs out, also when the robot is not in the dock.
 - Known finding of the stock server (`conformance.KNOWN_STOCK_FINDINGS`, reported as FAIL): deactivating it during staging does not cancel its `NavigateToPose` goal (012-R05, C06); cancelling the dock goal does.
-- Conformance rows not run are listed in `conformance.NOT_IMPLEMENTED` and printed as SKIP, never as passed.
+- `dock_strategy_check` prints SKIP, never PASS, for each row of `conformance.NOT_IMPLEMENTED` that did not run (`strategy_check.report`). Which rows run depends on the strategy, see the table below. The name is misleading: C06 to C09, C12, C13, C17, C21 to C23 and C26 are implemented (in `checks_*` and `conformance.py`) and appear in the dict only so the stub reports them as skipped.
+
+| Strategy | Runs (`conformance.run_checks`) | Rows | SKIP |
+|---|---|---|---|
+| `stub` | `_graph_checks` | C01 to C05, C10, C11, C13b, C14, C20, C26 | C06 to C09, C12, C13, C17, C21 to C23 (stock server only), C25 |
+| `opennav` | `_server_checks` | all of the above plus C06 to C09, C10b, C12, C13, C13a, C17, C21 to C23 | C25 (and C26 when `topics.yaml` is unreachable) |
+| `ia368ii` | none (no `docking_server`, goal disabled) | C18 only | not applicable |
+
 - `dock_stub` rules: a dock goal succeeds when the beam strength is fresh (`signal_timeout_s`), else it ends with `FAILED_TO_DETECT_DOCK` (904) after `initial_perception_timeout`; goals are rejected while inactive.
 
 ## Tests
@@ -78,4 +85,4 @@ Spec 012 (`specs/012-dock`): 012-R01 to R78, decisions D-37 to D-45; D-13 (unsta
 | `UndockRobot` while not docked | still backs out (non-charging plugin) | accepted; amend 012-R16 in the spec |
 | Motion from a strategy node | would break the mux rules | publish only `/myRobot/mux/docking`; `dock_stub` publishes none |
 | `beacon:=ia368ii` with a dock-goal strategy | random beam values | use `beacon:=sim` |
-| Conformance row list | tables in older docs may lag `NOT_IMPLEMENTED` | trust the code (unclear from code which rows run today) |
+| Conformance row list | tables in older docs may lag the code | trust `conformance.py`; the stub/`opennav` split is in "How it works" |

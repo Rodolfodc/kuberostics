@@ -21,7 +21,7 @@ The importable code of the docking strategy package: lifecycle nodes, launch hel
 | `launch_support.py` | decision, strategy nodes with remaps, manager node lists, generated parameter file; imports `launch_ros` lazily | `decide`, `strategy_nodes`, `manager_groups`, `write_server_params`, `package_exists` | launch helper |
 | `strategy_check.py` | entry point `dock_strategy_check`; report and exit code | `main`, `report` | test tooling |
 | `conformance.py` | harness (starts the strategy as a subprocess), row selection, `NOT_IMPLEMENTED`, `KNOWN_STOCK_FINDINGS` | `Harness`, `run_checks` | test tooling |
-| `checks_interface.py`, `checks_bounds.py`, `checks_staging.py`, `checks_errors.py`, `checks_contract.py` | conformance rows (C01/C03/C04/C14, C08/C09/C11/C13b, C06/C07, C21 to C23, C26) | one function per row | test tooling |
+| `checks_interface.py`, `checks_bounds.py`, `checks_staging.py`, `checks_errors.py`, `checks_contract.py` | conformance rows: `checks_interface` C01, C03, C04, C14, C17; `checks_bounds` C08, C09, C10b, C11, C13b; `checks_staging` C06, C07; `checks_errors` C21 to C23; `checks_contract` C26 (C02, C05, C10, C11, C12, C13, C13a, C13b, C20 are in `conformance.py`) | one function per row | test tooling |
 | `check_graph.py`, `check_result.py` | graph helpers (transitions, parameters, goals); the `CheckResult` record | `Goal`, `CheckResult` | test tooling |
 | `dock_world_adapter.py`, `fake_nav.py` | fake world and fake `NavigateToPose` on their own nodes/threads | `DockWorldAdapter`, `FakeNavigateToPose` | test tooling |
 
