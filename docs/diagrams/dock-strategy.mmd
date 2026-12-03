@@ -1,0 +1,43 @@
+%% Dock strategy selection and wiring (spec 012, D-40 to D-45), as in src/vacuum_dock (README and decide_launch). One argument selects the strategy; every strategy serves the same two Nav2 actions.
+flowchart TB
+  classDef built fill:#d4edda,stroke:#2e7d32,color:#000
+  classDef third fill:#eeeeee,stroke:#777,color:#000,stroke-dasharray: 4 3
+  classDef data fill:#fff3cd,stroke:#b58900,color:#000
+
+  ARG(["dock_strategy:=opennav | stub | ia368ii<br/>on skeleton.launch.py or dock.launch.py"])
+  DEC{"decide_launch (D-45)<br/>can the strategy start?"}
+  FAIL(["explicit strategy that cannot start:<br/>launch fails with the reason"])
+  FALL(["implicit default opennav that cannot start:<br/>falls back to ia368ii with beacon:=ia368ii, ERROR log"])
+  MAN[("strategies/*.yaml manifest<br/>name, manager (nav or core), nodes,<br/>timeout_params x sim_slowdown, profile_adapter")]:::data
+
+  subgraph OPEN["opennav (default)"]
+    DS["docking_server<br/>stock Nav2 opennav_docking<br/>lifecycle_manager_nav"]:::third
+    EST["dock_pose_estimator<br/>beam strength and angle to docked-base pose<br/>lifecycle_manager_core"]:::built
+  end
+  subgraph STUB["stub (worked example)"]
+    DSTUB["dock_stub as docking_server<br/>never moves; succeeds on a fresh beam"]:::built
+  end
+  subgraph IA["ia368ii (baseline)"]
+    AD["IA368II autodocking_server<br/>no docking_server, no goal"]:::third
+  end
+
+  MON["dock_monitor<br/>common telemetry for any strategy"]:::built
+  SUP["supervisor<br/>DockRobot / UndockRobot goals<br/>(dock_goal_enabled from the manifest)"]:::built
+  MUX{{"twist_mux<br/>mux/docking 40"}}:::third
+  CHK["dock_strategy_check NAME<br/>conformance suite, fake kinematic world,<br/>no simulator"]:::built
+
+  ARG --> DEC
+  DEC -->|"no, explicit"| FAIL
+  DEC -->|"no, implicit"| FALL
+  DEC -->|"yes"| MAN
+  MAN --> OPEN
+  MAN --> STUB
+  MAN --> IA
+  EST -->|"/myRobot/dock/detected_pose"| DS
+  SUP -->|"/myRobot/dock, /myRobot/undock"| DS
+  SUP -->|"/myRobot/dock, /myRobot/undock"| DSTUB
+  DS -->|"Twist"| MUX
+  AD -->|"Twist"| MUX
+  MON -.->|"watches action status"| DS
+  CHK -.->|"probes over the ROS graph"| DS
+  CHK -.-> DSTUB

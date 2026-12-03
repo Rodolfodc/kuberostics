@@ -16,7 +16,7 @@ sequenceDiagram
   participant SEL as detection_selector (BUILT)
   participant PRJ as projector (BUILT)
   participant SEM as semantic node (3RD)
-  participant DCK as autodocking_server (PLANNED)
+  participant DCK as docking_server (opennav, spec 012) or autodocking_server (IA368II baseline)
   participant MQB as cloud_sync (BUILT, cloud:=true)
 
   rect rgb(235,245,240)
@@ -60,7 +60,7 @@ sequenceDiagram
     ESC->>MUX: /myRobot/mux/escape (Twist, priority 80 beats coverage 50)
     MUX->>WB: /myRobot/cmd_vel
   end
-  Note over ESC: the scripted escape is the base, an RL policy is a later add-on (PLANNED)
+  Note over ESC: the scripted escape is the default, strategy policy (opt-in) runs the learned policy first and falls back to the scripted sweep
   alt escape succeeds
     ESC-->>SUP: result succeeded
     SUP->>SUP: back to COVERING, new CoverRoom goal
@@ -81,7 +81,7 @@ sequenceDiagram
   BEH-->>SUP: mode = AUTODOCKING (battery low, simulated by myrobot_server)
   SUP->>SUP: cancels coverage, submode NONE
   SUP->>COV: cancel CoverRoom
-  DCK->>MUX: /myRobot/mux/docking (Twist, priority 40), docking behaviour PLANNED
+  DCK->>MUX: /myRobot/mux/docking (Twist, priority 40), docking behaviour BUILT (spec 012, opt-in dock_goal_enabled)
   MUX->>WB: /myRobot/cmd_vel
   BEH-->>SUP: mode = CHARGING, then CHARGED
   Note over SUP: outside CLEANING and AUTODOCKING the submode is NONE
@@ -92,7 +92,7 @@ sequenceDiagram
   BEH-->>MQB: mode = CHARGED
   MQB->>MQB: publish recorded stuck events (MQTT QoS 1), GET weights with If-None-Match
   alt new approved weights
-    MQB->>ESC: load new policy weights (file drop, escape_server side PLANNED, T812)
+    MQB->>ESC: new policy weights (file drop at policy_path, escape_server loads them itself only in CHARGED, T812)
   else unchanged or network down
     Note over MQB: tries again at the next dock, the robot never waits for the cloud to clean
   end
