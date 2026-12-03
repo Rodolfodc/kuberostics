@@ -2,8 +2,8 @@
 # One SLAM validation run in the container slamval-jazzy (local-only, Art. V). The simulator must be up and set up
 # (tools/sim.sh start with SIM_HEADLESS=0, bridge_live_setup.py). Usage: slam_val_run.sh NAME LOOP_CLOSING(true|false|default: shipped file unchanged) MIN_TRAVEL_DISTANCE [ROUTE]
 # Use a FRESH simulator for every run (tools/sim.sh stop + start + bridge_live_setup.py): stopSimulation on a running scene hangs the
-# Remote API. Overrides the two parameters in the INSTALLED copy of slam_toolbox.yaml inside the container (skeleton.launch.py does not
-# forward slam_params_file, only mapping.launch.py does); src/ is never edited. Results go to ~/vacuum_maps_val/NAME.*
+# Remote API. Overrides the two parameters in a modified COPY of slam_toolbox.yaml passed as slam_params_file (the skeleton
+# forwards it to mapping.launch.py); the shipped file and src/ are never edited. Results go to ~/vacuum_maps_val/NAME.*
 set -euo pipefail
 N="$1"; LOOP="$2"; MTD="$3"; ROUTE="${4:-rooms}"
 C=slamval-jazzy

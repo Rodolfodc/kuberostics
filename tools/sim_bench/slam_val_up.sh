@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the long-lived jazzy container "slamval-jazzy" (host network, domain 91, localhost discovery) with every src/vacuum_*
+# Starts the long-lived jazzy container "slamval-jazzy" (host network, domain 77 by default (SLAM_VAL_DOMAIN overrides), localhost discovery) with every src/vacuum_*
 # package of the worktree given as $1 built (read-only mount; copied inside). Local-only helper (Art. V) for the SLAM validation.
 # Usage: slam_val_up.sh WORKTREE
 set -euo pipefail

@@ -1,6 +1,6 @@
 # SLAM mapping in CoppeliaSim: validation of PR #95 (spec 003)
 
-Local-only (Art. V). Date 2026-12-01. Code under test: `feat/slam` 22a528d plain-merged with `chore/sim-walls-solid`
+Local-only (Art. V). Date 2026-12-01. Code under test (round 1, superseded): `feat/slam` 22a528d plain-merged with `chore/sim-walls-solid`; the current verdict is round 4 on `feat/slam` d8fc6cc, see the next section
 (PR #99, solid House walls at run time). CoppeliaSim 4.10.0, GUI mode with the display off, free scene copy under `.sim/`,
 robot model `myRobotLaserFixed.ttm`, bridges `sim_bridges.launch.py` (ground-truth odometry), Jazzy container
 (`osrf/ros:jazzy-desktop-full`, `ROS_DOMAIN_ID=55`; Fast DDS refuses domains above 232),
@@ -12,7 +12,7 @@ ground truth, logs ground truth, odometry and the `map -> my_robot_odom` TF) and
 
 ## Verdict (round 4, 2026-12-02, `feat/slam` d8fc6cc plain-merged; shipped defaults, no overrides)
 
-**Validated:** with the shipped defaults (`minimum_travel_distance` 0.05, `do_loop_closing` false, `correlation_search_space_dimension` 1.0) the
+**Usable result (strict criteria not validated):** with the shipped defaults (`minimum_travel_distance` 0.05, `do_loop_closing` false, `correlation_search_space_dimension` 1.0) the
 16-waypoint, 1223 s route gives a usable map: occupied-cell median 0.10 m to the House walls without alignment, no double walls, final SLAM pose 0.02 m
 from the ground truth, `/myRobot/map/save` works. **Not validated:** the strict TF criteria (yaw range under 0.05 rad and no step above 5 cm): the
 `map -> odom` TF still has a transient excursion at the north dead end of the narrow room (t+378 to 396 s), now up to 0.64 m (the window is 1.0 m, so
@@ -59,7 +59,7 @@ Scripts changed: `slam_val_up.sh` (domain from `SLAM_VAL_DOMAIN`, default 77), `
 
 ## Third round 2026-12-02 (feat/slam 162d747 plain-merged; `minimum_travel_distance` 0.02, `scan_buffer_size` 100, loop chain 50, loop responses 0.5/0.6)
 
-Same setup as the earlier rounds (Jazzy, own container `slamval-jazzy`, `ROS_DOMAIN_ID=91`, `sim_slowdown:=5`, ground-truth odometry, solid walls,
+Same setup as the earlier rounds (Jazzy, own container `slamval-jazzy`, `ROS_DOMAIN_ID=91` (the helper scripts now default to 77, override with `SLAM_VAL_DOMAIN`), `sim_slowdown:=5`, ground-truth odometry, solid walls,
 0.2 m/s and 0.6 rad/s, GUI mode with display off, fresh simulator per run, load 1.7 to 2.6, llama-server up). Route `rooms` of
 `slam_planned_drive.py` (16 waypoints, about 1240 wall s, 0 stuck events, so the stuck recovery still never fired). The parameters were overridden
 with `slam_params_file:=/out/slam_NAME.yaml` on the command line of `skeleton.launch.py` (it reaches the included `mapping.launch.py`; `src/` is
@@ -182,9 +182,13 @@ transition, t+350 s) with the 180 degree field of view, false loop closures (`lo
 
 Raw maps and logs stay outside the repository (`~/vacuum_maps_val`). Scripts added: `slam_planned_drive.py`.
 
-## Previous run (2026-12-01, kept for reference)
+## History: rounds 1 to 3 (all superseded by the round 4 verdict at the top; kept for reference)
 
-## Verdict
+> **Superseded by round 4.** The statements below describe earlier code (`minimum_travel_distance` 0.2, then 0.02) and
+> earlier conclusions. In particular the conclusion that the map does not meet its purpose, and the cause given for it,
+> are not the current verdict.
+
+### Round 1 verdict (superseded)
 
 The mapping plumbing works; the map quality does not meet its purpose in this run. **SLAM corrupted a perfect odometry**:
 the `map -> my_robot_odom` yaw went to 0.37 rad within 71 wall seconds, at the first in-place turn, and stayed between
