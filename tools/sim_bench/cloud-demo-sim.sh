@@ -255,8 +255,8 @@ leg2() {
   local sha mode="${LEG2:-restart}" L1="$L" L2 sp
   sha=$(cut -c1-12 "$L/cloud_approved_sha")
   if [ "$mode" = restart ]; then
-    L2="${L}b"
-    ( RUN="${RUN}b"; L="$L2"; mkdir -p "$L"; : >"$L/cloud_events.csv"
+    L2="${L}${LEG2_SUFFIX:-b}"
+    ( RUN="${RUN}${LEG2_SUFFIX:-b}"; L="$L2"; mkdir -p "$L"; : >"$L/cloud_events.csv"
       write_params "http://$(node_ip):$S3_PORT/policies/approved/escape_policy.json"
       ev leg2_start "stack restarted on the dock with the approved weights on the robot disk: cloud:=true strategy:=policy"
       CLOUD=1 STRATEGY=policy POLICY_PATH="$POLICY_C" RUN="$RUN" "$B/demo-sim.sh" stack )
@@ -268,7 +268,7 @@ leg2() {
     || die "the approved weights ($sha) were not loaded (see $L2/skeleton.log: cloud_sync and escape_server lines)"
   ( L="$L2"; ev policy_loaded "$(grep 'policy weights loaded' "$L2/skeleton.log" | tail -1 | sed 's/.*\]: //')" )
   sleep 2
-  python3 "$B/mission_scene_events.py" "$L2" >"$L2/scene_events2.log" 2>&1 &
+  python3 "$B/mission_scene_events.py" "$L2" ${BOX_ARGS:-} >"$L2/scene_events2.log" 2>&1 &
   sp=$!
   ( L="$L2"; ev operator_start "operator start (the same single button as leg 1); the box event runs again" )
   cx python3 /repo/tools/sim_bench/dock_live_ctl.py start
@@ -277,7 +277,7 @@ leg2() {
     && { sleep 25; echo "policy-served escape ended"; } || echo "timeout: no policy-served escape within the limit"
   kill "$sp" 2>/dev/null || true
   sleep 3
-  if [ "$mode" = restart ]; then python3 "$B/cloud_demo_verdict.py" "$L1" "$L2"; else verdict; fi
+  verdict
 }
 
 put_on_dock() {   # environment action through the Remote API: the robot is put back on the charging base pose (as mission_restart.sh does)
@@ -285,7 +285,7 @@ put_on_dock() {   # environment action through the Remote API: the robot is put 
   sleep 5
 }
 
-verdict() { python3 "$B/cloud_demo_verdict.py" "$L" $( [ -d "${L}b" ] && echo "${L}b" ); }
+verdict() { python3 "$B/cloud_demo_verdict.py" "$L" $(ls -d "${L}"[b-z] 2>/dev/null); }   # the run and its restarted stacks (RUNb, RUNc, ...)
 
 case "${1:-}" in
   auto)      preflight; up; leg1; ingest; train; approve; leg2 ;;

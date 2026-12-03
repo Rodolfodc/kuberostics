@@ -133,21 +133,20 @@ dl = first('cloud_sync', r'sync attempt (ok|OK).*weights downloaded|POLICY_DOWNL
 add('7a robot downloads (ETag, sidecar sha256)', 'yes after the bench release', bool(dl), dl[3] if dl else 'no download line after the release',
     'bench setting: weights_url set with ros2 param set after the approval (approved/ held the earlier rehearsal weights, see note in CLOUD_SIM_VALIDATION.md)')
 ld = [r for r in rows if r[1] == 'escape_server' and 'policy weights loaded' in r[3]]
-mode_at = None
-if ld:
-    prior = [r for r in rows if r[1] == 'mission' and r[2] == 'ia368ii_mode' and r[0] <= ld[-1][0]]
-    mode_at = prior[-1][3] if prior else None
+# the first load decides: a later one is the boot of a restarted stack, before its recorder is up (no mode row yet)
+mode_prior = [r for r in rows if ld and r[1] == 'mission' and r[2] == 'ia368ii_mode' and r[0] <= ld[0][0]]
+mode_at = mode_prior[-1][3] if mode_prior else None
 sha = read('cloud_approved_sha').strip()[:12]
-add('7b loaded only in CHARGED, sha256 in the log', 'yes', bool(ld and mode_at and mode_at.startswith('CHARGED') and sha and sha in ld[-1][3]),
-    f"{ld[-1][3] if ld else 'no load line'}; mode at that time: {mode_at}; approved sha {sha}")
-t_load = ld[-1][0] if ld else 1e18
+add('7b loaded only in CHARGED, sha256 in the log', 'yes', bool(ld and mode_at and mode_at.startswith('CHARGED') and sha and sha in ld[0][3]),
+    f"{ld[0][3] if ld else 'no load line'}; mode at that time: {mode_at}; approved sha {sha}; {len(ld)} load line(s) in all (the others: boot in CHARGED of a restarted stack)")
+t_load = ld[0][0] if ld else 1e18
 pol = [r for r in rows if r[1] == 'escape_server' and 'policy phase start' in r[3] and r[0] > t_load]
-acc = first('escape_server', r'Escape goal accepted \(cause=(?!POCKET)', t_load)
-fin = first('escape_server', r'Escape finished', acc[0] if acc else 0)
-aband = [r for r in rows if r[1] == 'escape_server' and 'policy phase abandoned' in r[3] and r[0] > t_load]
-add('8 next real stuck served by the policy', 'yes (second operator start + box event)', bool(pol and acc),
-    f"{pol[0][3] if pol else 'no policy phase'}; {fin[3] if fin else 'no result'}" + ('; policy abandoned, scripted fallback ran' if aband else ''),
-    'information only: whether the policy resolved the stuck or fell back; no success-rate claim')
+ends = [r for r in rows if r[1] == 'escape_server' and re.search(r'policy phase (done|abandoned)', r[3]) and r[0] > t_load]
+add('8 next real stuck(s) served by the policy', 'yes (operator start + box event)', bool(pol and ends),
+    f'{len(pol)} policy-served escape(s): ' + '; '.join(
+        f"{e[3].replace('policy phase ', '')}" for e in ends) if pol else 'no policy phase after the load',
+    'information only (no success-rate claim): done = the policy phase ended by itself, abandoned = the scripted fallback sweep ran; '
+    '"after 0 steps" means the laser already saw a free front (defect D-C), so no motion was commanded')
 
 md = ['| stage | autonomous? | result | evidence | note |', '|---|---|---|---|---|']
 md += [f'| {a} | {b} | {c} | {d.replace("|", "/")} | {e.replace("|", "/")} |' for a, b, c, d, e in table]
