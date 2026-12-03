@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
 from vacuum_supervisor.dock_rows import DockRows, dock_error_name  # noqa: F401 (re-exported)
+from vacuum_supervisor.resume_rule import ResumeAfterBatteryDock
 
 NONE = 'NONE'
 EXPLORING = 'EXPLORING'
@@ -58,7 +59,8 @@ class SubmodeMachine:
                  clock: Optional[Callable[[], float]] = None, dock_goal_enabled: bool = False,
                  start_docked: bool = False, dock_max_attempts: int = 2, dock_retry_delay_s: float = 3.0,
                  undock_max_attempts: int = 2, undock_retry_delay_s: float = 3.0,
-                 exit_pocket: bool = False, undock_retry_backoff: float = 1.0):
+                 exit_pocket: bool = False, undock_retry_backoff: float = 1.0,
+                 resume_after_battery_dock: bool = False):
         # explore_on_start enables the EXPLORING rows of spec 003-R14. Default false: spec 001 holds unchanged.
         self.explore_on_start = explore_on_start
         self.explored = False           # latched /myRobot/map/explored; only recorded
@@ -89,6 +91,7 @@ class SubmodeMachine:
         self._dock = DockRows(self, dock_goal_enabled, start_docked, dock_max_attempts, dock_retry_delay_s,
                               undock_max_attempts, undock_retry_delay_s, exit_pocket, undock_retry_backoff)
         self._log = logger if logger is not None else logging.getLogger(__name__)
+        self._resume = ResumeAfterBatteryDock(resume_after_battery_dock, lambda text: self._log.info(text))
         self.submode = NONE
         self.mode = ''
         self.reason = 'initial'
@@ -125,7 +128,8 @@ class SubmodeMachine:
         self._battery_mode(mode)
         ok = self._dock_request_ok() if mode == 'AUTODOCKING' else []
         pre = self._leave_cleaning(mode) if mode != 'CLEANING' else []     # 005-R30: clears coverage_blocked
-        return pre + ok + self._on_mode(mode)
+        resume = [Effect('request_resume') for _ in self._resume.on_mode(mode, self.locked)]     # 005-R40
+        return pre + ok + resume + self._on_mode(mode)
 
     def _on_mode(self, mode: str) -> List[Effect]:
         if self._dock.enabled:
@@ -298,6 +302,8 @@ class SubmodeMachine:
         """First request of a dock episode (shared by dock-when-idle and the battery rule)."""
         self.coverage_blocked = True
         self._dock_by_battery = by_battery
+        if by_battery:
+            self._resume.arm(why)
         self._dock_episode += 1
         self._dock_started = self._clock()
         self._dock_attempts = 1
