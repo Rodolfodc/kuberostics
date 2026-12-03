@@ -39,7 +39,7 @@ POLICY_H=$L/policy/escape_policy.json
 EV="$L/cloud_events.csv"                                # wall epoch, event, detail (written by this script only)
 k() { "$K3S" -n "$NS" "$@"; }
 now() { date +%s.%N; }
-ev() { mkdir -p "$L"; echo "$(now),$1,$2" >>"$EV"; echo "[$(date +%T)] $1 $2"; }
+ev() { mkdir -p "$L"; echo "$(now),$1,$2" >>"$L/cloud_events.csv"; echo "[$(date +%T)] $1 $2"; }
 die() { echo "FAIL: $*" >&2; exit 1; }
 node_ip() { docker inspect "k3d-kuberostics-server-0" --format '{{(index .NetworkSettings.Networks "k3d-kuberostics").IPAddress}}'; }
 load_secrets() { [ -f "$SECRETS/env" ] && [ -f "$SECRETS/robot-pw" ] || die "no secrets in $SECRETS (demo-k8s.sh up creates them; never commit them)"; . "$SECRETS/env"; }
@@ -130,7 +130,8 @@ $S3HEAD
 for p in sys.argv[1:]:
     for o in s3.Bucket("stuck-raw").objects.filter(Prefix="robot1/"+p):
         d=json.loads(get("stuck-raw",o.key))
-        print("MinIO stuck-raw/%s  %d bytes  modified %s  cause=%s beams=%d robot=%s stamp=%s" % (o.key,o.size,o.last_modified,d.get("cause"),len(d.get("scan_ranges",d.get("scan",[]))),d.get("robot"),d.get("stamp")))
+        print("MinIO stuck-raw/%s  %d bytes  modified %s  cause=%s beams=%d robot=%s stamp=%s" % (o.key,o.size,o.last_modified,d.get("cause"),len(d["scan"]["ranges"]),d.get("robot"),d.get("stamp")))
+    if [t for t in s3.Bucket("traps").objects.filter(Prefix="stuck/stuck_"+d["event_id"])]: print("trap generated from this event: traps/stuck/stuck_%s.json" % d["event_id"])
 print("stuck-rejected objects:", sum(1 for _ in s3.Bucket("stuck-rejected").objects.all()))
 PY
   k exec deploy/ingestion -- python3 -c "
@@ -235,32 +236,56 @@ PY
 
 release() {   # bench setting, see leg1: point the running cloud_sync at the real approved/ URL
   local ip; ip=$(node_ip)
-  cx ros2 param set /cloud_sync weights_url "http://$ip:$S3_PORT/policies/approved/escape_policy.json" | tee -a "$L/release.log"
+  local i   # the first ros2 CLI call after a quiet period can answer "Node not found" (cold daemon): retry
+  for i in 1 2 3 4 5 6; do
+    cx ros2 param set /cloud_sync weights_url "http://$ip:$S3_PORT/policies/approved/escape_policy.json" 2>&1 | tee -a "$L/release.log" | grep -q "Set parameter successful" && break
+    sleep 3
+  done
+  cx ros2 param get /cloud_sync weights_url | tee -a "$L/release.log" | grep -q "approved/escape_policy.json" || die "weights_url was not set on cloud_sync"
   ev weights_released "bench setting: ros2 param set /cloud_sync weights_url -> approved/ (the robot is CHARGED; the next attempt fetches)"
 }
 
 leg2() {
+  # LEG2=restart (default): the person restarts the robot ON THE DOCK (stack RUNb; weights and spool live on the robot disk under
+  #   /out/logs_$RUN, so the boot in CHARGED reloads them). Reason: after a long idle time on the dock (cloud training takes 10 min)
+  #   the simulated robot creeps away from the dock pose and the next undock fails with "Collision detected" (see CLOUD_SIM_VALIDATION.md).
+  # LEG2=inplace: same stack, weights downloaded and loaded while CHARGED; the robot is first put back on the dock pose through the
+  #   Remote API (environment action) before the operator start.
   load_secrets
-  local sha; sha=$(cut -c1-12 "$L/cloud_approved_sha")
-  release
-  echo "waiting for 'policy weights loaded: sha256 $sha' while the robot stays CHARGED"
-  timeout "${LOAD_TIMEOUT:-300}" bash -c "until grep -q 'policy weights loaded: sha256 $sha' '$L/skeleton.log'; do sleep 3; done" \
-    || die "the approved weights ($sha) were not loaded (see $L/skeleton.log: cloud_sync and escape_server lines)"
-  ev policy_loaded "$(grep 'policy weights loaded' "$L/skeleton.log" | tail -1 | sed 's/.*\]: //')"
+  local sha mode="${LEG2:-restart}" L1="$L" L2 sp
+  sha=$(cut -c1-12 "$L/cloud_approved_sha")
+  if [ "$mode" = restart ]; then
+    L2="${L}b"
+    ( RUN="${RUN}b"; L="$L2"; mkdir -p "$L"; : >"$L/cloud_events.csv"
+      write_params "http://$(node_ip):$S3_PORT/policies/approved/escape_policy.json"
+      ev leg2_start "stack restarted on the dock with the approved weights on the robot disk: cloud:=true strategy:=policy"
+      CLOUD=1 STRATEGY=policy POLICY_PATH="$POLICY_C" RUN="$RUN" "$B/demo-sim.sh" stack )
+  else
+    L2="$L"; release; put_on_dock
+  fi
+  echo "waiting for 'policy weights loaded: sha256 $sha' while the robot is CHARGED"
+  timeout "${LOAD_TIMEOUT:-300}" bash -c "until grep -q 'policy weights loaded: sha256 $sha' '$L2/skeleton.log'; do sleep 3; done" \
+    || die "the approved weights ($sha) were not loaded (see $L2/skeleton.log: cloud_sync and escape_server lines)"
+  ( L="$L2"; ev policy_loaded "$(grep 'policy weights loaded' "$L2/skeleton.log" | tail -1 | sed 's/.*\]: //')" )
   sleep 2
-  python3 "$B/mission_scene_events.py" "$L" >"$L/scene_events2.log" 2>&1 &
-  local sp=$!
-  ev leg2_start "operator start (the same single button as leg 1); the box event runs again"
+  python3 "$B/mission_scene_events.py" "$L2" >"$L2/scene_events2.log" 2>&1 &
+  sp=$!
+  ( L="$L2"; ev operator_start "operator start (the same single button as leg 1); the box event runs again" )
   cx python3 /repo/tools/sim_bench/dock_live_ctl.py start
   # the first escape after the start is the POCKET_EXIT one (not a policy goal); wait for the policy phase to end, then its result
-  timeout "${RUN_TIMEOUT:-1500}" bash -c "until grep -qE 'policy phase (done|abandoned)' '$L/skeleton.log'; do sleep 3; done" \
+  timeout "${RUN_TIMEOUT:-1500}" bash -c "until grep -qE 'policy phase (done|abandoned)' '$L2/skeleton.log'; do sleep 3; done" \
     && { sleep 25; echo "policy-served escape ended"; } || echo "timeout: no policy-served escape within the limit"
   kill "$sp" 2>/dev/null || true
   sleep 3
-  verdict
+  if [ "$mode" = restart ]; then python3 "$B/cloud_demo_verdict.py" "$L1" "$L2"; else verdict; fi
 }
 
-verdict() { python3 "$B/cloud_demo_verdict.py" "$L"; }
+put_on_dock() {   # environment action through the Remote API: the robot is put back on the charging base pose (as mission_restart.sh does)
+  timeout 60 python3 "$B/dock_run_sim.py" teleport 4.10 5.216 --heading 90
+  sleep 5
+}
+
+verdict() { python3 "$B/cloud_demo_verdict.py" "$L" $( [ -d "${L}b" ] && echo "${L}b" ); }
 
 case "${1:-}" in
   auto)      preflight; up; leg1; ingest; train; approve; leg2 ;;

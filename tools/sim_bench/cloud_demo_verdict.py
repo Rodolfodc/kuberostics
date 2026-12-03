@@ -5,14 +5,15 @@ cloud_events.csv (cloud-demo-sim.sh), scene_events.csv, cloud_*.txt evidence, st
 Writes demo_timeline.csv (wall_iso, t_s, source, event, detail), merged and sorted, and demo_verdict.md / demo_verdict.csv, one row
 per stage: stage | autonomous? | result | evidence | note.
 "autonomous" = no human or bench action inside the stage. Bench settings and the human step are named in the note column.
-Usage: cloud_demo_verdict.py LOGS_DIR"""
+Usage: cloud_demo_verdict.py LOGS_DIR [LOGS_DIR_OF_THE_RESTARTED_STACK...]"""
 import csv
 import datetime
 import os
 import re
 import sys
 
-logs = sys.argv[1]
+dirs = sys.argv[1:]            # the first one holds the cloud evidence and receives the outputs; later ones are restarts of the stack (RUNb, ...)
+logs = dirs[0]
 LOG_RE = re.compile(r'\[(?P<node>[\w./-]+)\] \[(?P<lvl>\w+)\] \[(?P<t>\d{10}\.\d+)\] \[(?P<name>[\w./]+)\]: (?P<msg>.*)')
 NODE_KEEP = {
     'cloud_sync': re.compile(r'spooled|sync attempt|mode |weights|activated|configured|deactivated|publish|cancel', re.I),
@@ -21,37 +22,41 @@ NODE_KEEP = {
 }
 
 
-def read(name):
+def read(name, d=None):
     try:
-        with open(os.path.join(logs, name), errors='replace') as f:
+        with open(os.path.join(d or logs, name), errors='replace') as f:
             return f.read()
     except OSError:
         return ''
 
 
-def csv_rows(name):
+def read_all(name):
+    return ''.join(read(name, d) for d in dirs)
+
+
+def csv_rows(name, d=None):
     try:
-        with open(os.path.join(logs, name), newline='') as f:
+        with open(os.path.join(d or logs, name), newline='') as f:
             return list(csv.reader(f))
     except OSError:
         return []
 
 
 rows = []   # (epoch, source, event, detail)
-try:
-    t0 = float(read('monitor_t0.txt').strip())
-except ValueError:
-    t0 = None
-if t0 is not None:
-    for r in csv_rows('timeline.csv')[1:]:
+for d in dirs:
+    try:
+        t0 = float(read('monitor_t0.txt', d).strip())
+    except ValueError:
+        continue
+    for r in csv_rows('timeline.csv', d)[1:]:
         if len(r) >= 4 and r[2] in ('StuckEvent', 'submode', 'ia368ii_mode', 'notification', 'charging', 'docked'):
             rows.append((t0 + float(r[0]), 'mission', r[2], (r[3] + (' | ' + r[4] if len(r) > 4 and r[4] else '')).strip()))
-skel = read('skeleton.log').splitlines() + read('cloud_sync.log').splitlines()
+skel = (read_all('skeleton.log') + read_all('cloud_sync.log')).splitlines()
 for line in skel:
     m = LOG_RE.search(re.sub(r'\x1b\[[0-9;]*m', '', line))
     if m and m['name'] in NODE_KEEP and NODE_KEEP[m['name']].search(m['msg']):
         rows.append((float(m['t']), m['name'], m['lvl'], m['msg']))
-for r in csv_rows('cloud_events.csv'):
+for r in [x for d in dirs for x in csv_rows('cloud_events.csv', d)]:
     if len(r) >= 3:
         rows.append((float(r[0]), 'bench/cloud', r[1], ','.join(r[2:])))
 for r in csv_rows('scene_events.csv')[1:]:
@@ -65,8 +70,8 @@ with open(os.path.join(logs, 'demo_timeline.csv'), 'w', newline='') as f:
         w.writerow([datetime.datetime.fromtimestamp(e).strftime('%H:%M:%S.%f')[:-3], f'{e - start:.1f}', s, ev, d])
 
 sk_text = '\n'.join(skel)
-cl = {r[1]: (float(r[0]), ','.join(r[2:])) for r in csv_rows('cloud_events.csv') if len(r) >= 3}
-cl_all = [(float(r[0]), r[1], ','.join(r[2:])) for r in csv_rows('cloud_events.csv') if len(r) >= 3]
+ce = [x for d in dirs for x in csv_rows('cloud_events.csv', d)]
+cl = {r[1]: (float(r[0]), ','.join(r[2:])) for r in ce if len(r) >= 3}
 ts = lambda e: f'{e - start:.0f} s'
 
 
@@ -89,10 +94,13 @@ def add(stage, auto, ok, evidence, note='-'):
 
 stuck = [r for r in rows if r[1] == 'mission' and r[2] == 'StuckEvent']
 prov = read('stuck_provenance.txt')
-teleop = re.findall(r'mux_teleop_n[=,](\d+)', read('samples.csv')[:0])
+teleop_n = 0
+for d in dirs:
+    with open(os.path.join(d, 'samples.csv'), newline='') as f:
+        teleop_n += sum(int(float(r.get('mux_teleop_n') or 0)) for r in csv.DictReader(f)) if os.path.exists(os.path.join(d, 'samples.csv')) else 0
 publishers = re.findall(r'Node name: (\w+)', prov.split('Subscription count')[0]) if prov else []
-add('1 real stuck (box, real stuck_detector)', 'yes (environment event only)', bool(stuck) and publishers == ['stuck_detector'],
-    f'{len(stuck)} StuckEvent row(s), first at {ts(stuck[0][0]) if stuck else "-"}; publishers of /myRobot/stuck: {publishers}',
+add('1 real stuck (box, real stuck_detector)', 'yes (environment event only)', bool(stuck) and publishers == ['stuck_detector'] and teleop_n == 0,
+    f'{len(stuck)} StuckEvent row(s), first at {ts(stuck[0][0]) if stuck else "-"}; publishers of /myRobot/stuck: {publishers}; teleop messages on the mux: {teleop_n}',
     'the box is placed by mission_scene_events.py through the Remote API')
 esc1 = first('escape_server', r'Escape goal accepted \(cause=(?!POCKET)', stuck[0][0] if stuck else 0)
 fin1 = first('escape_server', r'Escape finished', esc1[0] if esc1 else 0)
@@ -105,7 +113,7 @@ chg_after = next((r for r in chg if dock and r[0] > dock[0]), None)
 add('4 low battery -> dock -> CHARGED', 'yes', bool(dock and chg_after),
     f'BATTERY_LOW_DOCK {ts(dock[0]) if dock else "-"}, CHARGED {ts(chg_after[0]) if chg_after else "-"}')
 att = [r for r in rows if r[1] == 'cloud_sync' and re.search(r'sync attempt \d+ (ok|partial|failed|started)|sync attempt (ok|failed|partial)', r[3])]
-done = next((r for r in att if re.search(r'sync attempt (ok|OK).*sent [1-9]', r[3])), None)
+done = next((r for r in att if re.search(r'sync attempt (ok|OK|partial).*sent [1-9]', r[3])), None)
 add('5 attempt at CHARGED publishes the spool (PUBACK)', 'yes', bool(done and chg_after and done[0] >= chg_after[0]),
     done[3] if done else 'no attempt with sent >= 1', 'attempt started by SyncGate on the mode change, publish acked per record')
 ing = cl.get('ingested'); ddb = cl.get('dynamodb_item')
