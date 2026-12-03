@@ -28,6 +28,7 @@ from vacuum_interfaces.action import Escape
 from vacuum_interfaces.msg import StuckEvent
 
 from autostart_wait import AutostartWaiter
+from trace_helpers import dump_on_failure, launch_trace_env, step
 from world_fixtures import FakeWorld, forward_command_publisher, wait_for
 
 OWNERS = {'stuck_detector', 'escape_server'}
@@ -40,6 +41,7 @@ def generate_test_description():
         SetEnvironmentVariable('ROS_DOMAIN_ID', os.environ['ROS_DOMAIN_ID']),
         SetEnvironmentVariable('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST'),
         SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '0'),
+        *launch_trace_env(),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(source)),
         launch_testing.actions.ReadyToTest(),
     ])
@@ -72,24 +74,38 @@ class TestStuckEscapeAlone(unittest.TestCase):
         cls.thread.join(timeout=2)
 
     def test_R28_R33_pair_autostarts_detects_stuck_escapes_and_matches_the_contract(self):
+        with dump_on_failure('stuck_escape'):
+            self._body()
+
+    def _body(self):
+        step('autostart.wait_active begin')
         self.autostart.wait_active(self, self.proc_info)
+        step('autostart.wait_active done', commanded_linear=self.cmd['linear'])
 
         # 005-R01/R04: the wedged robot (it ignores /myRobot/cmd_vel) yields a NO_PROGRESS event with the laser
+        step('waiting for StuckEvent', odom_age_s='see fake_world beat', cmd_linear=self.cmd['linear'])
         self.assertTrue(wait_for(lambda: bool(self.events), 60.0), 'no StuckEvent')
+        step('StuckEvent received', cause=self.events[0].cause, ranges=len(self.events[0].scan_ranges))
         self.assertEqual(self.events[0].cause, 'NO_PROGRESS')
         self.assertEqual(len(self.events[0].scan_ranges), 360)
         self.cmd['linear'] = 0.0                 # stop commanding: no more events from here on
 
         # 005-R08/R12/R13/R33: the Escape goal moves the robot through mux/escape only and ends with success
+        step('escape wait_for_server begin')
         self.assertTrue(self.client.wait_for_server(timeout_sec=30.0))
+        step('escape wait_for_server done')
         goal = Escape.Goal(timeout_s=0.0)
         goal.event = self.events[0]
+        step('escape send_goal', timeout_s=goal.timeout_s)
         future = self.client.send_goal_async(goal)
-        self.assertTrue(wait_for(future.done, 30.0))
+        self.assertTrue(wait_for(future.done, 30.0, label='goal response'))
         handle = future.result()
+        step('escape goal response', accepted=handle.accepted)
         self.assertTrue(handle.accepted)
         result_future = handle.get_result_async()
-        self.assertTrue(wait_for(result_future.done, 60.0), 'no Escape result')
+        self.assertTrue(wait_for(result_future.done, 60.0, label='escape result'), 'no Escape result')
+        step('escape result', status=handle.status, success=result_future.result().result.success,
+             strategy=result_future.result().result.strategy, escape_msgs=self.world.count('escape'))
         self.assertEqual(handle.status, GoalStatus.STATUS_SUCCEEDED)
         self.assertTrue(result_future.result().result.success)
         self.assertEqual(result_future.result().result.strategy, 'scripted')

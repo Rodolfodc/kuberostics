@@ -28,7 +28,7 @@ from vacuum_coverage.core.slowdown import STUCK_SCAN_MAX_AGE_S
 from vacuum_coverage.core.sensor_cache import RisingEdge, ScanCache, quaternion_to_yaw
 from vacuum_coverage.core.stuck_core import NO_PROGRESS, StuckCore
 from vacuum_coverage.node_support import (
-    QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, guarded_change_state)
+    QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, get_tracer, guarded_change_state, init_tracer, traced)
 
 CMD_TOPIC = '/myRobot/cmd_vel'       # fixed by the contract (005-R01), not a parameter
 CORE_PARAMS = ('cmd_linear_min_m_s', 'cmd_angular_min_rad_s', 'window_s', 'min_translation_m',
@@ -77,6 +77,7 @@ class StuckDetectorNode(LifecycleNode):
         else:
             logger.info(message)
 
+    @traced('on_configure')
     def on_configure(self, state) -> TransitionCallbackReturn:
         p = self.get_parameter
         try:
@@ -109,11 +110,12 @@ class StuckDetectorNode(LifecycleNode):
                                f'scan {p("scan_topic").value}, bumper {p("bumper_topic").value or "disabled"}')
         return TransitionCallbackReturn.SUCCESS
 
+    @traced('on_activate')
     def on_activate(self, state) -> TransitionCallbackReturn:
         super().on_activate(state)
         self._active = True
         self._timer = self.create_timer(1.0 / self.get_parameter('telemetry_rate_hz').value, self._telemetry)
-        self.get_logger().info('active')
+        get_tracer().timed_log(self.get_logger(), 'active')
         return TransitionCallbackReturn.SUCCESS
 
     def on_deactivate(self, state) -> TransitionCallbackReturn:
@@ -173,6 +175,7 @@ class StuckDetectorNode(LifecycleNode):
             if cause:
                 self._publish(cause, t)
 
+    @traced('trigger service')
     def _on_trigger(self, request, response):
         with self._lock:
             if self._core is None or not self._active:
@@ -236,10 +239,17 @@ def spin_resilient(executor, node) -> None:
 
 
 def main(args=None) -> None:
+    tracer = init_tracer('stuck_detector')
     rclpy.init(args=args)
+    tracer.event('rclpy.init done')
     node = StuckDetectorNode()
+    tracer.event('node created')
+    tracer.timed_log(node.get_logger(), 'trace: first log call')
+    tracer.logger = node.get_logger()
     executor = MultiThreadedExecutor(num_threads=3)
     executor.add_node(node)
+    tracer.event('executor created', threads=3)
+    tracer.start_background(executor)
     try:
         spin_resilient(executor, node)
     finally:

@@ -3,6 +3,7 @@ Twist received on /myRobot/mux/escape (the wedged robot ignores /myRobot/cmd_vel
 No simulator. `door_yaw=None` puts a wall ahead at yaw 0 only (a quarter turn frees the front); a number makes
 the front free only around that heading."""
 import math
+import sys
 import threading
 import time
 
@@ -12,18 +13,28 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import LaserScan
 
+from trace_helpers import step
+
 QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE)
 MUX = ['teleop', 'stop', 'escape', 'nav', 'coverage', 'docking']
 COMMAND_FRESH_S = 0.3      # the robot follows the last escape command this long (the mux timeout is 0.5 s)
 MAX_STEP_S = 0.1           # longest time one tick integrates over
 
 
-def wait_for(predicate, timeout=20.0, period=0.01):
+def wait_for(predicate, timeout=20.0, period=0.01, label=None):
+    label = label or 'line %d' % sys._getframe(1).f_lineno       # DEBUG trace: which wait the test was in
     end = time.monotonic() + timeout
+    step('wait_for begin', where=label, timeout_s=timeout)
+    next_report = time.monotonic() + 5.0
     while time.monotonic() < end:
         if predicate():
+            step('wait_for satisfied', where=label, remaining_s=round(end - time.monotonic(), 2))
             return True
+        if time.monotonic() >= next_report:
+            next_report += 5.0
+            step('wait_for still waiting', where=label, remaining_s=round(end - time.monotonic(), 2))
         time.sleep(period)
+    step('wait_for TIMED OUT', where=label, timeout_s=timeout)
     return False
 
 
@@ -50,7 +61,9 @@ class FakeWorld(Node):
         self.odom_pub = self.create_publisher(Odometry, '/myrobot/odom', 10)
         self.scan_pub = self.create_publisher(LaserScan, '/scan', 10)
         self._last_tick = time.monotonic()
+        self._ticks, self._last_odom_pub = 0, time.monotonic()
         self.create_timer(1.0 / rate_hz, self._tick)
+        self.create_timer(1.0, self._trace_beat)
 
     def _record(self, name):
         def cb(msg):
@@ -72,6 +85,8 @@ class FakeWorld(Node):
 
     def _on_escape(self, msg):
         self.escape_cmd, self.escape_cmd_t = msg, time.monotonic()
+        if self.count('escape') <= 1:
+            step('fake_world first escape command', linear=msg.linear.x, angular=msg.angular.z)
 
     def front_range(self):
         if self.always_blocked:
@@ -92,7 +107,15 @@ class FakeWorld(Node):
             self.y += v * math.sin(self.yaw) * dt
             self.yaw = wrap(self.yaw + w * dt)
 
+    def _trace_beat(self):
+        now = time.monotonic()
+        step('fake_world beat', ticks=self._ticks, odom_age_s=round(now - self._last_odom_pub, 3),
+             cmd_linear=self.escape_cmd.linear.x, cmd_angular=self.escape_cmd.angular.z,
+             cmd_age_s=round(now - self.escape_cmd_t, 3), x=round(self.x, 3), yaw=round(self.yaw, 3),
+             escape_msgs=self.count('escape'))
+
     def _tick(self):
+        self._ticks += 1
         self._move()
         now = self.get_clock().now().to_msg()
         if self.with_odom:
@@ -101,6 +124,7 @@ class FakeWorld(Node):
             odom.pose.pose.position.x, odom.pose.pose.position.y = self.x, self.y
             odom.pose.pose.orientation.z, odom.pose.pose.orientation.w = math.sin(self.yaw / 2), math.cos(self.yaw / 2)
             self.odom_pub.publish(odom)
+            self._last_odom_pub = time.monotonic()
         if self.with_scan:
             scan = LaserScan()
             scan.header.stamp, scan.header.frame_id = now, 'laser'

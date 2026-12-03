@@ -31,6 +31,7 @@ from rclpy.time import Time
 from tf2_ros import Buffer, TransformListener
 from vacuum_interfaces.action import CoverRoom
 
+from vacuum_coverage.node_support import get_tracer, init_tracer, traced
 from vacuum_coverage.core.coverage_run import ConfigError, CoverageConfig, CoverageRun
 from vacuum_coverage.core.coverage_session import StepKind
 from vacuum_coverage.core.region_builder import NoRegion, UnknownRoom
@@ -119,13 +120,15 @@ class CoverageServerNode(LifecycleNode):
         the process (found in the launch test). The service is registered with this attribute, so the override
         is picked up on both distros; if a future rclpy renames it, `spin_resilient` is the backstop."""
         try:
-            return super()._LifecycleNodeMixin__on_change_state(request, response)
+            with get_tracer().span('change_state service', request=request.transition.id):
+                return super()._LifecycleNodeMixin__on_change_state(request, response)
         except Exception as exc:  # noqa: BLE001
             self.get_logger().warning(
                 f'transition {request.transition.id} refused in state {self._state}: {type(exc).__name__}')
             response.success = False
             return response
 
+    @traced('on_configure')
     def on_configure(self, state) -> TransitionCallbackReturn:
         values = {name: self.get_parameter(name).value for name in CONFIG_PARAMS}
         try:
@@ -152,6 +155,7 @@ class CoverageServerNode(LifecycleNode):
         self._set_state('inactive')
         return TransitionCallbackReturn.SUCCESS
 
+    @traced('on_activate')
     def on_activate(self, state) -> TransitionCallbackReturn:
         super().on_activate(state)
         self._generation += 1
@@ -247,6 +251,7 @@ class CoverageServerNode(LifecycleNode):
         self.get_logger().warning(f'goal rejected: {why}')
         return GoalResponse.REJECT
 
+    @traced('_on_goal')
     def _on_goal(self, goal) -> GoalResponse:
         if not self._active:
             return self._reject('node not active')
@@ -283,6 +288,7 @@ class CoverageServerNode(LifecycleNode):
         self._wake.set()
         return CancelResponse.ACCEPT
 
+    @traced('_execute')
     def _execute(self, goal_handle):
         run = self._run
         generation = self._generation
@@ -481,10 +487,17 @@ def spin_resilient(executor, node) -> None:
 
 
 def main(args=None) -> None:
+    tracer = init_tracer('coverage_server')
     rclpy.init(args=args)
+    tracer.event('rclpy.init done')
     node = CoverageServerNode()
+    tracer.event('node created')
+    tracer.timed_log(node.get_logger(), 'trace: first log call')
+    tracer.logger = node.get_logger()
     executor = MultiThreadedExecutor(num_threads=6)
     executor.add_node(node)
+    tracer.event('executor created', threads=6)
+    tracer.start_background(executor)
     try:
         spin_resilient(executor, node)
     finally:

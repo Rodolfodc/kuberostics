@@ -30,6 +30,7 @@ from vacuum_interfaces.action import CoverRoom
 
 from coverage_fixtures import rect_room
 from node_fixtures import REACH, FakeNav, MapPublisher, wait_for
+from trace_helpers import dump_on_failure, launch_trace_env, step
 
 
 @pytest.mark.launch_test
@@ -39,6 +40,7 @@ def generate_test_description():
         SetEnvironmentVariable('ROS_DOMAIN_ID', os.environ['ROS_DOMAIN_ID']),
         SetEnvironmentVariable('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST'),
         SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '0'),
+        *launch_trace_env(),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(source)),
         launch_testing.actions.ReadyToTest(),
     ])
@@ -85,6 +87,7 @@ class TestCoverageAlone(unittest.TestCase):
         future = self.get_state.call_async(GetState.Request())
         state = future.result().current_state.id if wait_for(future.done, 3.0) else None
         self.last_state = state
+        step('get_state poll', state=state)
         return state
 
     def _process_report(self):
@@ -125,21 +128,32 @@ class TestCoverageAlone(unittest.TestCase):
         return {kv.key: kv.value for kv in msg.status[0].values} if msg else {}
 
     def test_R28_R21_real_node_reaches_active_and_covers_the_fake_room(self):
+        with dump_on_failure('coverage_alone'):
+            self._body()
+
+    def _body(self):
+        step('_wait_active begin')
         self._wait_active(180.0)
+        step('_wait_active done')
         client = ActionClient(self.probe, CoverRoom, '/myRobot/cover_room')
+        step('cover_room wait_for_server begin')
         self.assertTrue(client.wait_for_server(timeout_sec=30.0))
+        step('cover_room wait_for_server done')
         accepted = []
 
         def try_goal():             # the node needs the latched map and the first TF before accepting
+            step('try_goal send', tries_accepted=len(accepted))
             future = client.send_goal_async(CoverRoom.Goal(room_id='', passes=1))
-            if wait_for(future.done, 10.0) and future.result().accepted:
+            if wait_for(future.done, 10.0, label='goal response') and future.result().accepted:
                 accepted.append(future.result())
             return bool(accepted)
 
         wait_for(try_goal, 30.0)
         self.assertTrue(accepted, 'goal never accepted')
         result_future = accepted[0].get_result_async()
-        self.assertTrue(wait_for(result_future.done, 120.0))
+        step('waiting for CoverRoom result', nav_goals=len(self.nav.goals), telemetry=self._telemetry_values().get('state'))
+        self.assertTrue(wait_for(result_future.done, 120.0, label='cover_room result'))
+        step('CoverRoom result', nav_goals=len(self.nav.goals))
         result = result_future.result()
         # telemetry of the finished goal: the ratio, how many poses the node sampled and the worst gaps
         self.assertTrue(wait_for(lambda: self._telemetry_values().get('state') == 'idle'

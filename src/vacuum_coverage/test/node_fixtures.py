@@ -1,6 +1,7 @@
 """Fakes shared by the node and launch tests: a NavigateToPose server that moves a fake robot (TF map ->
 base_link) and a latched /map publisher. No Nav2, no simulator."""
 import math
+import sys
 import threading
 import time
 
@@ -13,17 +14,27 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from tf2_ros import TransformBroadcaster
 
+from trace_helpers import step
+
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 REACH, ABORT, HANG = 'reach', 'abort', 'hang'
 
 
-def wait_for(predicate, timeout=10.0):
+def wait_for(predicate, timeout=10.0, label=None):
+    label = label or 'line %d' % sys._getframe(1).f_lineno       # DEBUG trace: which wait the test was in
     end = time.monotonic() + timeout
+    step('wait_for begin', where=label, timeout_s=timeout)
+    next_report = time.monotonic() + 5.0
     while time.monotonic() < end:
         if predicate():
+            step('wait_for satisfied', where=label, remaining_s=round(end - time.monotonic(), 2))
             return True
+        if time.monotonic() >= next_report:
+            next_report += 5.0
+            step('wait_for still waiting', where=label, remaining_s=round(end - time.monotonic(), 2))
         time.sleep(0.01)
+    step('wait_for TIMED OUT', where=label, timeout_s=timeout)
     return False
 
 
@@ -54,6 +65,7 @@ class FakeNav(Node):
         self._lock = threading.Lock()
         self._tf = TransformBroadcaster(self)
         self.create_timer(0.01, self._publish_tf)
+        self.create_timer(1.0, lambda: step('fake_nav beat', goals=len(self.goals), pose=[round(v, 3) for v in self.pose], active=self.active))
         self.server = ActionServer(
             self, NavigateToPose, '/navigate_to_pose', execute_callback=self._execute,
             goal_callback=lambda _: GoalResponse.ACCEPT, cancel_callback=self._on_cancel,
@@ -82,6 +94,8 @@ class FakeNav(Node):
             self.goals.append((p.x, p.y))
         outcome = self.script(index, p.x, p.y)
         self.active = True
+        if index < 3 or index % 25 == 0:
+            step('fake_nav goal', index=index, x=round(p.x, 3), y=round(p.y, 3), outcome=outcome)
         try:
             if outcome == HANG:
                 while not goal_handle.is_cancel_requested and not self.stopped:

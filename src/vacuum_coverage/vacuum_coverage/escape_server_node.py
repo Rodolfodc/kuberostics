@@ -47,7 +47,8 @@ from vacuum_coverage.core.policy_stats import PolicyStats
 from vacuum_coverage.core.scan_utils import sector_min
 from vacuum_coverage.core.sensor_cache import ScanCache, quaternion_to_yaw, scan_geometry_or_default
 from vacuum_coverage.node_support import (
-    QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, guarded_change_state)
+    QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, get_tracer, guarded_change_state, init_tracer,
+    traced)
 
 ODOM_MAX_AGE_S = 1.0       # odometry older than this is "lost": the escape fails instead of driving blind
 DEACTIVATE_WAIT_S = 1.0     # deactivation waits this long for a running goal to brake and end
@@ -192,6 +193,7 @@ class EscapeServerNode(LifecycleNode):
             return policy_config_problems(self._config(), self.get_parameter('policy_check_period_s').value)
         return []
 
+    @traced('on_configure')
     def on_configure(self, state) -> TransitionCallbackReturn:
         self.configure_error = '; '.join(self._config_problems())
         if self.configure_error:
@@ -223,6 +225,7 @@ class EscapeServerNode(LifecycleNode):
                                f'scan {p("scan_topic").value}')
         return TransitionCallbackReturn.SUCCESS
 
+    @traced('on_activate')
     def on_activate(self, state) -> TransitionCallbackReturn:
         super().on_activate(state)
         self._generation += 1
@@ -231,7 +234,7 @@ class EscapeServerNode(LifecycleNode):
         if self._holder.path:
             self._policy_timer = self.create_timer(
                 min(self._holder.check_period_s, 1.0), self._poll_policy, callback_group=self._policy_group)
-        self.get_logger().info('active')
+        get_tracer().timed_log(self.get_logger(), 'active')
         return TransitionCallbackReturn.SUCCESS
 
     def on_deactivate(self, state) -> TransitionCallbackReturn:
@@ -303,6 +306,7 @@ class EscapeServerNode(LifecycleNode):
         return pose, front, rear
 
     # ---- action ----
+    @traced('_on_goal')
     def _on_goal(self, goal) -> GoalResponse:
         with self._lock:
             reason = None
@@ -341,6 +345,7 @@ class EscapeServerNode(LifecycleNode):
             if self.context.ok():
                 self.get_logger().error(f'brake failed: {type(exc).__name__}: {exc}')
 
+    @traced('_execute')
     def _execute(self, goal_handle):
         with self._lock:
             self._goals += 1
@@ -432,10 +437,17 @@ def main(args=None) -> None:
     # rclpy's own SIGINT handler invalidates the context at once, while a goal may still be publishing. The signals
     # are handled here instead (same recipe as the stub): flag the goal to stop (context still valid, one zero
     # Twist), wait for it, then shut everything down in order.
+    tracer = init_tracer('escape_server')
     rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    tracer.event('rclpy.init done')
     node = EscapeServerNode()
+    tracer.event('node created')
+    tracer.timed_log(node.get_logger(), 'trace: first log call')
+    tracer.logger = node.get_logger()
     executor = MultiThreadedExecutor(num_threads=6)
     executor.add_node(node)
+    tracer.event('executor created', threads=6)
+    tracer.start_background(executor)
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())

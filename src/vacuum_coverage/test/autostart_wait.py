@@ -8,6 +8,7 @@ from lifecycle_msgs.msg import State, Transition
 from lifecycle_msgs.srv import GetState
 
 from lifecycle_client import change_state
+from trace_helpers import step
 from world_fixtures import wait_for
 
 
@@ -19,9 +20,12 @@ class AutostartWaiter:
     def state(self, name):
         client = self.clients[name]
         if not client.service_is_ready():
+            step('autostart get_state', node=name, state='service not ready')
             return None
         future = client.call_async(GetState.Request())
-        return future.result().current_state.id if wait_for(future.done, 3.0) else None
+        state = future.result().current_state.id if wait_for(future.done, 3.0, label='get_state ' + name) else None
+        step('autostart get_state', node=name, state=state)
+        return state
 
     def _nudge(self, name):
         state = self.state(name)
