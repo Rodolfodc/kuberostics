@@ -71,3 +71,28 @@ def test_run_ends_on_the_generation_count_or_on_the_time_cap():
     assert not finished(99, 59.0, capped)
     assert finished(100, 0.0, capped) and finished(5, 60.0, capped)
     assert not finished(99, 1e9, {'generations': 100, 'max_minutes': None})
+
+
+def test_scoring_stops_inside_a_generation_when_the_deadline_has_passed(monkeypatch):
+    """008-R11: the time cap is effective between episodes, not only between generations."""
+    import train_es
+    ran = []
+    monkeypatch.setattr(train_es, '_WORKER', {'envs': {'train': type('E', (), {'robot': type('R', (), {'primary_budget_s': 10.0})()})()},
+                                              'shapes': None})
+    monkeypatch.setattr(train_es.es, 'unflatten', lambda vector, shapes: None)
+    monkeypatch.setattr(train_es, 'run_episode', lambda env, layers, seed: ran.append(seed) or (True, 5.0, 'wall'))
+    now = [100.0]
+    monkeypatch.setattr(train_es.time, 'time', lambda: now[0])
+
+    assert train_es._score((None, [1, 2, 3], 0.5, None)) == pytest.approx(1.25)       # no cap: unchanged
+    assert train_es._score((None, [1, 2, 3], 0.5, 200.0)) == pytest.approx(1.25)      # cap in the future: unchanged
+    ran.clear()
+    assert train_es._score((None, [1, 2, 3], 0.5, 100.0)) is None                      # cap reached: nothing runs
+    assert ran == []
+
+
+def test_a_generation_with_an_abandoned_candidate_is_dropped_whole():
+    from train_es import complete_scores
+    assert complete_scores([0.5, 1.0]) == [0.5, 1.0]
+    assert complete_scores([0.5, None, 1.0]) is None
+    assert complete_scores([]) == []

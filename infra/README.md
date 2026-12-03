@@ -43,6 +43,8 @@ scripts/check-cloud.sh                       # Docker only: fmt, validate, rende
 tools/tf.sh init -backend=false && tools/tf.sh validate     # offline verbs, no cluster needed
 tools/k3s.sh up                              # creates the local cluster (state change: asks for confirmation)
 docker build -f docker/detector/Dockerfile --build-arg ROS_DISTRO=jazzy -t vacuum-detector:jazzy .
+# If `k3d image import` errors (seen with eclipse-mosquitto:2.0.20), pull inside the node instead:
+#   docker exec k3d-kuberostics-server-0 crictl pull docker.io/library/eclipse-mosquitto:2.0.20
 k3d image import -c kuberostics vacuum-detector:jazzy      # the Pod never pulls the image (imagePullPolicy: Never)
 tools/tf.sh plan -var ros_distro=jazzy       # read-only against the cluster
 tools/tf.sh apply -var ros_distro=jazzy      # ASKS for confirmation; never run it unattended

@@ -96,7 +96,6 @@ def run_policy(env: EscapeEnv2D, episode_seed: int, act: ACT, fallback: bool, cl
     if fallback and not done:
         script = EscapeScript(cfg)
         _start_script(env, script, event_ranges)
-        # TODO(ros-dev, T801): EscapeScript has no public start_fallback yet; the private entry is the stop-gap.
-        script._start_fallback(env.steps * env.robot.dt, env.odom_pose)
+        script.begin_fallback(env.steps * env.robot.dt, env.odom_pose)
         res = _drive_script(env, script)
     return _finish(env, 'policy_fallback' if fallback else 'policy', res, {'policy_error': errored})

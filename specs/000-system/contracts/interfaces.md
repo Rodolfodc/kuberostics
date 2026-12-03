@@ -107,6 +107,8 @@ string strategy     # "scripted" or "rl", to compare implementations
 float32 elapsed_s
 ```
 
+`strategy` reports what really ran: `rl` when the learned policy phase ran (008-R14), else `scripted` (008-R15).
+
 ## action/CoverRoom.action
 
 ```

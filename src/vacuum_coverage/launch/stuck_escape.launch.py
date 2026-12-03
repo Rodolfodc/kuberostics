@@ -6,6 +6,9 @@ uses `succeed`, 005-R33). `autostart:=true` (default here) does configure + acti
 `autostart:=false` the nodes stay unconfigured for `lifecycle_manager_core` (skeleton-compatible: same node names,
 same actions, topics and services as the stubs of vacuum_stubs).
 
+`strategy:=policy` (default `scripted`) and `policy_path:=<weights json>` (default empty) go to escape_server
+unchanged: the learned escape policy of spec 008, loaded only while the mode is CHARGED.
+
 `sim_slowdown:=<factor>` (default 1.0, real time: no parameter is overridden) multiplies the wall-clock budgets of
 escape_server (primary_budget_s, fallback_budget_s, default_timeout_s)
 and the window and sample limits of stuck_detector (window_s, cooldown_s, max_sample_gap_s, scan_max_age_s) for a
@@ -21,8 +24,8 @@ from launch.substitution import Substitution
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import LifecycleNode
 from launch_ros.event_handlers import OnStateTransition
-from launch_ros.descriptions import ParameterValue
 from launch_ros.events.lifecycle import ChangeState
+from launch_ros.parameter_descriptions import ParameterValue
 from lifecycle_msgs.msg import Transition
 
 from vacuum_coverage.core.slowdown import (
@@ -71,11 +74,16 @@ def generate_launch_description():
                           namespace='', output='screen', parameters=_parameters(stuck_defaults, scaled_stuck_params))
     escape = LifecycleNode(package='vacuum_coverage', executable='escape_server', name='escape_server',
                            namespace='', output='screen',
-                           parameters=_parameters(escape_defaults, scaled_escape_params, {'outcome': 'auto'}))
+                           parameters=_parameters(escape_defaults, scaled_escape_params, {
+                               'outcome': 'auto',
+                               'strategy': ParameterValue(LaunchConfiguration('strategy'), value_type=str),
+                               'policy_path': ParameterValue(LaunchConfiguration('policy_path'), value_type=str)}))
     return LaunchDescription([
         DeclareLaunchArgument('autostart', default_value='true'),
         DeclareLaunchArgument('sim_slowdown', default_value='1.0',
                               description='factor > 0 that scales the wall-clock budgets (1.0 = real time)'),
+        DeclareLaunchArgument('strategy', default_value='scripted'),       # scripted | policy (008-R14)
+        DeclareLaunchArgument('policy_path', default_value=''),
         stuck, escape,
         *_autostart(stuck, autostart), *_autostart(escape, autostart),
     ])

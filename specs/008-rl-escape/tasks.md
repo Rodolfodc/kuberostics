@@ -73,7 +73,7 @@ If the go/no-go fails, T812 to T814 are dropped, `strategy` stays `scripted`, an
 - [ ] **T811** `evaluate.py` on the test seeds with all four configurations of the plan. Paste the table into `rl/README.md`
   and give the go/no-go verdict of R23 with its numbers. Owner: rl-trainer. Depends on: T806, T810. (008-R20, R23)
 
-## Phase 4: integration (only if T811 passes the go/no-go)
+## Phase 4: integration (T812 to T814 proceed by owner decision of 2026-11-30 although 008-R23 is not met; default `strategy` stays `scripted`)
 
 - [ ] **T812** `escape_server` adds `strategy` and `policy_path` with the policy-then-fallback sequence, the load gate on CHARGED
   and the mode subscription. Add the telemetry keys and the launch arguments in the 005 escape launch. Run unit and node tests on Jazzy
