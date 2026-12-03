@@ -47,7 +47,8 @@ def dock_error_name(code: int) -> str:
 class DockRows:
     def __init__(self, machine: 'SubmodeMachine', enabled: bool = False, start_docked: bool = False,
                  dock_max_attempts: int = 2, dock_retry_delay_s: float = 3.0,
-                 undock_max_attempts: int = 2, undock_retry_delay_s: float = 3.0):
+                 undock_max_attempts: int = 2, undock_retry_delay_s: float = 3.0,
+                 undock_retry_backoff: float = 1.0):
         self._m = machine
         self.enabled = bool(enabled)
         self.docked = bool(start_docked)       # from a DockRobot success (or the scene start) to an undock
@@ -58,6 +59,7 @@ class DockRows:
         self.undock_interrupted = False
         self.max_attempts = {DOCK: int(dock_max_attempts), UNDOCK: int(undock_max_attempts)}
         self.retry_delay_s = {DOCK: float(dock_retry_delay_s), UNDOCK: float(undock_retry_delay_s)}
+        self.retry_backoff = {DOCK: 1.0, UNDOCK: max(1.0, float(undock_retry_backoff))}      # 012-R82
         self.kind = IDLE                       # which goal the submode DOCKING stands for
         self.goal_active = False               # a goal was sent and has no result yet
         self.attempts = 0                      # goals sent in this episode (dock) or this undock
@@ -66,6 +68,10 @@ class DockRows:
         self.goals = {DOCK: 0, UNDOCK: 0}
         self.failures = {DOCK: 0, UNDOCK: 0}
         self._started = 0.0
+
+    def retry_delay(self, kind: str) -> float:
+        """Wait before the next attempt of `kind`: the base delay times backoff^(attempts so far - 1) (012-R82)."""
+        return self.retry_delay_s[kind] * self.retry_backoff[kind] ** max(0, self.attempts - 1)
 
     def snapshot(self) -> dict:
         return {'docked': self.docked, 'undock_moved': self.undock_moved, 'dock_goals': self.goals[DOCK], 'undock_goals': self.goals[UNDOCK],
@@ -240,8 +246,8 @@ class DockRows:
             self.undock_moved = True
         if self.attempts < self.max_attempts[kind]:
             m._log.warning(f'{kind} attempt {self.attempts} of {self.max_attempts[kind]} failed ({name}): '
-                           f'retry in {self.retry_delay_s[kind]:.1f} s')
-            return [Effect('start_dock_retry', (kind, self.retry_delay_s[kind]))]
+                           f'retry in {self.retry_delay(kind):.1f} s')
+            return [Effect('start_dock_retry', (kind, self.retry_delay(kind)))]
         elapsed = m.now() - self._started
         shown = f'{code} ' if code is not None else ''
         text = (f'error {shown}{name}, component {COMPONENT}, attempt {self.attempts} of {self.max_attempts[kind]}, '

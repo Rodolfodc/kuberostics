@@ -596,3 +596,28 @@ def test_012_R63_an_undock_cancelled_before_any_motion_keeps_the_robot_docked(ho
     assert m.docked
     m.on_mode('IDLE')
     assert kinds(m.on_mode('CLEANING')) == ['send_undock']
+
+
+# ---------------------------------------------------------------- 012-R82: backoff between undock attempts
+def test_012_R82_failed_undock_waits_longer_before_each_further_attempt_then_notifies():
+    m = docked(undock_max_attempts=4, undock_retry_delay_s=3.0, undock_retry_backoff=2.0)
+    m.on_mode('CHARGED')
+    m.on_mode('CLEANING')
+    delays = []
+    for _ in range(3):
+        (retry,) = m.on_undock_result(False, 905, 'x')
+        assert retry.kind == 'start_dock_retry'
+        delays.append(retry.value[1])
+        assert kinds(m.on_dock_retry_due()) == ['send_undock']
+    assert delays == [3.0, 6.0, 12.0]
+    fx = m.on_undock_result(False, 905, 'x')
+    assert notes(fx)[0][1] == 'UNDOCK_FAILED' and m.snapshot()['undock_goals'] == 4 and m.submode == NONE
+
+
+def test_012_R82_without_a_backoff_the_delay_stays_constant():
+    m = docked(undock_max_attempts=3, undock_retry_delay_s=3.0)
+    m.on_mode('CHARGED')
+    m.on_mode('CLEANING')
+    first = m.on_undock_result(False, 905, 'x')[0].value[1]
+    m.on_dock_retry_due()
+    assert m.on_undock_result(False, 905, 'x')[0].value[1] == first == 3.0

@@ -89,8 +89,9 @@ class SupervisorNode(LifecycleNode):
         self.declare_parameter('dock_feedback_stale_s', 10.0)
         self.declare_parameter('dock_server_wait_s', 10.0)
         self.declare_parameter('start_docked', False)
-        self.declare_parameter('undock_max_attempts', 2)
-        self.declare_parameter('undock_retry_delay_s', 3.0)
+        self.declare_parameter('undock_max_attempts', 4)           # 012-R82 (was 2)
+        self.declare_parameter('undock_retry_delay_s', 3.0)        # scaled by sim_slowdown
+        self.declare_parameter('undock_retry_backoff', 2.0)        # 012-R82: delay n = delay * backoff^(n-1)
         self.declare_parameter('undock_timeout_s', 60.0)
         self._dock_requester = dock_requester if dock_requester is not None else self._request_dock_default
         self._dock_client = None
@@ -107,7 +108,8 @@ class SupervisorNode(LifecycleNode):
             dock_max_attempts=int(self.get_parameter('dock_max_attempts').value),
             dock_retry_delay_s=float(self.get_parameter('dock_retry_delay_s').value),
             undock_max_attempts=int(self.get_parameter('undock_max_attempts').value),
-            undock_retry_delay_s=float(self.get_parameter('undock_retry_delay_s').value))
+            undock_retry_delay_s=float(self.get_parameter('undock_retry_delay_s').value),
+            undock_retry_backoff=float(self.get_parameter('undock_retry_backoff').value))
         self._dock_goals = DockGoals(self)
         self._last_stuck: Optional[StuckEvent] = None
         self._cover_handle = None
