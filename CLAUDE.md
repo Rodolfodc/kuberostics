@@ -73,7 +73,10 @@ Subagents live in `.claude/agents/`. The main session is the orchestrator: it re
 | devops | `docker/`, `.github/`, `deps.repos`, `compose.yaml`, `scripts/`, `deploy/`, `infra/`, `tools/chaos/`, `tools/k3s.sh`, `tools/tf.sh` |
 | sim-operator | `tools/sim_bench/`, `tools/sim.sh`, `.sim/` |
 | rl-trainer | `rl/` (starts only after D-11 and spec 008 exist) |
+| documenter-architect | `README.md` in any folder, `docs/diagrams/`, `docs/` prose with the architect |
 | reviewer | nothing (read-only) |
+
+documenter-architect owns `README.md` files everywhere plus `docs/diagrams/`; architect keeps `specs/`, `.specify/` and the architecture prose in `docs/`; other agents keep their code.
 
 **Review gate:** the reviewer runs only on a *completed* deliverable (a finished task group, spec or artifact), not on each iteration. It returns `APPROVED` or `CHANGES_REQUESTED` with findings (`file:line`, article/requirement, owner). On `CHANGES_REQUESTED` the orchestrator sends the findings back to the owning agent, and the re-review checks the previous findings plus the delta. After 3 rounds without approval, escalate to the user. Nothing is merged without `APPROVED`.
 
