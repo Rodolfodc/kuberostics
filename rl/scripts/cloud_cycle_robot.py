@@ -11,11 +11,13 @@ CLEANING, CHARGED, CLEANING: an attempt must start on CHARGED and never on the o
 """
 import argparse
 import json
+import logging
 import math
 import random
 import sys
 import threading
 import time
+from pathlib import Path
 
 from vacuum_cloud_sync.mqtt_adapter import MqttPublisher
 from vacuum_cloud_sync.payload import event_record
@@ -25,6 +27,8 @@ from vacuum_cloud_sync.sync_job import run_attempt
 from vacuum_cloud_sync.weights import WeightsFetcher, urllib_get
 
 BEAMS = 360
+GATE_MODES = ('CLEANING', 'CHARGED', 'CLEANING')
+LOG = logging.getLogger('cloud_cycle_robot')
 
 
 def scan_of_walls(walls, range_max=8.0):
@@ -54,7 +58,7 @@ def random_trap(rng):
     return scan_of_walls(walls)
 
 
-def main(argv=None):
+def build_parser():
     ap = argparse.ArgumentParser()
     ap.add_argument('--host', required=True)
     ap.add_argument('--port', type=int, default=1883)
@@ -65,33 +69,52 @@ def main(argv=None):
     ap.add_argument('--spool-dir', required=True)
     ap.add_argument('--count', type=int, default=0)
     ap.add_argument('--seed', type=int, default=1)
-    args = ap.parse_args(argv)
-    password = open(args.password_file, encoding='utf-8').read().strip()
-    rng = random.Random(args.seed)
-    spool = Spool(args.spool_dir.rstrip('/') + '/stuck_spool.jsonl', 500)
-    for _ in range(args.count):
-        record = event_record(time.time(), rng.choice(('NO_PROGRESS', 'BUMPER')), (0.0, 0.0, 0.0), 'map',
-                              {'angle_min': -math.pi, 'angle_increment': 2.0 * math.pi / BEAMS, 'range_max': 8.0},
-                              random_trap(rng), args.user, 'myrobot', spooled_at=time.time())
-        spool.append(record)
-    report = {'spooled': spool.size, 'gate': []}
+    return ap
 
+
+def spool_events(spool, count, rng, user):
+    """Append `count` synthetic stuck events to the spool."""
+    scan_meta = {'angle_min': -math.pi, 'angle_increment': 2.0 * math.pi / BEAMS, 'range_max': 8.0}
+    for _ in range(count):
+        record = event_record(time.time(), rng.choice(('NO_PROGRESS', 'BUMPER')), (0.0, 0.0, 0.0), 'map',
+                              scan_meta, random_trap(rng), user, 'myrobot', spooled_at=time.time())
+        spool.append(record)
+
+
+def run_attempt_now(args, password, spool, gate):
+    """One sync attempt, as `cloud_sync` would start it; returns the attempt result as a dict."""
+    cancel = threading.Event()
+    publisher = MqttPublisher(args.host, args.port, f'vacuum/{args.user}/stuck/v1', f'cycle-{args.user}',
+                              args.user, password, 5.0, 5.0, cancel)
+    fetcher = WeightsFetcher(urllib_get, args.policy_path, 10.0, cancel, logger=LOG.info)
+    gate.attempt_started(time.monotonic())
+    result = run_attempt(spool, publisher, fetcher, args.weights_url, cancel)
+    gate.attempt_finished(time.monotonic())
+    return dict(result.__dict__)
+
+
+def run_gate(args, password, spool, modes=GATE_MODES):
+    """Feed the modes to the gate; an attempt runs only when it says `start`. Returns the gate part of the report."""
     gate = SyncGate(60.0)
-    started = []
-    for mode in ('CLEANING', 'CHARGED', 'CLEANING'):
+    report = {'gate': [], 'attempts_started_in': []}
+    for mode in modes:
         decision = gate.on_mode(mode, time.monotonic())
         report['gate'].append({'mode': mode, 'decision': decision})
+        LOG.info('mode %s -> %s', mode, decision)
         if decision == 'start':
-            cancel = threading.Event()
-            publisher = MqttPublisher(args.host, args.port, f'vacuum/{args.user}/stuck/v1', f'cycle-{args.user}',
-                                      args.user, password, 5.0, 5.0, cancel)
-            fetcher = WeightsFetcher(urllib_get, args.policy_path, 10.0, cancel, logger=print)
-            gate.attempt_started(time.monotonic())
-            result = run_attempt(spool, publisher, fetcher, args.weights_url, cancel)
-            gate.attempt_finished(time.monotonic())
-            started.append(mode)
-            report['attempt'] = {k: v for k, v in result.__dict__.items()}
-    report['attempts_started_in'] = started
+            report['attempt'] = run_attempt_now(args, password, spool, gate)
+            report['attempts_started_in'].append(mode)
+    return report
+
+
+def main(argv=None):
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format='%(levelname)s %(message)s')
+    args = build_parser().parse_args(argv)
+    password = Path(args.password_file).read_text(encoding='utf-8').strip()
+    spool = Spool(args.spool_dir.rstrip('/') + '/stuck_spool.jsonl', 500)
+    spool_events(spool, args.count, random.Random(args.seed), args.user)
+    report = {'spooled': spool.size}
+    report.update(run_gate(args, password, spool))
     report['spool_left'] = spool.size
     print(json.dumps(report))
     return 0
