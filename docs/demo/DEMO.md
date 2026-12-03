@@ -133,7 +133,7 @@ Limits, from `tools/sim_bench/SLAM_SIM_VALIDATION.md` (on PR #103; one route, on
 The scripted demo and its timings are in `<project folder>/demo/DEMO-K8S.md` (outside the repo; rehearsal 2026-12-03:
 `up` 1 min 40 s, `cycle` 16.9 min (1016 s, `timings.tsv`) live or 8.3 min prebaked, `approve` 7 s, `offline` 20 s, `down` 21 s). Do not
 re-document it here; follow its table. Segment times in this page other than segment 4 (rehearsed) are the author's budget, not measured. Start `cycle` in a second terminal right after `up` and talk through the rest.
-|---|---|---|---|---|---|
+
 `demo-k8s.sh` depends on `tools/k3s.sh start` and related verbs from PR #114 and on the broker PVC from PR #115 (needed by `offline`); both are still open, so until they merge the script's `DEMO_REPO` defaults to the worktree `wt-demo-k8s` (origin/main plus PRs 104, 114, 115). After they merge, set `DEMO_REPO` to the main checkout.
 
 | Step | Time | Caveat |
