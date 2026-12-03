@@ -71,7 +71,7 @@ def test_012_R81_an_obstacle_in_the_way_ends_the_goal_without_success():
     while t < 40.0:
         facing = abs(wrap(yaw - math.pi)) < 0.3
         swept = swept or s.snapshot()['state'] == 'FALLBACK_ADVANCE'
-        out = s.step(t, (0.0, 0.0, yaw), 0.1 if swept else (3.0 if facing else 0.3), None)
+        out = s.step(t, (0.0, 0.0, yaw), (EscapeConfig().front_stop_m - 0.05) if swept else (3.0 if facing else 0.3), None)
         if isinstance(out, Final):
             break
         yaw = wrap(yaw + out.angular * DT)

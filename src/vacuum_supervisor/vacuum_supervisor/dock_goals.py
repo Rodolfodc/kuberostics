@@ -129,8 +129,9 @@ class DockGoals:
                 self._pending = None
                 self._counts['dock_server_absent'] += 1
                 action = self._node.get_parameter(ACTION_PARAMS[kind]).value
+                owner = 'escape_server' if kind == EXIT else 'docking_server'
                 self._log.error(f'DOCK_SERVER_ABSENT: action {action} not available within {limit:.1f} s '
-                                f'(expected docking_server active in lifecycle_manager_nav or core)')
+                                f'(expected {owner} active in lifecycle_manager_nav or core)')
                 self._node._apply(self._node._machine.on_dock_unavailable(
                     'DOCK_SERVER_ABSENT', f'action {action} not available within {limit:.1f} s'))
             return

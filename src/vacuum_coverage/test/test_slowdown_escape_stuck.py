@@ -126,6 +126,10 @@ def test_005_R12_launch_passes_scaled_budgets_for_a_slow_simulator():
     assert escape['default_timeout_s'] == 17.0 * 6
 
 
+def test_012_R81_launch_scales_the_pocket_exit_budget_with_the_slowdown():
+    assert node_parameters('11')['escape_server']['pocket_exit_budget_s'] == 20.0 * 11
+
+
 def test_005_R12_launch_fails_on_an_invalid_factor():
     with pytest.raises(ValueError):
         node_parameters('0')
