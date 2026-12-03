@@ -61,8 +61,6 @@ Run segment 4's slow step (the training Job, 10 to 17 minutes) in a second termi
 
 Extras if asked: `a3-perception-offload.svg` (YOLO offload), `f6-dock-flow.mmd`, `end-to-end-architecture.svg`, and the
 standalone explainers in `docs/diagrams/archify/`. Rendering needs `scripts/render-diagrams.sh` (Docker); SVGs are already in
-| Step | Command | What the audience sees | What to say | Time | Fallback |
-|---|---|---|---|---|---|
 `docs/diagrams/render/`.
 
 ## 2. Robot in the simulator (7 minutes)
@@ -135,8 +133,6 @@ Limits, from `tools/sim_bench/SLAM_SIM_VALIDATION.md` (on PR #103; one route, on
 The scripted demo and its timings are in `<project folder>/demo/DEMO-K8S.md` (outside the repo; rehearsal 2026-12-03:
 `up` 1 min 40 s, `cycle` 16.9 min (1016 s, `timings.tsv`) live or 8.3 min prebaked, `approve` 7 s, `offline` 20 s, `down` 21 s). Do not
 re-document it here; follow its table. Segment times in this page other than segment 4 (rehearsed) are the author's budget, not measured. Start `cycle` in a second terminal right after `up` and talk through the rest.
-
-| Step | Command | What the audience sees | What to say | Time | Fallback |
 |---|---|---|---|---|---|
 `demo-k8s.sh` depends on `tools/k3s.sh start` and related verbs from PR #114 and on the broker PVC from PR #115 (needed by `offline`); both are still open, so until they merge the script's `DEMO_REPO` defaults to the worktree `wt-demo-k8s` (origin/main plus PRs 104, 114, 115). After they merge, set `DEMO_REPO` to the main checkout.
 
@@ -144,6 +140,8 @@ re-document it here; follow its table. Segment times in this page other than seg
 |---|---|---|
 | `down` | 21 s | on a `main` without #114, `tools/k3s.sh down` deletes the cluster instead of stopping it |
 
+| Step | Command | What the audience sees | What to say | Time | Fallback |
+|---|---|---|---|---|---|
 | 4.1 | `demo-k8s.sh up`, then `status` | Terraform creates 22 resources; Pods Ready; Services with NodePorts | the whole cloud is code: Terraform plus manifests on a local k3d cluster; secrets are generated, not in git | 1 min 40 s | the saved `k8s-rehearsal/up.log` |
 | 4.2 | `demo-k8s.sh cycle` (second terminal) | robot spools 40 stuck events, uploads only on CHARGED; ingestion stores them; trap Job, training Job, twin Job, `eval.json` with sha256 | the robot never trains; it uploads scans of where it got stuck, only while docked; the cloud trains a candidate | runs in the background | `cycle --prebaked`; `k8s-rehearsal/cycle-run*.out` |
 | 4.3 | `demo-k8s.sh approve` (or `approve --override`) | 401 without credentials, forged token refused, real approve 200, replay refused; robot downloads on CHARGED then `not_modified` | a person approves | 7 s | `approve --manual` prints the URL and lets you click |
