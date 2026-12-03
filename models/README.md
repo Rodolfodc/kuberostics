@@ -1,5 +1,14 @@
 # CoppeliaSim models
 
+The robot models of the simulator, built locally. Nothing in this folder except this file is versioned.
+
+| File | Kind | Source | How it is made |
+|---|---|---|---|
+| `myRobot.ttm` | model (ignored by git) | 2025S2 project, repository `IA368II` | `tools/sim_bench/bench.py --model-src <path>/pega_banana.ttt` |
+| `myRobotLaserFixed.ttm` | model (ignored by git) | `myRobot.ttm` plus the P3 laser, with three fixes | `tools/sim_bench/build_robot_model.py` |
+
+Related: [`tools/sim_bench`](../tools/sim_bench/README.md), [`src/vacuum_sim_bridge`](../src/vacuum_sim_bridge/README.md), spec `011-robot-descriptor`. Gotcha: the House scene file is kept outside the repository (one folder above it) and contains no robot.
+
 This folder does not version `.ttm` files (see `.gitignore`): the robot model comes from the 2025S2 project (the `IA368II` repository) and the laser from the `slam_toolbox` P3 demo scene. Both are third-party and are not redistributed here. The models are built locally from the sources below.
 
 ## `myRobot.ttm` (the 2025S2 robot)

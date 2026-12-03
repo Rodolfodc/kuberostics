@@ -9,7 +9,8 @@ Spec-driven project (final project of IA368II, FEEC/UNICAMP: autonomous vacuum r
 - **Core packages:** `vacuum_interfaces`, `vacuum_supervisor`, `vacuum_safety` (`stop_guard`, D-22, `docs/stop-guard.md`), `vacuum_bringup` (`twist_mux`, lifecycle managers and sequencer, Nav2 and static map TF launches, `skeleton.launch.py`), `vacuum_contract_tests`.
 - **Modules:** `vacuum_coverage` (coverage, stuck detection, scripted escape, escape-policy toolbox), `vacuum_stubs` (still the skeleton default), `vacuum_mapping` (cores, `room_segmenter`, `exploration_server`), `vacuum_grid`, `vacuum_detection` (`detector`, `detection_selector`, `image_throttle`, `projector`), `vacuum_dock` (spec 012: pluggable dock strategy behind the Nav2 `dock`/`undock` actions), `vacuum_sim_bridge` (D-27, plus the simulated charging-base beacon `my_robot_charging_base_node` and the `dock.*` robot profile block of spec 012), `vacuum_cloud_sync` (spec 009b, robot side).
 - **Outside `src/`:** `rl/` (2D escape training, evaluation, cloud Jobs; not checked in CoppeliaSim, see `rl/README.md`), `docker/` (jazzy, lyrical, detector), `deploy/` (K3s templates, ingestion, trap generator and approval services, bridge, measurements), `infra/` (Terraform for the local k3d cluster), `tools/` (chaos, probes, `sim_bench`, wrappers), `scripts/` (setup, Docker tests, local CI, cloud checks).
-- **Not on `main`:** the learned policy in `escape_server` (strategy is always `scripted`), SLAM (`map_source:=slam` is a placeholder), the LLM agent (spec 009c).
+- **On `main` but opt-in:** the learned policy in `escape_server` (`strategy: policy`, weights loaded only in CHARGED; the default is `scripted`; not checked in CoppeliaSim).
+- **Not on `main`:** SLAM (`map_source:=slam` is a placeholder; PR #95 is open), the LLM agent (spec 009c).
 
 Raw logs and CSVs of the measurements are gitignored; only the written results are tracked.
 

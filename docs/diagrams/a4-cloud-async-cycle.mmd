@@ -4,7 +4,7 @@ flowchart TB
     SYNC["cloud_sync (spec 009b)<br/>lifecycle_manager_optional<br/>spool JSONL · network only in CHARGED"]
     LOG[("local spool<br/>stuck_spool.jsonl")]
     PFILE[("policy_path<br/>weights + .sha256 (atomic rename)")]
-    ESC["escape_server strategy: policy<br/>(proposed, spec 008 D-31)<br/>loads the file only in CHARGED (008-R16)"]
+    ESC["escape_server strategy: policy (opt-in, default scripted)<br/>loads the file only in CHARGED, no goal running (008-R16, D-32)<br/>scripted sweep stays the fallback"]
   end
 
   subgraph K3S["Local K3s (Terraform local module)"]
@@ -17,7 +17,7 @@ flowchart TB
     TRAPS[("MinIO traps/<br/>train · held out (sha256 split)")]
     JOB["Training Job (owner)<br/>Gymnasium + Stable-Baselines3"]
     TWIN["digital twin Job (D-33)<br/>2D evaluation on held-out traps"]
-    DASH["approval dashboard<br/>human approval, pass only"]
+    DASH["approval dashboard (one replica, port-forward)<br/>pass only, eval.json bound to the weights by sha256<br/>single-use expiring tokens · manual override with reason"]
     W[("MinIO policies/approved/<br/>anonymous read · ETag")]
   end
 

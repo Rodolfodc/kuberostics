@@ -1,10 +1,10 @@
-%% Sequence 3: stuck and escape. Built on the integration branch (main_local 14e05f7, 2026-11-29): stubs by default; real_nodes:=true runs the real stuck_detector (StuckCore) and escape_server (EscapeScript) under the same names. Budgets scale with sim_slowdown (>= 1.0). Not tuned in the simulator (T514, T515).
+%% Sequence 3: stuck and escape, as on main (2026-12-03). Stubs by default; real_nodes:=true runs the real stuck_detector (StuckCore) and escape_server under the same names. strategy:=policy (policy_path, weights loaded only in CHARGED, 008-R16) is opt-in; the default stays scripted. Budgets scale with sim_slowdown (>= 1.0). Not tuned in the simulator (T514, T515).
 sequenceDiagram
   autonumber
   participant D as stuck_detector (stub trigger, or real StuckCore)
   participant S as supervisor
   participant C as coverage_server
-  participant E as escape_server (stub, or real EscapeScript)
+  participant E as escape_server (stub, or real: scripted EscapeScript, or strategy policy opt-in)
   participant M as twist_mux
   participant G as stop_guard
   participant O as operator
@@ -19,7 +19,7 @@ sequenceDiagram
   S->>E: action /myRobot/escape goal
   E->>M: /myRobot/mux/escape Twist (80): reverse, turn to the freer side, check front, fallback sweep after primary_budget_s
   alt escape succeeds
-    E-->>S: result success, strategy scripted
+    E-->>S: result success, strategy scripted or policy (policy falls back to the scripted sweep)
     S-->>S: back to COVERING (001-R08)
     S->>C: cover_room again (resume within resume_window_s, 005-R32)
   else escape fails or exceeds escape_timeout_s
