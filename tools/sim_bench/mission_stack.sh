@@ -41,6 +41,13 @@ if [ "${BATTERY_SIM_TIME:-1}" = "1" ]; then
     ros2 param set /myrobot use_sim_time true
     ros2 param get /myrobot use_sim_time ) > $L/battery_clock.log 2>&1 &
 fi
+# RESUME=0 (bench setting, default 1 = stock): after a battery dock the supervisor asks for one `start` when the mode reaches CHARGED
+# (005-R40, resume_after_battery_dock). The cloud loop needs the robot to stay CHARGED while the cloud trains and the weights come,
+# so `resume_command` (read at each use) is set to `none`: the StartStop service refuses it and the robot waits for the operator.
+if [ "${RESUME:-1}" = "0" ]; then
+  ( until ros2 param get /supervisor resume_command >/dev/null 2>&1; do sleep 1; done
+    ros2 param set /supervisor resume_command none ) > $L/resume_param.log 2>&1 &
+fi
 # Experiment knob (not a default): the supervisor parameter pocket_exit_timeout_s is read per goal; skeleton.launch.py does not scale it by
 # sim_slowdown, so at slowdown 11 the 30 s wall budget ends the pocket exit after about 5 simulation s (see MISSION_SIM_VALIDATION.md).
 if [ -n "${POCKET_EXIT_TIMEOUT_S:-}" ]; then

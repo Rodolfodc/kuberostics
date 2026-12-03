@@ -14,7 +14,7 @@
 #   demo-sim.sh verdict    verdict table of the last run again
 #   demo-sim.sh status     timeline tail
 #   demo-sim.sh stop       stop the container and the simulator started by tools/sim.sh (own PID only)
-# Env: RUN (default demo), SLOWDOWN (default 11), MISSION_CONTAINER (default mission-jazzy), DOMAIN (default 93).
+# Env: SCENE_ARGS (extra arguments of mission_scene_events.py, e.g. --trap for the U-shaped trap of 3 tall boxes), RUN (default demo), SLOWDOWN (default 11), MISSION_CONTAINER (default mission-jazzy), DOMAIN (default 93).
 # Evidence goes to <worktree>/.sim/mission-run/logs_$RUN (a symlink to the local folder of the evidence on this machine).
 # Run status: `demo-sim.sh auto` was run END TO END, unattended, from the simulator start to the verdict: `logs_auto6_e2e` (all stages PASS but a recorder race in the boot row, fixed) and `logs_auto7_e2e` (D3 on main: coverage aborted, rest unreached). `stack` and `run` with the D3 fix: `logs_d3fix6`, all 7 stages PASS. In 2 of 7 starts the simulator API hung (S1).
 set -euo pipefail
@@ -53,7 +53,7 @@ stack() {
 }
 verdict() { python3 "$B/mission_verdict.py" "$L"; }
 run() {
-  [[ "${OBSTACLE:-1}" == "0" ]] || { python3 "$B/mission_scene_events.py" "$L" > "$L/scene_events.log" 2>&1 & }
+  [[ "${OBSTACLE:-1}" == "0" ]] || { python3 "$B/mission_scene_events.py" "$L" ${SCENE_ARGS:-} > "$L/scene_events.log" 2>&1 & }
   # the recorder must have seen the docked, CHARGED robot before the start (else the boot row of the verdict is blank)
   timeout 90 bash -c "until grep -q 'ia368ii_mode,CHARGED' '$L/timeline.csv' 2>/dev/null; do sleep 2; done" || echo "warning: recorder did not report CHARGED before the start"
   "$B/mission_dx.sh" python3 /repo/tools/sim_bench/dock_live_ctl.py start          # the operator's start button, the only command

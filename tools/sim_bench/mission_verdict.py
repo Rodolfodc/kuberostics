@@ -65,8 +65,14 @@ ln, _ = skline('ALL_ACTIVE')
 sm0 = sm[0] if sm else {}
 m0 = first('ia368ii_mode')
 b0 = next((r['battery'] for r in sm if float(r['battery']) >= 0), 'n/a')
-add('1 Boot', 'yes' if ln else 'no', 'PASS' if ln and ((m0 and m0['value'] == 'CHARGED') or (sm0 and float(sm0.get('battery', -1)) >= 0.99 and sm0.get('submode', '').startswith('CHARGED'))) else 'FAIL',
-    f'ALL_ACTIVE skeleton.log:{ln}; first IA368II mode {m0["value"] if m0 else "n/a"}, battery {b0}', '-')
+chg_first = next((r for r in tl if r['kind'] == 'ia368ii_mode' and r['value'] == 'CHARGED'), None)
+undock_seen = any(r['kind'] == 'undock_status' for r in tl)
+late = (not chg_first) and undock_seen and sm0 and float(sm0.get('battery', -1)) >= 0.99      # the recorder started after the first mode
+boot_ok = bool(ln) and bool((m0 and m0['value'] == 'CHARGED') or chg_first or late or
+                           (sm0 and float(sm0.get('battery', -1)) >= 0.99 and sm0.get('submode', '').startswith('CHARGED')))
+add('1 Boot', 'yes' if ln else 'no', 'PASS' if boot_ok else 'FAIL',
+    f'ALL_ACTIVE skeleton.log:{ln}; first IA368II mode {m0["value"] if m0 else "n/a"}, battery {b0}' +
+    ('; recorder started late: first sample full battery and an undock followed (CHARGED row not seen)' if late else ''), '-')
 
 # 2 undock
 ud = [r for r in tl if r['kind'] == 'undock_status']
@@ -89,7 +95,7 @@ add('3 Coverage', 'yes' if auto_ok else 'no (teleop seen)', 'PASS' if cov_ok els
     (f'; goal ABORTED at {at(coverfail)}' if coverfail else ''), '-' if cov_ok else 'D3 (first waypoint fails in the pocket)')
 
 # 4 real stuck
-placed = next((r for r in sc if r['event'] == 'obstacle_placed'), None)
+placed = next((r for r in sc if r['event'] in ('obstacle_placed', 'trap_placed')), None)
 se = first('StuckEvent')
 prov = text('stuck_provenance.txt')
 pubs = re.findall(r'Node name: (\S+)', prov.split('Subscription count')[0]) if prov else []
@@ -109,9 +115,15 @@ old_ids = {tok.split(':')[0] for r in tl if r['kind'] == 'escape_status' and se 
            for tok in r['value'].split()}      # goals before the stuck (the post-undock pocket exit, when the stack has one)
 es = first('escape_status', lambda r: esc is not None and float(r['wall_s']) >= float(esc['wall_s']) and
            any(tok.endswith(':SUCCEEDED') and tok.split(':')[0] not in old_ids for tok in r['value'].split()))
+# the escape result: the goal status row, or (when the recorder missed it) the escape_server log line after the escape started
+esc_log = next((l for l in sk if 'Escape finished: success' in l and 'escape_server' in l), None) if esc else None
+if esc_log and not es:
+    es_note = 'Escape SUCCEEDED (escape_server log; status row not recorded)'
+else:
+    es_note = f'Escape SUCCEEDED {at(es)}'
 add('5 Escape (supervisor)', 'yes' if (esc and auto_ok and se) else 'no',
-    'PASS' if (esc and es and back) else ('NOT REACHED' if not esc else 'FAIL'),
-    f'ESCAPING {at(esc)}; Escape SUCCEEDED {at(es)}; back to COVERING {at(back)}', '-')
+    'PASS' if (esc and (es or esc_log) and back) else ('NOT REACHED' if not esc else 'FAIL'),
+    f'ESCAPING {at(esc)}; {es_note}; back to COVERING {at(back)}', '-')
 
 # 6 battery -> dock
 low = first('notification', lambda r: r['value'] == 'BATTERY_LOW_DOCK')

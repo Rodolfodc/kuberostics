@@ -116,7 +116,7 @@ att = [r for r in rows if r[1] == 'cloud_sync' and re.search(r'sync attempt \d+ 
 done = next((r for r in att if re.search(r'sync attempt (ok|OK|partial).*sent [1-9]', r[3])), None)
 add('5 attempt at CHARGED publishes the spool (PUBACK)', 'yes', bool(done and chg_after and done[0] >= chg_after[0]),
     done[3] if done else 'no attempt with sent >= 1', 'attempt started by SyncGate on the mode change, publish acked per record')
-ing = cl.get('ingested'); ddb = cl.get('dynamodb_item')
+ing = cl.get('ingested'); ddb = cl.get('ingested_dynamodb')
 ing_txt = read('cloud_ingest_evidence.txt')
 add('5b ingestion stores it (MinIO + DynamoDB)', 'yes', bool(ing and ddb), (ing[1] if ing else 'no object') + '; ' + ('DynamoDB item found' if ddb else 'no DynamoDB item'),
     'cloud_ingest_evidence.txt; stuck-rejected must stay 0: ' + (re.search(r'stuck-rejected objects: (\d+)', ing_txt).group(1) if re.search(r'stuck-rejected objects: (\d+)', ing_txt) else '?'))
@@ -125,7 +125,7 @@ m_pass = re.search(r'pass=(\w+)', ev_txt)
 add('6 cloud cycle: traps, training Job, twin Job (008-R23)', 'yes (Jobs started by the script)', bool(tw and 'sha256' in ev_txt),
     f"eval.json pass={m_pass.group(1) if m_pass else '?'}; " + ('sha matches sidecar' if 'sidecar sha256: True' in ev_txt else 'sha not confirmed'),
     'traps = real event(s) + the earlier rehearsal synthetic events; the learned policy is not claimed to be better than the scripted escape')
-ap = cl.get('approved'); am = cl.get('approval_mode')
+ap = cl.get('approved'); am = cl.get('human_step') or cl.get('approval_mode')
 add('6b approval', 'NO: human step done through the approval API', bool(ap), (am[1] if am else '-'),
     'cloud-demo-sim.sh approve (APPROVE_MODE=manual leaves the click to a person)')
 rel = cl.get('weights_released')
@@ -137,8 +137,8 @@ ld = [r for r in rows if r[1] == 'escape_server' and 'policy weights loaded' in 
 mode_prior = [r for r in rows if ld and r[1] == 'mission' and r[2] == 'ia368ii_mode' and r[0] <= ld[0][0]]
 mode_at = mode_prior[-1][3] if mode_prior else None
 sha = read('cloud_approved_sha').strip()[:12]
-add('7b loaded only in CHARGED, sha256 in the log', 'yes', bool(ld and mode_at and mode_at.startswith('CHARGED') and sha and sha in ld[0][3]),
-    f"{ld[0][3] if ld else 'no load line'}; mode at that time: {mode_at}; approved sha {sha}; {len(ld)} load line(s) in all (the others: boot in CHARGED of a restarted stack)")
+add('7b loaded only in CHARGED, sha256 in the log', 'yes', bool(ld and mode_at and mode_at.startswith('CHARGED') and sha and all(sha in r[3] for r in ld)),
+    f"{ld[0][3] if ld else 'no load line'}; mode at that time: {mode_at}; approved sha {sha}; {len(ld)} load line(s) in all, every one with the approved sha (older weights left in approved/ were never loaded)")
 t_load = ld[0][0] if ld else 1e18
 pol = [r for r in rows if r[1] == 'escape_server' and 'policy phase start' in r[3] and r[0] > t_load]
 ends = [r for r in rows if r[1] == 'escape_server' and re.search(r'policy phase (done|abandoned)', r[3]) and r[0] > t_load]
@@ -147,6 +147,14 @@ add('8 next real stuck(s) served by the policy', 'yes (operator start + box even
         f"{e[3].replace('policy phase ', '')}" for e in ends) if pol else 'no policy phase after the load',
     'information only (no success-rate claim): done = the policy phase ended by itself, abandoned = the scripted fallback sweep ran; '
     '"after 0 steps" means the laser already saw a free front (defect D-C), so no motion was commanded')
+
+up2 = cl.get('ingested_leg2')
+leg2_ids = re.findall(r'stuck event ([0-9a-f]{8}) spooled', '\n'.join(read('cloud_sync.log', d) for d in dirs[1:]))
+add('9 the policy-leg stuck event reaches the cloud', 'yes (second CHARGED, upload, ingestion)', bool(up2), up2[1] if up2 else f'not seen (leg-2 spooled ids: {sorted(set(leg2_ids))})')
+scene_logs = ''.join(read('scene_events2.log', d) for d in dirs[1:]) + read('scene_events.log') + ''.join(read('scene_events.log', d) for d in dirs[1:])
+removed = re.findall(r'obstacle_removed .*left in the scene: (\d+)', scene_logs)
+add('9b trap boxes taken away, none left near the dock', 'yes', bool(removed) and all(n == '0' for n in removed) and 'boxes left in the scene: 0' in scene_logs,
+    f'obstacle_removed lines: {len(removed)} (left: {removed}); final check-clean: ' + ('0 left' if 'boxes left in the scene: 0' in scene_logs else 'not seen'))
 
 md = ['| stage | autonomous? | result | evidence | note |', '|---|---|---|---|---|']
 md += [f'| {a} | {b} | {c} | {d.replace("|", "/")} | {e.replace("|", "/")} |' for a, b, c, d, e in table]

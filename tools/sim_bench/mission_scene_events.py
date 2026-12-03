@@ -25,7 +25,7 @@ from coppeliasim_zmqremoteapi_client import RemoteAPIClient
 ap = argparse.ArgumentParser()
 ap.add_argument('logs')
 ap.add_argument('--ahead', type=float, default=0.32)
-ap.add_argument('--height', type=float, default=0.08)
+ap.add_argument('--height', type=float, default=None, help='box height (m); default 0.08 for the low box (below the laser plane), 0.30 for --trap')
 ap.add_argument('--width', type=float, default=0.40)
 ap.add_argument('--depth', type=float, default=0.12)
 ap.add_argument('--min-travel', type=float, default=1.0)
@@ -33,7 +33,17 @@ ap.add_argument('--min-speed', type=float, default=0.15)
 ap.add_argument('--delay', type=float, default=0.0, help='sim seconds to wait after the conditions hold')
 ap.add_argument('--keep', action='store_true')
 ap.add_argument('--timeout', type=float, default=1500.0)
+ap.add_argument('--trap', action='store_true',
+                help='U-shaped trap of 3 TALL static boxes the laser sees, open behind the robot, instead of the one low box')
+ap.add_argument('--gap', type=float, default=0.46, help='trap: inner width between the two arms (m); the robot is about 0.36 m wide')
+ap.add_argument('--front', type=float, default=0.30, help='trap: distance from the robot centre to the inner face of the front wall (m)')
+ap.add_argument('--back', type=float, default=0.25, help='trap: how far the arms reach behind the robot centre (m)')
+ap.add_argument('--thick', type=float, default=0.05)
+ap.add_argument('--max-sim-s', type=float, default=150.0, help='boxes are taken away at the latest this many simulation seconds after they were placed')
+ap.add_argument('--check-clean', action='store_true', help='only report whether any floor_obstacle/trap box is left in the scene; exit 1 if so')
 args = ap.parse_args()
+if args.height is None:
+    args.height = 0.30 if args.trap else 0.08
 
 sim = RemoteAPIClient().require('sim')
 robot = sim.getObject('/myRobot')
@@ -78,6 +88,22 @@ def wait(cond, what, step=0.5):
     return False
 
 
+
+
+def leftovers():
+    out = []
+    for alias in ('floor_obstacle', 'trap_front', 'trap_left', 'trap_right'):
+        try:
+            out.append(sim.getObject('/' + alias))
+        except Exception:
+            pass
+    return out
+
+
+if args.check_clean:
+    left = leftovers()
+    print('boxes left in the scene:', len(left))
+    raise SystemExit(1 if left else 0)
 dock = pose()[:2]
 log('waiting', 'for CLEANING/COVERING')
 if not wait(lambda: any(v == 'CLEANING/COVERING' for v, _ in submodes()), 'covering'):
@@ -110,19 +136,51 @@ if args.delay > 0:
 x, y, heading, speed = state['moving']
 x, y, _ = pose()                                   # fresh position, the heading is the direction of travel measured above
 bx, by = x + args.ahead * math.cos(heading), y + args.ahead * math.sin(heading)
-box = sim.createPrimitiveShape(sim.primitiveshape_cuboid, [args.depth, args.width, args.height], 0)
-sim.setObjectAlias(box, 'floor_obstacle')
-sim.setObjectPosition(box, -1, [bx, by, args.height / 2.0])
-sim.setObjectOrientation(box, -1, [0.0, 0.0, heading])
-sim.setObjectInt32Param(box, sim.shapeintparam_static, 1)
-sim.setObjectInt32Param(box, sim.shapeintparam_respondable, 1)
-sim.resetDynamicObject(box)
-log('obstacle_placed', f'box {args.depth}x{args.width}x{args.height} m at ({bx:.2f}, {by:.2f}) heading {heading:.2f} rad, '
-                       f'robot at ({x:.2f}, {y:.2f}) moving {speed:.2f} m/s, {args.ahead} m ahead of the robot centre')
+boxes = []
+import signal
+signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))      # kill = clean up the boxes too
+
+
+def add_box(alias, size, wx, wy, yaw):
+    h = sim.createPrimitiveShape(sim.primitiveshape_cuboid, size, 0)
+    sim.setObjectAlias(h, alias)
+    sim.setObjectPosition(h, -1, [wx, wy, size[2] / 2.0])
+    sim.setObjectOrientation(h, -1, [0.0, 0.0, yaw])
+    sim.setObjectInt32Param(h, sim.shapeintparam_static, 1)
+    sim.setObjectInt32Param(h, sim.shapeintparam_respondable, 1)
+    sim.resetDynamicObject(h)
+    boxes.append(h)
+
+
+def to_world(fx, fy):
+    """Robot-frame point (x along the travel direction, y to the left) to world, around the robot position (x, y)."""
+    return x + fx * math.cos(heading) - fy * math.sin(heading), y + fx * math.sin(heading) + fy * math.cos(heading)
+
+
+if args.trap:
+    # U trap in the robot frame (x ahead, y left), open behind: front wall with its inner face `front` ahead of the robot centre,
+    # two arms with inner faces +-gap/2 from the axis, from `back` behind the centre to the front wall. All TALL (above the laser
+    # plane z 0.24), static and respondable.
+    t, g, hgt = args.thick, args.gap, args.height
+    arm_len = args.front + args.back + t
+    arm_cx = (args.front + t - args.back) / 2.0
+    wx, wy = to_world(args.front + t / 2.0, 0.0)
+    add_box('trap_front', [t, g + 2 * t, hgt], wx, wy, heading)
+    for alias, side in (('trap_left', 1.0), ('trap_right', -1.0)):
+        wx, wy = to_world(arm_cx, side * (g / 2.0 + t / 2.0))
+        add_box(alias, [arm_len, t, hgt], wx, wy, heading)
+    log('trap_placed', f'U trap: inner width {g} m, front wall {args.front} m ahead of the robot centre, arms {args.back} m behind it, '
+                       f'{hgt} m high, {t} m thick, opening behind; robot at ({x:.2f}, {y:.2f}) heading {heading:.2f} rad moving {speed:.2f} m/s')
+else:
+    bx, by = x + args.ahead * math.cos(heading), y + args.ahead * math.sin(heading)
+    add_box('floor_obstacle', [args.depth, args.width, args.height], bx, by, heading)
+    log('obstacle_placed', f'box {args.depth}x{args.width}x{args.height} m at ({bx:.2f}, {by:.2f}) heading {heading:.2f} rad, '
+                           f'robot at ({x:.2f}, {y:.2f}) moving {speed:.2f} m/s, {args.ahead} m ahead of the robot centre')
 if args.keep:
     raise SystemExit(0)
 
 seen_escape = {'n': len([1 for v, _ in submodes() if v == 'CLEANING/ESCAPING'])}
+placed_at = sim.getSimulationTime()
 
 
 def escape_over():
@@ -131,8 +189,22 @@ def escape_over():
     return len(escapes) > seen_escape['n'] and rows[-1][0] == 'CLEANING/COVERING' and escapes[-1] < len(rows) - 1
 
 
-log('waiting', 'for the escape to finish (CLEANING/ESCAPING then CLEANING/COVERING)')
-if wait(escape_over, 'escape over'):
-    time.sleep(2.0)
-    sim.removeObjects([box])
-    log('obstacle_removed', 'a person picks the box up after the escape')
+def take_away_now():
+    """The escape is over, or the robot is on its way to the dock (a box must never be left near the dock pocket), or time ran out."""
+    rows = submodes()
+    docking = bool(rows) and rows[-1][0].startswith('AUTODOCKING')
+    return escape_over() or docking or sim.getSimulationTime() - placed_at > args.max_sim_s
+
+
+log('waiting', 'for the escape to finish (or the dock, or the time limit)')
+try:
+    reason = 'escape over' if wait(take_away_now, 'escape over') else 'timeout'
+    if reason == 'escape over':
+        time.sleep(2.0)
+        rows = submodes()
+        reason = 'dock' if rows and rows[-1][0].startswith('AUTODOCKING') else (
+            'escape over' if escape_over() else 'time limit')
+finally:
+    sim.removeObjects([h for h in boxes if sim.isHandle(h)])
+    log('obstacle_removed', f'{len(boxes)} box(es) taken away ({reason if "reason" in dir() else "interrupted"}); '
+                            f'left in the scene: {len(leftovers())}')

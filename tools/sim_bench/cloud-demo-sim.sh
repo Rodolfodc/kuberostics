@@ -27,6 +27,9 @@ set -euo pipefail
 B="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; R="$(cd "$B/../.." && pwd)"; OUT="$R/.sim/mission-run"
 export PYTHONDONTWRITEBYTECODE=1
 export MISSION_CONTAINER="${MISSION_CONTAINER:-cloudsim-jazzy}" DOMAIN="${DOMAIN:-94}"
+# bench settings, logged in cloud_events.csv: RESUME=0 keeps the robot CHARGED after the battery dock (see mission_stack.sh), SCENE_ARGS
+# is empty by default (the low box); --trap would place the U-shaped trap of 3 tall boxes the laser sees, which makes coverage FAIL (skip ratio) and send the robot to the dock instead of getting it stuck (see CLOUD_SIM_VALIDATION.md)
+export RESUME="${RESUME:-0}" SCENE_ARGS="${SCENE_ARGS-}"
 RUN="${RUN:-cloud1}"; export RUN; L="$OUT/logs_$RUN"; C="$MISSION_CONTAINER"
 SECRETS="${CLOUD_SECRETS:-$(cd "$R/.." && pwd)/demo/k8s-rehearsal/.secrets}"
 K3S="${K3S:-$R/tools/k3s.sh}"; NS=vacuum-cloud; NODE=k3d-kuberostics-server-0; NETWORK=k3d-kuberostics
@@ -101,7 +104,8 @@ leg1() {
   # earlier rehearsal and the robot boots CHARGED, so with the real URL it would load THOSE at boot and serve stuck #1 with them.
   # The real URL is set (ros2 param set) only after the approval, see release.
   write_params "http://$ip:$S3_PORT/policies/approved/not_released_yet.json"
-  : >"$EV"; ev leg1_start "stack with cloud:=true strategy:=policy policy_path=$POLICY_C"
+  : >"$EV"; ev bench_step "RESUME=$RESUME (resume_command none: the robot stays CHARGED after the battery dock); SCENE_ARGS='$SCENE_ARGS'; weights_url withheld until the approval; cloud_sync started stand-alone (D-A workaround); sync_period_s 20"
+  ev leg1_start "stack with cloud:=true strategy:=policy policy_path=$POLICY_C"
   CLOUD=1 STRATEGY=policy POLICY_PATH="$POLICY_C" RUN="$RUN" "$B/demo-sim.sh" stack
   grep -E "configured|activated|rror" "$L/cloud_sync.log" | head -5 || true
   grep -q "\[cloud_sync\].*activated" "$L/cloud_sync.log" || die "cloud_sync did not reach active (see $L/cloud_sync.log)"
@@ -109,9 +113,10 @@ leg1() {
   CLOUD=1 STRATEGY=policy RUN="$RUN" "$B/demo-sim.sh" run
 }
 
-ingest() {
+ingest() {   # ingest [cloud_sync.log] [evidence file name] [event name]: the events that log says were spooled must be in the cloud
   load_secrets
-  local id; id=$(grep -ho "stuck event [0-9a-f]\{8\} spooled" "$L/cloud_sync.log" | awk '{print $3}' | sort -u | tr '\n' ' ')
+  local logf="${1:-$L/cloud_sync.log}" outf="${2:-cloud_ingest_evidence.txt}" evn="${3:-ingested}"
+  local id; id=$(grep -ho "stuck event [0-9a-f]\{8\} spooled" "$logf" | awk '{print $3}' | sort -u | tr '\n' ' ')
   [ -n "$id" ] || die "no 'stuck event ... spooled' line in cloud_sync.log: no real StuckEvent reached cloud_sync"
   echo "event ids spooled by the robot: $id"
   local i n=0
@@ -124,8 +129,8 @@ PY
     [ "$n" -ge "$(echo $id | wc -w)" ] && break; sleep 2
   done
   [ "$n" -ge 1 ] || die "ingestion has not stored the robot's event(s)"
-  ev ingested "$n object(s) in stuck-raw for event ids $id"
-  s3py $id >"$L/cloud_ingest_evidence.txt" <<PY
+  ev "$evn" "$n object(s) in stuck-raw for event ids $id"
+  s3py $id >"$L/$outf" <<PY
 $S3HEAD
 for p in sys.argv[1:]:
     for o in s3.Bucket("stuck-raw").objects.filter(Prefix="robot1/"+p):
@@ -139,10 +144,10 @@ import os,boto3,sys
 t=boto3.resource('dynamodb',endpoint_url=os.environ['DYNAMODB_ENDPOINT'],region_name='us-east-1').Table('stuck_events')
 for it in t.scan()['Items']:
     if any(it['event_id'].startswith(p) for p in sys.argv[1:]): print('DynamoDB stuck_events', {k:str(v) for k,v in it.items()})
-" $id >>"$L/cloud_ingest_evidence.txt" 2>&1 || echo "(DynamoDB peek failed)" >>"$L/cloud_ingest_evidence.txt"
-  k logs deploy/ingestion --tail=200 | grep -E "handled" | tail -5 | sed 's/^/ingestion log| /' >>"$L/cloud_ingest_evidence.txt" || true
-  cat "$L/cloud_ingest_evidence.txt"
-  grep -q "DynamoDB" "$L/cloud_ingest_evidence.txt" && ev dynamodb_item "stuck_events item for the robot's event" || echo "warning: no DynamoDB item found"
+" $id >>"$L/$outf" 2>&1 || echo "(DynamoDB peek failed)" >>"$L/$outf"
+  k logs deploy/ingestion --tail=200 | grep -E "handled" | tail -5 | sed 's/^/ingestion log| /' >>"$L/$outf" || true
+  cat "$L/$outf"
+  grep -q "DynamoDB" "$L/$outf" && ev "${evn}_dynamodb"  "stuck_events item for the robot's event" || echo "warning: no DynamoDB item found"
   grep -E "sync attempt|events_sent|PUBACK" "$L/cloud_sync.log" | grep cloud_sync | head -6
 }
 
@@ -214,7 +219,7 @@ for sec in re.findall(r"<section>(.*?)</section>", text, re.S):
       token=$(grep -o 'name="token" value="[0-9a-f]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"$//')
       [ -n "$token" ] || die "no override form for $run"
       extra=(--data-urlencode "action=override" --data-urlencode "reason=bench: learned policy below the 008-R23 criterion accepted to exercise the provisioning chain (fetch, load in CHARGED, actuation); no performance claim")
-      ev approval_mode "OVERRIDE (candidate did not pass 008-R23); reason recorded next to the weights"
+      ev human_step "APPROVAL BY OVERRIDE through the approval API (a person would click this): the candidate did NOT pass 008-R23 ($(jq -r '.reasons|join(\"; \")' "$L/cloud_eval.json" 2>/dev/null)); reason recorded next to the weights: bench: learned policy below the 008-R23 criterion accepted to exercise the provisioning chain (fetch, load in CHARGED, actuation); no performance claim"; ev approval_mode "OVERRIDE"
     else
       ev approval_mode "PLAIN approval (candidate passed 008-R23)"
     fi
@@ -257,6 +262,7 @@ leg2() {
   if [ "$mode" = restart ]; then
     L2="${L}${LEG2_SUFFIX:-b}"
     ( RUN="${RUN}${LEG2_SUFFIX:-b}"; L="$L2"; mkdir -p "$L"; : >"$L/cloud_events.csv"
+      ev bench_step "stack restarted ON THE DOCK before leg 2 (D-B: a robot idle on the dock creeps away and the next undock fails); weights and spool stay on the robot disk"
       write_params "http://$(node_ip):$S3_PORT/policies/approved/escape_policy.json"
       ev leg2_start "stack restarted on the dock with the approved weights on the robot disk: cloud:=true strategy:=policy"
       CLOUD=1 STRATEGY=policy POLICY_PATH="$POLICY_C" RUN="$RUN" "$B/demo-sim.sh" stack )
@@ -275,7 +281,13 @@ leg2() {
   # the first escape after the start is the POCKET_EXIT one (not a policy goal); wait for the policy phase to end, then its result
   timeout "${RUN_TIMEOUT:-1500}" bash -c "until grep -qE 'policy phase (done|abandoned)' '$L2/skeleton.log'; do sleep 3; done" \
     && { sleep 25; echo "policy-served escape ended"; } || echo "timeout: no policy-served escape within the limit"
+  # the policy-served stuck event was spooled; the robot goes on cleaning, docks on low battery and, in CHARGED, uploads it
+  echo "waiting for the next dock and CHARGED (the upload of the leg-2 events)"
+  timeout "${DOCK_TIMEOUT:-2400}" bash -c "until awk -F, '\$3==\"notification\" && \$4==\"DOCKED\"{l=NR} \$3==\"ia368ii_mode\" && \$4==\"CHARGED\" && l && NR>l{f=1} END{exit !f}' '$L2/timeline.csv'; do sleep 5; done" \
+    && ( L="$L2"; ev leg2_charged "second CHARGED after the policy-served stuck" ) || echo "timeout: no second CHARGED"
   kill "$sp" 2>/dev/null || true
+  python3 "$B/mission_scene_events.py" "$L2" --check-clean | tee -a "$L2/scene_events2.log" || echo "WARNING: boxes left in the scene"
+  ( L="$L2"; ingest "$L2/cloud_sync.log" cloud_ingest_evidence_leg2.txt ingested_leg2 ) || echo "leg-2 events not found in the cloud"
   sleep 3
   verdict
 }
@@ -288,7 +300,7 @@ put_on_dock() {   # environment action through the Remote API: the robot is put 
 verdict() { python3 "$B/cloud_demo_verdict.py" "$L" $(ls -d "${L}"[b-z] 2>/dev/null); }   # the run and its restarted stacks (RUNb, RUNc, ...)
 
 case "${1:-}" in
-  auto)      preflight; up; leg1; ingest; train; approve; leg2 ;;
+  auto)      preflight; up; leg1; ingest; train; approve; leg2 ;;   # ONE unattended pass: nothing is typed between the steps
   preflight) preflight ;;
   up)        up ;;
   leg1)      leg1 ;;
