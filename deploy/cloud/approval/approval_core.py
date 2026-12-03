@@ -26,6 +26,8 @@ WEIGHTS_FORMAT = "vacuum-escape-policy/1"
 MAX_REASON_CHARS = 500
 MAX_EVAL_BYTES = 256 * 1024
 MAX_EVAL_DEPTH = 32
+NO_EVAL_SHA = "no sha256 in eval.json"
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 
 
@@ -48,12 +50,23 @@ class Candidate:
     problem: str = ""        # why it cannot be approved at all; empty when the pair and eval.json are sound
 
     @property
+    def claimed_sha256(self) -> str:
+        """The sha256 that eval.json says it was made for; "" when it names none (the twin job always writes it)."""
+        return (self.eval_doc or {}).get("sha256", "")
+
+    @property
+    def mismatch(self) -> bool:
+        """eval.json is not bound to these weights: it names other ones or none (malformed ones are a problem).
+        The sha256 binds an evaluation to weights; it does not authenticate the evaluation."""
+        return not self.problem and self.claimed_sha256 != self.sha256
+
+    @property
     def passed(self) -> bool:
-        return not self.problem and self.eval_doc["pass"] is True
+        return not self.problem and self.eval_doc["pass"] is True and not self.mismatch
 
     @property
     def overridable(self) -> bool:
-        return not self.problem and self.eval_doc["pass"] is False
+        return not self.problem and (self.eval_doc["pass"] is False or self.mismatch)
 
 
 def valid_run_id(run_id: str) -> bool:
@@ -124,6 +137,10 @@ def _check_eval(data: bytes | None) -> dict:
     if not isinstance(doc.get("pass"), bool):
         raise ApprovalError('eval.json has no boolean "pass"')
     _check_renderable(doc)
+    if "sha256" in doc:
+        claimed = doc["sha256"]
+        if not isinstance(claimed, str) or _SHA256.fullmatch(claimed) is None or claimed == "0" * 64:
+            raise ApprovalError("eval.json sha256 is malformed or all zero")
     return doc
 
 
@@ -157,6 +174,9 @@ def approve(store, table, cand: Candidate, approver: str, now_iso: str, log) -> 
     """Normal path: only `"pass": true`. Removes the override record of a previous approval once it no longer applies."""
     if cand.problem:
         raise ApprovalError(cand.problem)
+    if cand.mismatch:
+        raise ApprovalError("no sha256 in eval.json: it is not bound to these weights" if not cand.claimed_sha256 else
+                            "the sha256 in eval.json differs from the sha256 of the weights: it evaluated other weights")
     if not cand.passed:
         raise ApprovalError('the candidate did not pass: "pass" is false')
     item = _item(cand, approver, now_iso, override=False, reason="")
@@ -183,9 +203,15 @@ def approve_override(store, table, cand: Candidate, approver: str, reason: str, 
         raise ApprovalError(f"the reason is longer than {MAX_REASON_CHARS} characters")
     record = {"override": True, "run_id": cand.run_id, "sha256": cand.sha256, "approver": approver, "time": now_iso,
               "reason": reason, "eval": finite(cand.eval_doc)}
-    log.warning("OVERRIDE approval of a candidate below the criterion: %s", json.dumps(record, sort_keys=True))
+    if cand.mismatch:
+        record["sha256_mismatch"] = {"eval": cand.claimed_sha256, "weights": cand.sha256}
+        if not cand.claimed_sha256:
+            record["sha256_mismatch"]["note"] = NO_EVAL_SHA
+    log.warning("OVERRIDE approval of a candidate below the criterion or with an eval sha256 mismatch: %s", json.dumps(record, sort_keys=True))
     store.put(OVERRIDE_RECORD_KEY, json.dumps(record, sort_keys=True, indent=1, allow_nan=False).encode("utf-8"))
     _publish(store, cand)
     item = _item(cand, approver, now_iso, override=True, reason=reason)
+    if cand.mismatch:
+        item["sha256_mismatch"] = cand.claimed_sha256 or NO_EVAL_SHA
     table.put_item(item)
     return item

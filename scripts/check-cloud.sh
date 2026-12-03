@@ -55,6 +55,9 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$REPO":/repo:ro -v "
   echo "rmw_zenoh gate: refused without the flag, accepted with it"
 ' sh "${VARIANTS[@]}"
 
+echo ">> failing examples of the mosquitto copy check"
+docker run --rm --user "$(id -u):$(id -g)" -v "$REPO":/repo:ro "$PY_IMG" python3 -I -B /repo/scripts/test_check_mosquitto_copy.py
+
 echo ">> policy checks and object split ($PY_IMG)"
 docker run --rm --user "$(id -u):$(id -g)" -v "$REPO":/repo:ro -v "$OUT":/out "$PY_IMG" python3 -I /repo/scripts/check_cloud_manifests.py \
   /out /repo/specs/000-system/contracts/topics.yaml /repo/deploy/bridge
