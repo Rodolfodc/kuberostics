@@ -16,7 +16,7 @@
 #   demo-sim.sh stop       stop the container and the simulator started by tools/sim.sh (own PID only)
 # Env: RUN (default demo), SLOWDOWN (default 11), MISSION_CONTAINER (default mission-jazzy), DOMAIN (default 93).
 # Evidence goes to <worktree>/.sim/mission-run/logs_$RUN (a symlink to the local folder of the evidence on this machine).
-# Run status of THIS version: see the header of MISSION_SIM_VALIDATION.md ("which command was run end to end").
+# Run status: `demo-sim.sh auto` was run END TO END, unattended, from the simulator start to the verdict: `logs_auto6_e2e` (all stages PASS but a recorder race in the boot row, fixed) and `logs_auto7_e2e` (D3 on main: coverage aborted, rest unreached). `stack` and `run` with the D3 fix: `logs_d3fix6`, all 7 stages PASS. In 2 of 7 starts the simulator API hung (S1).
 set -euo pipefail
 B="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; R="$(cd "$B/../.." && pwd)"; OUT="$R/.sim/mission-run"
 export PYTHONDONTWRITEBYTECODE=1
@@ -39,8 +39,17 @@ up() {
   python3 "$B/dock_run_sim.py" start-paused
 }
 stack() {
-  RUN="$RUN" SLOWDOWN="${SLOWDOWN:-11}" "$B/mission_restart.sh"
-  timeout 120 bash -c "until grep -q ALL_ACTIVE '$L/skeleton.log'; do sleep 3; done"; echo "stack up: lifecycle ALL_ACTIVE"
+  # D4 mitigation: a lost first service response can leave lifecycle_manager_core stuck (CORE_START_FAILED, about 1 start in 9);
+  # restart the stack, up to 3 tries, and log every retry to logs_$RUN/runner_events.log
+  local try
+  for try in 1 2 3; do
+    RUN="$RUN" SLOWDOWN="${SLOWDOWN:-11}" "$B/mission_restart.sh"
+    if timeout 150 bash -c "until grep -q 'ALL_ACTIVE\\|CORE_START_FAILED' '$L/skeleton.log' 2>/dev/null; do sleep 3; done" && grep -q ALL_ACTIVE "$L/skeleton.log"; then
+      echo "stack up: lifecycle ALL_ACTIVE (try $try)"; return 0
+    fi
+    echo "$(date +%T) try $try: no ALL_ACTIVE (CORE_START_FAILED or timeout), restarting the stack" | tee -a "$L/runner_events.log"
+  done
+  echo "stack did not reach ALL_ACTIVE in 3 tries" >&2; return 1
 }
 verdict() { python3 "$B/mission_verdict.py" "$L"; }
 run() {

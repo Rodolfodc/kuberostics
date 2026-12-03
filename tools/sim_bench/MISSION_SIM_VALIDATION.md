@@ -16,15 +16,15 @@ were deleted). What a run contains:
 - Everything else is the stack: undock, coverage, stuck detection, supervisor escape, low-battery return, docking, charging.
   The verdict script counts the messages that reached the `teleop` mux input: **0 in every run below**.
 
-| Stage | Autonomous? | Result (latest clean run `logs_auto7_e2e`, see the run list) | Defect |
+| Stage | Autonomous? | Result (current main: 6 unaided runs; with the D3 fix of PR #124: `logs_d3fix6`, all 7 stages) | Defect |
 |---|---|---|---|
 | 1 Boot | yes | PASS | - |
 | 2 Undock | yes | PASS; in 1 of 3 runs the first goal aborted (TF extrapolation), the supervisor's retry succeeded | A1b |
-| 3 Coverage | yes | PASS in 5 of 6 runs; FAIL in 1 (`logs_auto3_e2e`): the first waypoint fails in the pocket and `CoverRoom` aborts, the robot returns to the dock | D3 (intermittent) |
-| 4 Stuck, REAL | yes | PASS (3 of 3 runs that reached the box): real `stuck_detector` WARN, `StuckEvent` from that node only | - |
-| 5 Escape, supervisor | yes | PASS (3 of 3): ESCAPING, scripted `Escape` SUCCEEDED in 18 to 19 wall s, back to COVERING | - |
-| 6 Low battery, return to dock | yes | PASS (4 of 4 that reached it): `BATTERY_LOW_DOCK` at 0.50, `DockRobot` first attempt | D2 not seen |
-| 7 CHARGING, CHARGED | yes | PASS (4 of 4) | - |
+| 3 Coverage | yes | current main: PASS in 3 of 5 runs, FAIL in 2 (`logs_auto3_e2e`, `logs_auto7_e2e`: first waypoint fails in the pocket, `CoverRoom` aborts, the robot returns to the dock). With PR #124: PASS in 6 of 6 (`logs_d3fix1` to `d3fix6`) | D3 (intermittent on main) |
+| 4 Stuck, REAL | yes | PASS (every run that placed the box: auto2, auto6, d3fix1 to 3, 6): real `stuck_detector` WARN, `StuckEvent` from that node only | - |
+| 5 Escape, supervisor | yes | PASS: ESCAPING, scripted `Escape` SUCCEEDED in 18 to 19 wall s, back to COVERING | - |
+| 6 Low battery, return to dock | yes | PASS (every run that reached it): `BATTERY_LOW_DOCK` at 0.50, `DockRobot` first attempt | D2 not seen |
+| 7 CHARGING, CHARGED | yes | PASS (every run) | - |
 | Policy pass (`strategy:=policy`) | not run in this round | see the first rehearsal, `logs_run9_policy` (synthetic event, assisted) | - |
 
 Not autonomous, honestly: the first rehearsal (round 1, below) used the pocket-exit assist and the synthetic `StuckEvent`; its numbers
@@ -39,7 +39,10 @@ are kept only as history. The `start` command is an operator action. The policy 
 | `logs_auto3_e2e` | `demo-sim.sh auto` from a stopped simulator | D3 reproduced: `CoverRoom` ABORTED 27 s after COVERING (`RegulatedPurePursuitController detected collision ahead`, patience exceeded), supervisor returned to the dock, CHARGED. Box never placed (robot never drove away) |
 | `logs_auto4_e2e_sim_api_hang`, `logs_auto5_e2e_sim_api_hang` | `demo-sim.sh auto` | the simulator's Remote API stopped answering right after `resume`/`display off` (simulator at 100 % CPU, `Resource temporarily unavailable` from the bridges); no mission. Intermittent, 2 of 7 starts, another agent was running a Lyrical test container (4 CPUs) at the same time; cause not isolated. Recovery: `demo-sim.sh auto` again |
 | `logs_auto6_e2e` | `demo-sim.sh auto`, end to end | stages 2 to 7 PASS; boot row FAIL is a recorder race (the recorder started after `start`; fixed in `demo-sim.sh run`, which now waits for the recorder) |
-| `logs_auto7_e2e` | `demo-sim.sh auto`, end to end, after the fixes | see the table of the final report in the PR body |
+| `logs_auto7_e2e` | `demo-sim.sh auto`, end to end, after the fixes; unattended from the simulator start to the verdict | D3 again (coverage ABORTED at 62 s), supervisor returned to the dock, CHARGED; stages 1, 2, 7 PASS, 4 to 6 not reached |
+| `logs_d3fix1` to `d3fix3` | PR #124 (commit 7a58c11) merged locally in a scratch worktree (`wt-d3test`, not pushed), own container `mission-d3`, domain 94, stack default | every run: undock, pocket exit **fails by timeout** (see below), coverage PASS, real stuck, escape, battery dock, CHARGED. `d3fix4`: same |
+| `logs_d3fix5` | PR #124 + `pocket_exit_timeout_s` 330 | pocket exit SUCCEEDED; coverage PASS; the scene script put the box beside the path (robot was turning): no stuck, stage 4 FAIL of the script, fixed (box only while driving straight) |
+| `logs_d3fix6` | PR #124 + `pocket_exit_timeout_s` 330, fixed scene script | **all 7 stages PASS, unaided**: pocket exit succeeded in 83.6 wall s, 0 "collision ahead", StuckEvent at 163 s, escape 18 s, BATTERY_LOW_DOCK at 0.50, DOCKED, CHARGED |
 
 Machine state: CoppeliaSim 4.10.0 in GUI mode with the display off (`SIM_HEADLESS=0`, display disabled after start), House copy,
 `myRobotLaserFixed.ttm`; real-time factor about 0.17 (sim 90.6 s in 521 wall s); `sim_slowdown` 11; container `mission-jazzy`
@@ -81,6 +84,25 @@ succeeded)` in 18 to 19 wall s, coverage resumes.
 Limits: the obstacle is a low object (a toy, a door stop), not furniture; the House furniture, doors and roof are still not solid
 (only `/house/walls`). Making one furniture piece solid would be seen by the laser, so it tests Nav2 avoidance, not the detector.
 
+## PR #124 (D3 pocket exit), tested
+
+Merged locally (plain merge of 7a58c11 into this branch, scratch worktree, not pushed). Findings for ros-dev:
+
+| Check | Result | Evidence |
+|---|---|---|
+| D3 gone | yes: coverage PASS in 6 of 6 runs (main: 3 of 5) | `logs_d3fix1..6/timeline.csv` |
+| "pocket exit succeeded" | **not with the launch values**: `pocket exit failed (scripted)` after 30.1 s in `d3fix1..4` (timeout, the sweep needs about 84 wall s = 14 sim s at RTF 0.17). The supervisor starts the rows anyway, so behaviour equals the old one, except that the partial sweep leaves the robot facing east instead of the dock, which is probably why coverage passed 4 of 4 | `logs_d3fix1/skeleton.log:295 to :322` |
+| Defect P1 | `pocket_exit_timeout_s` (30 s, comment "scaled by sim_slowdown") is not scaled: `skeleton.launch.py supervisor_parameters()` does not pass it. The bench sets it with `ros2 param set /supervisor pocket_exit_timeout_s 330.0` (read per goal) via env `POCKET_EXIT_TIMEOUT_S`; nothing else changed | `logs_d3fix5/pocket_exit_param.log` |
+| With 330 s | pocket exit succeeded in 83.6 to 84 s wall (sweep, face the largest clearance, advance 0.80 m: FALLBACK_SWEEP, FACE, ADVANCE), robot ended facing -2.96 rad (west, into the kitchen interior), 0 `collision ahead`, first waypoint reached | `logs_d3fix5`, `logs_d3fix6/skeleton.log` |
+| Stage "exit takes about 16 s sim, 3 min wall" | measured 14 sim s, 84 wall s (RTF 0.17) | same |
+| D2 experiment (`use_collision_detection` false) | not run: the dock approach never aborted in the 10 docks of this round | - |
+
+## Autonomy gaps the coordinator asked about
+
+- Battery: no legitimate drain parameter exists (table above); `use_sim_time` of `/myrobot` is the route, `battery_dock_threshold` cannot help (read at configure, not a launch argument, raising it shortens coverage).
+- Map: the runner still builds the map with bench scripts (`dock_scene_map.py` of the kitchen, `mission_map_rotate.py` into the odometry-start frame, `mission_map_open_pocket.py`). For a product-autonomous run the stack needs a map whose frame IS the odometry-start frame (robot docked at the origin, +x into the dock, M1) with the pocket rows free; either SLAM started from the docked pose (the `map` frame then starts at the dock) or a map-authoring tool that does the rotation and the pocket opening. Not done here.
+- D4: `demo-sim.sh stack` now restarts the stack up to 3 times when `CORE_START_FAILED` appears or `ALL_ACTIVE` does not (log `logs_<run>/runner_events.log`). Not triggered in this round (13 starts), so the path is untested.
+
 ## Defects for ros-dev (no source changed here)
 
 | # | Defect | Reproduction | Log |
@@ -88,7 +110,7 @@ Limits: the obstacle is a low object (a toy, a door stop), not furniture; the Ho
 | D2 | Dock approach after Nav2 staging aborts with "Collision detected" when the robot arrives with a lateral error of a few centimetres in the 0.6 m pocket, then spins until `dock_approach_timeout`; the supervisor's second attempt succeeded. Intermittent: not seen in the 4 docks of this round | battery interrupt right after the undock (stock drain) or `DockRobot` from near staging with 0.07 m lateral error | `logs_run3/skeleton.log` lines 508 to 520 and :1124 ("Timed out resetting dock approach") |
 | D3 | After the undock the robot faces the dock, 1 m out; the first coverage waypoint fails (`RegulatedPurePursuitController detected collision ahead`, patience exceeded), more waypoints are skipped, `CoverRoom` fails and the supervisor returns to the dock. **Intermittent on current main**: 1 of 3 unaided runs (`logs_auto3_e2e`), the round-1 runs failed every time; the same start pose passed in `logs_auto2_stuck` and `logs_auto6_e2e` | same start, no assist | `logs_auto3_e2e/skeleton.log` around :321 to :338, `logs_run4_stock_cover_fail` |
 | A1 | `sim_slowdown` 5: undock `FAILED_TO_CONTROL` ("Lookup would require extrapolation into the future"): configuration artifact, use slowdown >= 1/RTF with margin (11) | `SLOWDOWN=5 demo-sim.sh stack` | `logs_run1_slowdown5` |
-| A1b | The same error at slowdown 11, once in 7 undocks (`logs_auto1_main`, 11.8 s into the first undock goal); the supervisor retried after 3 s and the second goal succeeded | restart repeatedly | `logs_auto1_main/skeleton.log` :269 to :277 |
+| A1b | The same error at slowdown 11, once in 12 undocks (`logs_auto1_main`, 11.8 s into the first undock goal); the supervisor retried after 3 s and the second goal succeeded | restart repeatedly | `logs_auto1_main/skeleton.log` :269 to :277 |
 | D4 | One bring-up hang in round 1: `lifecycle_manager_core` stuck at "Configuring stop_guard" for 65 s; not seen in this round (7 starts) | restart repeatedly | `evidence_defects/D4_core_startup_hang_skeleton.log` |
 | M1 | A map authored in the world frame with a non-identity static `map -> my_robot_odom` fails the dock staging goal: the map has to be in the odometry-start frame (robot docked at the origin) | static transform + world-frame map | `logs_run2_world_frame_map` |
 | S1 | Simulator Remote API stops answering (100 % CPU) right after `resume` and `display off` in 2 of 7 starts | `demo-sim.sh auto` | `logs_auto4_e2e_sim_api_hang`, `logs_auto5_e2e_sim_api_hang` |

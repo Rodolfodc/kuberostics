@@ -105,7 +105,10 @@ esc = first('submode', lambda r: r['value'] == 'CLEANING/ESCAPING')
 back = None
 if esc:
     back = next((r for r in tl if r['kind'] == 'submode' and r['value'] == 'CLEANING/COVERING' and float(r['wall_s']) > float(esc['wall_s'])), None)
-es = first('escape_status', lambda r: 'SUCCEEDED' in r['value'])
+old_ids = {tok.split(':')[0] for r in tl if r['kind'] == 'escape_status' and se is not None and float(r['wall_s']) < float(se['wall_s'])
+           for tok in r['value'].split()}      # goals before the stuck (the post-undock pocket exit, when the stack has one)
+es = first('escape_status', lambda r: esc is not None and float(r['wall_s']) >= float(esc['wall_s']) and
+           any(tok.endswith(':SUCCEEDED') and tok.split(':')[0] not in old_ids for tok in r['value'].split()))
 add('5 Escape (supervisor)', 'yes' if (esc and auto_ok and se) else 'no',
     'PASS' if (esc and es and back) else ('NOT REACHED' if not esc else 'FAIL'),
     f'ESCAPING {at(esc)}; Escape SUCCEEDED {at(es)}; back to COVERING {at(back)}', '-')

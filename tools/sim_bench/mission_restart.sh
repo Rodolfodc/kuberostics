@@ -15,7 +15,7 @@ docker restart -t 3 "$C" >/dev/null
 timeout 60 python3 "$S/dock_run_sim.py" pause >/dev/null
 timeout 60 python3 "$S/dock_run_sim.py" teleport 4.10 5.216 --heading 90
 docker exec -d -e ROS_DOMAIN_ID="$DOM" -e RUN="$RUN" -e SLOWDOWN="${SLOWDOWN:-11}" -e BATTERY_SIM_TIME="${BATTERY_SIM_TIME:-1}" \
-  -e STRATEGY="${STRATEGY:-scripted}" -e POLICY_PATH="${POLICY_PATH:-}" "$C" bash /repo/tools/sim_bench/mission_stack.sh
+  -e POCKET_EXIT_TIMEOUT_S="${POCKET_EXIT_TIMEOUT_S:-}" -e STRATEGY="${STRATEGY:-scripted}" -e POLICY_PATH="${POLICY_PATH:-}" "$C" bash /repo/tools/sim_bench/mission_stack.sh
 python3 -c "import time; time.sleep(${STACK_WAIT:-45})"
 timeout 60 python3 "$S/dock_run_sim.py" resume
 timeout 60 python3 "$S/dock_run_sim.py" display off

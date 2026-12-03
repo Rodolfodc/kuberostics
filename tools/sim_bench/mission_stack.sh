@@ -11,7 +11,7 @@
 # use_sim_time true` (a standard parameter of that one node) makes its timer, and so the battery, follow simulation time. All other
 # nodes stay on wall time. BATTERY_SIM_TIME=0 leaves the stock behaviour (wall time). Evidence in /out/logs_$RUN/battery_clock.log.
 # Env: RUN (label, default run1), SLOWDOWN (default 11), MAP (default /out/kitchen_map_odom/room.yaml), STRATEGY (scripted|policy),
-# POLICY_PATH (file; empty = default), BATTERY_SIM_TIME (default 1).
+# POLICY_PATH (file; empty = default), BATTERY_SIM_TIME (default 1), POCKET_EXIT_TIMEOUT_S (empty = launch value).
 # Usage: docker exec -d -e RUN=run1 mission-jazzy bash /repo/tools/sim_bench/mission_stack.sh
 source /opt/ros/jazzy/setup.bash; source /ws/install/setup.bash
 RUN=${RUN:-run1}; L=/out/logs_$RUN; mkdir -p $L; chmod 777 $L; cd $L   # the host-side scripts (scene events, verdict) write here too
@@ -31,5 +31,11 @@ if [ "${BATTERY_SIM_TIME:-1}" = "1" ]; then
     echo "param list /myrobot:"; ros2 param list /myrobot
     ros2 param set /myrobot use_sim_time true
     ros2 param get /myrobot use_sim_time ) > $L/battery_clock.log 2>&1 &
+fi
+# Experiment knob (not a default): the supervisor parameter pocket_exit_timeout_s is read per goal; skeleton.launch.py does not scale it by
+# sim_slowdown, so at slowdown 11 the 30 s wall budget ends the pocket exit after about 5 simulation s (see MISSION_SIM_VALIDATION.md).
+if [ -n "${POCKET_EXIT_TIMEOUT_S:-}" ]; then
+  ( until ros2 param get /supervisor pocket_exit_timeout_s >/dev/null 2>&1; do sleep 1; done
+    ros2 param set /supervisor pocket_exit_timeout_s "$POCKET_EXIT_TIMEOUT_S" ) > $L/pocket_exit_param.log 2>&1 &
 fi
 wait

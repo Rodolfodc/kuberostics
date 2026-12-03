@@ -29,7 +29,7 @@ ap.add_argument('--height', type=float, default=0.08)
 ap.add_argument('--width', type=float, default=0.40)
 ap.add_argument('--depth', type=float, default=0.12)
 ap.add_argument('--min-travel', type=float, default=1.0)
-ap.add_argument('--min-speed', type=float, default=0.06)
+ap.add_argument('--min-speed', type=float, default=0.15)
 ap.add_argument('--delay', type=float, default=0.0, help='sim seconds to wait after the conditions hold')
 ap.add_argument('--keep', action='store_true')
 ap.add_argument('--timeout', type=float, default=1500.0)
@@ -64,6 +64,11 @@ def pose():
     return x, y, sim.getSimulationTime()
 
 
+def forward_yaw():
+    """World direction of the robot's front (the model's front is +y of its frame, as in mission_monitor.py)."""
+    return sim.getObjectOrientation(robot, -1)[2] + math.pi / 2.0
+
+
 def wait(cond, what, step=0.5):
     while time.time() - t0 < args.timeout:
         if cond():
@@ -88,8 +93,10 @@ def driving_away():
     dist = math.hypot(x2 - x1, y2 - y1)
     speed = dist / max(s2 - s1, 1e-3)
     far = math.hypot(x2 - dock[0], y2 - dock[1]) >= args.min_travel
-    if far and speed >= args.min_speed and dist > 1e-3:
-        state['moving'] = (x2, y2, math.atan2(y2 - y1, x2 - x1), speed)
+    heading = math.atan2(y2 - y1, x2 - x1)
+    aligned = abs(math.atan2(math.sin(heading - forward_yaw()), math.cos(heading - forward_yaw()))) < 0.35   # driving straight ahead, not turning
+    if far and speed >= args.min_speed and dist > 1e-3 and aligned:
+        state['moving'] = (x2, y2, heading, speed)
         return True
     return False
 
