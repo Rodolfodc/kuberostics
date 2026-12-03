@@ -8,7 +8,7 @@ Coverage, stuck detection and escape of the vacuum robot (spec 005), plus the le
 - `stuck_detector` watches the command on `/myRobot/cmd_vel` against the measured motion and publishes a `StuckEvent` on `/myRobot/stuck`; the `supervisor` reacts by sending an `Escape` goal.
 - `escape_server` serves the `Escape` action: a scripted reverse/turn/forward sequence published only on `/myRobot/mux/escape`, through `twist_mux` to `/myRobot/cmd_vel`.
 - These are the real nodes behind the same-name stubs of `vacuum_stubs` (005-R26): same node names, topics, actions and services.
-- `core/escape_policy.py` (learned escape, spec 008) is a toolbox only: no node of this package imports it yet.
+- Learned escape (spec 008-R14 to R18): `escape_server` can run the learned policy (`core/escape_policy.py`, `policy_loader.py`, `policy_session.py`, `policy_stats.py`) instead of the scripted primary phase; the scripted sweep stays as fallback. Default is `strategy: scripted`.
 
 ## Layout
 
@@ -59,6 +59,8 @@ All three are `rclpy.lifecycle.LifecycleNode`s under `lifecycle_manager_core`. N
 | `cmd_timeout_s`, `max_sample_gap_s`, `scan_max_age_s` (stuck_detector) | 0.5, 0.5, 0.5 | freshness limits |
 | `outcome` (escape_server) | `auto` | `auto` runs the script; `succeed`/`fail`/`hang` are stub behaviours |
 | `publish_rate_hz` (escape_server) | 10.0 | `mux/escape` rate |
+| `strategy` (escape_server) | `scripted` | `scripted` or `policy` (learned primary phase, then fallback sweep; only with `outcome: auto`); configure fails if the policy action table (0.15 m/s, 1.0 rad/s) exceeds the speed limits |
+| `policy_path`, `policy_check_period_s`, `mode_topic` (escape_server) | empty, see contract, mode topic | weights `.json` plus `.sha256` sidecar; empty, missing or rejected weights run the scripted escape; read only in mode `CHARGED` with no goal running, a rejected file keeps the loaded weights; `skeleton.launch.py` passes the same path to `cloud_sync` (009b-R07) |
 | the 18 `EscapeConfig` fields (escape_server) | see `core/escape_script.py` | budgets, distances, speeds |
 | `front_sector_half_width_rad`, `rear_sector_half_width_rad` (escape_server) | 0.35 | sectors for clearance |
 | `reverse_s`, `turn_s`, `reverse_linear_x`, `turn_angular_z` (escape_server) | 1.0, 1.0, -0.1, 0.8 | stub-mode knobs |
