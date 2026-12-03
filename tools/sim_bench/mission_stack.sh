@@ -11,7 +11,7 @@
 # use_sim_time true` (a standard parameter of that one node) makes its timer, and so the battery, follow simulation time. All other
 # nodes stay on wall time. BATTERY_SIM_TIME=0 leaves the stock behaviour (wall time). Evidence in /out/logs_$RUN/battery_clock.log.
 # Env: RUN (label, default run1), SLOWDOWN (default 11), MAP (default /out/kitchen_map_odom/room.yaml), STRATEGY (scripted|policy),
-# POLICY_PATH (file; empty = default), BATTERY_SIM_TIME (default 1), POCKET_EXIT_TIMEOUT_S (empty = launch value).
+# POLICY_PATH (file; empty = default), CLOUD (1 = cloud_sync node, see below), CLOUD_PARAMS, BATTERY_SIM_TIME (default 1), POCKET_EXIT_TIMEOUT_S (empty = launch value).
 # Usage: docker exec -d -e RUN=run1 mission-jazzy bash /repo/tools/sim_bench/mission_stack.sh
 source /opt/ros/jazzy/setup.bash; source /ws/install/setup.bash
 RUN=${RUN:-run1}; L=/out/logs_$RUN; mkdir -p $L; chmod 777 $L; cd $L   # the host-side scripts (scene events, verdict) write here too
@@ -22,6 +22,15 @@ ros2 run nav2_map_server map_server --ros-args -p yaml_filename:=${MAP:-/out/kit
 ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_map -p autostart:=true -p bond_timeout:=0.0 -p "node_names:=[map_server]" > $L/lm_map.log 2>&1 &
 EXTRA=""
 [ -n "${POLICY_PATH:-}" ] && EXTRA="policy_path:=$POLICY_PATH"
+# CLOUD=1: the real cloud_sync node with the params file CLOUD_PARAMS (default /out/logs_$RUN/cloud_sync.yaml, written by
+# cloud-demo-sim.sh: broker, user, password FILE path, weights_url, spool_dir), started STAND-ALONE from its own launch file
+# (cloud_sync.launch.py with its own lifecycle_manager_optional, autostart). Defect (owner ros-dev): skeleton.launch.py cloud:=true
+# includes cloud_sync.launch.py with the argument `params_file`, which leaks into the shared launch scope and replaces the Nav2
+# params_file of nav:=true, so lifecycle_manager_nav fails ("No critics defined for FollowPath"); see CLOUD_SIM_VALIDATION.md.
+if [ "${CLOUD:-0}" = "1" ]; then
+  ros2 launch vacuum_cloud_sync cloud_sync.launch.py with_manager:=true params_file:=${CLOUD_PARAMS:-$L/cloud_sync.yaml} \
+    policy_path:=${POLICY_PATH:?POLICY_PATH is required with CLOUD=1} > $L/cloud_sync.log 2>&1 &
+fi
 ros2 launch vacuum_bringup skeleton.launch.py nav:=true with_sequencer:=true map_tf:=true real_nodes:=true with_ia368ii:=true \
   wheel_bridge:=vacuum with_teleop:=false dock_strategy:=opennav beacon:=sim sim_slowdown:=${SLOWDOWN:-11} \
   strategy:=${STRATEGY:-scripted} $EXTRA > $L/skeleton.log 2>&1 &

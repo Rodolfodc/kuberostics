@@ -62,6 +62,8 @@ node = rclpy.create_node('mission_monitor')
 while 'sim' not in truth:
     time.sleep(0.2)
 t0, s0 = time.time(), truth['sim']
+with open(f'{OUT}/monitor_t0.txt', 'w') as _f:          # wall epoch of wall_s = 0, to merge this timeline with the node logs
+    _f.write(f'{t0:.3f}\n')
 tl = open(f'{OUT}/timeline.csv', 'w', newline='', buffering=1)
 sm = open(f'{OUT}/samples.csv', 'w', newline='', buffering=1)
 tj = open(f'{OUT}/telemetry.jsonl', 'w', buffering=1)
