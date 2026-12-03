@@ -192,7 +192,7 @@ stays the default.
 | Why not the simROS2 plugin? | not used (D-14); Python bridge nodes talk ZeroMQ |
 | How is the robot kept from driving into trouble when something crashes? | only `twist_mux` publishes velocity; `stop_guard` feeds zero into a priority-250 input while the stop lock is on (D-22) |
 | Why is the simulator so slow? | the full robot with laser and Kinect runs at about 0.17x to 0.19x real time; hence `sim_slowdown` on all wall-clock timeouts |
-| Does it work on both ROS distros? | last recorded in Docker (`docs/STATUS.md`): Lyrical 1041 tests, 0 failures; Jazzy 1041 with 1 failure, not re-run (the `vacuum_coverage` whole-package flake behind it was root-caused and fixed by PR #113, merged to main, so the Jazzy re-run is pending); simulator runs are Jazzy only |
+| Does it work on both ROS distros? | last recorded in Docker (`docs/STATUS.md`): Lyrical 1714 tests, 0 failures; Jazzy 1714 with 1 failure (a `vacuum_coverage` readiness-wait flake that passed on re-run, 2026-12-03); simulator runs are Jazzy only |
 | What is cloud for? | retraining the escape policy from uploaded stuck scans, and YOLO offload; the robot cleans without it (Art. VII) |
 | Who approves new weights? | a person, on the approval page; the robot loads them only in mode CHARGED |
 | Is the learned policy better than the scripted escape? | no, it is below it; the strict criterion (008-R23) usually rejects short-budget candidates; the scripted escape stays |
@@ -229,4 +229,4 @@ stays the default.
 | ROS container or build breaks | no live graph: use the diagrams, `docs/STATUS.md`, and the test result lines from `scripts/test-docker.sh lyrical` (`Summary: N tests, 0 errors, 0 failures`) |
 | Cloud demo breaks | play `k8s-rehearsal/*.log` and `*.out`, or the saved `up.log`; open `DEMO-K8S.md` and walk the table |
 | No network, image missing | `docker save` it on another machine, `k3d image import` here (`DEMO-K8S.md`, step 0) |
-| Everything fails | present from the report numbers: Lyrical 1041 tests, 0 failures; Jazzy 1041 with 1 failure, not re-run, flake fixed by PR #113 (`docs/STATUS.md`), dock 5 of 5 (`DOCKING_SIM_VALIDATION.md`), SLAM map median 0.10 m (`SLAM_SIM_VALIDATION.md`), cloud cycle timings (`DEMO-K8S.md`), RL result (`rl-explained.md`); state which were simulator-validated, which unit-tested, which cloud-validated |
+| Everything fails | present from the report numbers: Lyrical 1714 tests, 0 failures; Jazzy 1714 with 1 failure, a flake that passed on re-run (`docs/STATUS.md`), dock 5 of 5 (`DOCKING_SIM_VALIDATION.md`), SLAM map median 0.10 m (`SLAM_SIM_VALIDATION.md`), cloud cycle timings (`DEMO-K8S.md`), RL result (`rl-explained.md`); state which were simulator-validated, which unit-tested, which cloud-validated |
