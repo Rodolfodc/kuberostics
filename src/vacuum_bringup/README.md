@@ -108,15 +108,15 @@ cd src/vacuum_bringup && python3 -m pytest test/test_manager_sequencer.py   # pu
 | Kind | Files | Needs |
 |---|---|---|
 | pure and config | `test_manager_sequencer.py`, `test_slowdown.py`, `test_robot_radius.py`, `test_nav_config.py`, `test_twist_mux_config.py`, `test_node_classification.py` | no ROS graph |
-| launch structure | `test_skeleton_launch.py`, `test_skeleton_nav_launch.py`, `test_dock_wiring.py`, `test_map_tf_launch.py` | launch descriptions built, not launched |
-| live graph | `test_graph_*.py`, `test_sequencer_graph.py`, `test_nav_*graph.py`, `test_nav_timeout.py` | rclpy; domains 100 to 129 (sequencer graph 130 to 159) |
+| launch structure | `test_skeleton_launch.py`, `test_skeleton_nav_launch.py`, `test_skeleton_mapping.py`, `test_dock_wiring.py`, `test_map_tf_launch.py` | launch descriptions built, not launched |
+| live graph | `test_graph_*.py` (incl. `test_graph_mapping.py`), `test_sequencer_graph.py`, `test_nav_*graph.py`, `test_nav_timeout.py` | rclpy; domains 100 to 129 (sequencer graph 130 to 159) |
 | simulator | `test_nav_sim_live.py` | CoppeliaSim, `VACUUM_SIM_LIVE=1`, sim-operator only |
 
 Per-file detail and requirements: [`test/README.md`](test/README.md).
 
 ## Specs and requirements
 
-001 (skeleton: R01 to R13), 003-R05 (`map_tf`), 005 (R19, R23, R28, R29, R33 to R39: Nav2, sequencer, node
+001 (skeleton: R01 to R13), 003-R05, R26 (`map_tf`, `mapping:=true`), 005 (R19, R23, R28, R29, R33 to R39: Nav2, sequencer, node
 classification), 009b-R01 (`cloud:=true`), 011-R01 and R06 (`robot`, costmap radius), 012-R20 to R25 and R71 (dock
 wiring); decisions D-03, D-04, D-05, D-06, D-13, D-22, D-26, D-27. Per-test detail: `test/README.md`.
 

@@ -10,7 +10,7 @@ The nodes convert messages to `Raster`/`GridView` and call the cores; the file m
 
 | File | Role | Main classes/functions | Pure or ROS |
 |---|---|---|---|
-| `room_segmenter_node.py` | `room_segmenter` node: `/map` to latched `room_labels` and `rooms`, services `segment`, `save`, `set_label`, feeds labeler from markers | `RoomSegmenterNode`, `raster_from_grid`, `main` | ROS glue |
+| `room_segmenter_node.py` | `room_segmenter` node: `/map` to latched `room_labels` and `rooms`, services `segment`, `save` (asks nav2 `map_saver` to write the map, then segments; parameter `maps_dir`; notification `MAP_SAVED`), `set_label`, feeds labeler from markers | `RoomSegmenterNode`, `raster_from_grid`, `main` | ROS glue |
 | `exploration_server_node.py` | `exploration_server` node: `Explore` action over Nav2 `NavigateToPose`, latched `explored`, notifications | `ExplorationServerNode`, `grid_view_from_msg`, `spin_resilient`, `main` | ROS glue |
 | `map_io.py` | nav2 `map.yaml` + `.pgm` <-> `Raster` (binary P5 only) | `read_map`, `write_map` | pure (files) |
 | `rooms_io.py` | `<map>_rooms.yaml` and `room_rules.yaml` <-> dataclasses | `RoomsFile`, `read_rooms`, `write_rooms`, `read_rules` | pure (files) |
@@ -36,6 +36,6 @@ The nodes convert messages to `Raster`/`GridView` and call the cores; the file m
 
 | Situation | Effect | What to do |
 |---|---|---|
-| `write_map` thresholds | writes the standard 0.65 / 0.25 | `read_map` follows the file's own thresholds |
+| `write_map` thresholds | writes occupied 0.65 and free 0.196 (below the unknown grey 205, so `map_server` keeps it unknown) | `read_map` follows the file's own thresholds |
 | Rooms file after restart | previous label raster is not stored | `RoomSession` re-seeds by centroid |
 | Frames `map`, `base_link` | constants in the exploration node | not parameters |

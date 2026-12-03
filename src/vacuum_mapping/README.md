@@ -104,8 +104,8 @@ Do not add `map_tf:=true`: mapping already owns `map -> my_robot_odom` and the l
 | `launch/exploration.launch.py` | runs `exploration_server` alone; args `autostart` (true), `map_loaded` (false) | `generate_launch_description` | launch |
 | `config/room_rules.yaml` | placeholder detection class -> room label and vote weight (refrigerator, oven, bed, toilet, ...); real classes come with spec 004; installed to `share/vacuum_mapping/config` | | data |
 | `test/` | pytest, in-process rclpy and launch tests (see its README) | | both |
-| `setup.py`, `setup.cfg` | ament_python install; entry points `map_diff`, `room_segmenter`, `exploration_server`; installs `config/room_rules.yaml` and the exploration launch | | build |
-| `package.xml` | deps: numpy, pyyaml, `vacuum_grid`, `vacuum_interfaces`, nav2_msgs, tf2_ros_py, launch. `<description>` is outdated (mentions only the cores) | | build |
+| `setup.py`, `setup.cfg` | ament_python install; entry points `map_diff`, `room_segmenter`, `exploration_server`; installs `config/room_rules.yaml`, `config/slam_toolbox.yaml` and the mapping and exploration launches | | build |
+| `package.xml` | deps: numpy, pyyaml, `vacuum_grid`, `vacuum_interfaces`, nav2_msgs, tf2_ros_py, launch, `slam_toolbox`, `nav2_map_server`, `nav2_lifecycle_manager` | | build |
 | `resource/vacuum_mapping` | empty ament index marker | | build |
 
 ## ROS interface
@@ -154,11 +154,11 @@ Both nodes are `LifecycleNode`s (under `lifecycle_manager_core` in a full bring-
 
 ## Tests
 
-Per-file table in `test/README.md`. Cited IDs: 003-R09 to R13, R16 to R23, R26, R30 to R34, 005-R34. Run all: `scripts/test-docker.sh [jazzy|lyrical]`. One file (existing README command): `cd src/vacuum_mapping && python3 -m pytest -q test/test_room_segmenter.py -k R17` (needs numpy, pyyaml, pytest; the node and launch tests also need rclpy). No flaky tests are recorded by the repository.
+Per-file table in `test/README.md`. Cited IDs: 003-R05 to R07, R09 to R13, R16 to R23, R26, R27, R30 to R34, 005-R34. Run all: `scripts/test-docker.sh [jazzy|lyrical]`. One file (existing README command): `cd src/vacuum_mapping && python3 -m pytest -q test/test_room_segmenter.py -k R17` (needs numpy, pyyaml, pytest; the node and launch tests also need rclpy). No flaky tests are recorded by the repository.
 
 ## Specs and requirements
 
-`specs/003-*` (mapping), 003-R09 to R13, R16 to R23, R26, R30 to R34; 005-R34 (supervisor watchdog stand-in in the kill test); spec 009a (`/detections_markers`); decisions D-18 to D-20; Q-16 (no scipy/OpenCV).
+`specs/003-*` (mapping), 003-R05 to R07, R09 to R13, R16 to R23, R26, R27, R30 to R34; 005-R34 (supervisor watchdog stand-in in the kill test); spec 009a (`/detections_markers`); decisions D-18 to D-20; Q-16 (no scipy/OpenCV).
 
 ## Gotchas
 
@@ -167,6 +167,10 @@ Per-file table in `test/README.md`. Cited IDs: 003-R09 to R13, R16 to R23, R26, 
 | Redundant lifecycle transition on Jazzy | rclpy raises out of `change_state` | `exploration_server` overrides the callback and spins with `spin_resilient` |
 | `RoomSegmenter` output | 0 for occupied, unknown and unreachable cells; the node sets -1 on unknown cells for `room_labels` | keep that conversion in the node |
 | `RoomTracker` with a different grid shape | logs a WARNING, every room gets a new index | `RoomSession` avoids it via centroids; use the session, not the tracker alone |
+| `map_file` mode, first odometry | the odometry restarts at zero; the start pose recorded in the rooms file is only checked by a warning | start the robot at the recorded pose |
+| `exploration_server` with `mapping.launch.py` | `map_loaded` is not passed (the server is not started by this launch): 003-R06 is PARTIAL | pass it when starting `exploration.launch.py` |
+| `odom_source:=laser` | not implemented: 003-R01 is PARTIAL (only `sim` odometry) | n/a |
+| `write_map` | writes free 0.196 (was 0.25), so `map_server` keeps pixel 205 unknown | n/a |
 | SLAM mode | `/map` and `map -> odom` come from slam_toolbox; TF can step (see SLAM limits) | prefer `map_file` for navigation runs |
 | `MapDiff` | O(N * M) in occupied cells; differing resolutions compare at the finer one | keep maps small |
 | `RoomLabeler` ties and repeated detections | tie keeps the current label; vote inflation across frames is not de-duplicated by the labeler (the buffer dedups by marker id) | open question for the architect |
