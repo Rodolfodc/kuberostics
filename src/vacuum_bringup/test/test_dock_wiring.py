@@ -99,6 +99,12 @@ def test_012_R24_slowdown_scales_the_supervisor_dock_bounds():
     assert [p for p in module.supervisor_parameters()[0] if p == 'dock_feedback_stale_s']
 
 
+def test_012_R80_the_launch_passes_the_pocket_exit_timeout_scaled_by_the_slowdown():
+    module, ctx = context(sim_slowdown='11.0')
+    assert 'pocket_exit_timeout_s' in module.supervisor_parameters()[0]       # without it the node default 30 s is used
+    assert perform(ctx, module.SupervisorTimeouts('pocket_exit_timeout_s')) == '330.0'
+
+
 def test_012_R20_a_robot_without_a_dock_block_cannot_start_a_strategy_but_ia368ii_still_runs():
     module, ctx = context(dock_strategy='stub', beacon='sim', robot='p3dx')
     with pytest.raises(RuntimeError, match='no dock.\\* block'):

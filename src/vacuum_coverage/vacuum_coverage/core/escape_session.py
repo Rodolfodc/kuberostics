@@ -108,3 +108,23 @@ class EscapeSession:
         self._final = Final(success, reason, phase)
         self._log('INFO' if success else 'WARN', f'session end: {"success" if success else "failure"}: {reason}')
         return self._final
+
+
+class PocketExitSession(EscapeSession):
+    """The goal that leaves the dock pocket after an undock (`StuckEvent.cause == POCKET_EXIT`, 012-R81).
+
+    It is the fallback of the scripted escape started at once: sweep 360 degrees recording the front clearance, face
+    the middle of the largest opening, advance `pocket_exit_m` (stopping below `front_stop_m`). It never reads the
+    costmap, so it does not depend on the footprint check that fails inside the pocket."""
+
+    def __init__(self, config: EscapeConfig, outcome: str = 'auto', stub: Optional[OutcomeStub] = None,
+                 logger: Callable[[str, str], None] = _noop, metrics: Callable[[str, float], None] = _noop):
+        super().__init__(config.for_pocket_exit(), outcome, stub, logger, metrics)
+
+    def start(self, t: float, event_ranges: Sequence[float], pose: Optional[Pose], angle_min: float,
+              angle_increment: float, timeout_s: float = 0.0) -> None:
+        super().start(t, event_ranges, pose, angle_min, angle_increment, timeout_s)
+        if self.outcome == 'auto' and pose is not None:
+            self._script.begin_fallback(t, pose)
+            self._log('INFO', f'pocket exit: sweep, face the largest clearance, advance '
+                              f'{self.config.fallback_forward_m:.2f} m')
