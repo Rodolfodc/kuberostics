@@ -10,7 +10,7 @@ nodes are thin glue (CLAUDE.md, D-18). The third-party IA368II checkout lands in
 | [`vacuum_supervisor`](vacuum_supervisor/README.md) | node `supervisor` (LifecycleNode) over the pure `SubmodeMachine` | robot | 001, 005 |
 | [`vacuum_safety`](vacuum_safety/README.md) | node `stop_guard` (zero `Twist` on `mux/stop` while the stop lock is on) | robot | 001 (D-22) |
 | [`vacuum_stubs`](vacuum_stubs/README.md) | nodes `coverage_server`, `escape_server`, `stuck_detector` (stubs) | robot (default of the skeleton), tests | 001 |
-| [`vacuum_coverage`](vacuum_coverage/README.md) | nodes `coverage_server`, `escape_server`, `stuck_detector` (real); `coverage.launch.py`, `stuck_escape.launch.py` | robot | 005 |
+| [`vacuum_coverage`](vacuum_coverage/README.md) | nodes `coverage_server`, `escape_server` (scripted, or learned policy with `strategy: policy`), `stuck_detector` (real); `coverage.launch.py`, `stuck_escape.launch.py` | robot | 005 |
 | [`vacuum_dock`](vacuum_dock/README.md) | nodes `dock_pose_estimator`, `dock_monitor`, `dock_stub`, CLI `dock_strategy_check`; `dock.launch.py`; strategies `opennav`, `stub`, `ia368ii` | robot | 012 |
 | [`vacuum_mapping`](vacuum_mapping/README.md) | nodes `room_segmenter`, `exploration_server`, CLI `map_diff`; `exploration.launch.py` | robot | 003 |
 | [`vacuum_grid`](vacuum_grid/README.md) | library: `GridView` occupancy-grid toolbox | robot (used by mapping and coverage) | 003, 005 |
@@ -20,9 +20,9 @@ nodes are thin glue (CLAUDE.md, D-18). The third-party IA368II checkout lands in
 | [`vacuum_bringup`](vacuum_bringup/README.md) | launch and config: `skeleton.launch.py`, `nav.launch.py`, `map_tf.launch.py`, `twist_mux.yaml`; nodes `lifecycle_sequencer`, `dummy_lifecycle_node` | robot | 001, 005 |
 | [`vacuum_contract_tests`](vacuum_contract_tests/README.md) | tests only: `contract.py` generated from `topics.yaml` plus live-graph checks | tests | 001 |
 
-Not merged yet (open pull requests, not in this tree): escape policy wiring (#77) and SLAM (#95).
+Not merged yet (open pull request, not in this tree): SLAM (#95). The escape policy wiring (#77) is on `main`: `escape_server` takes `strategy: policy` (default `scripted`).
 `vacuum_stubs` and `vacuum_coverage` ship nodes with the same names (`coverage_server`, `escape_server`, `stuck_detector`); only one set is launched at a time. The stubs are the default of `skeleton.launch.py`; the real ones are opt-in through `real_coverage` and `real_nodes`.
-Every package above has its own `README.md` (linked in the table; the `vacuum_mapping` one may be outdated, see `docs/STATUS.md`); `docs/STATUS.md` says what is real and what is a stub.
+Every package above has its own `README.md` (linked in the table); `docs/STATUS.md` says what is real and what is a stub.
 
 | Related READMEs | Link |
 |---|---|

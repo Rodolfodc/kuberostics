@@ -173,15 +173,19 @@ docker build -f rl/cloud.Dockerfile -t vacuum-cloud-rl:local .      # then k3d i
 
 ## Layout
 
-```
-Dockerfile, requirements.txt, requirements.lock.txt, run.sh   the training image and how to run in it
-configs/robot.yaml                                            the robot (this file's section above)
-envs/                                                         trap starts and the train / held-out split (009b)
-escape_rl/                                                    the 2D environment (importable package; render.py and viewer.py are the optional window)
-scripts/                                                      train, evaluate, export, list_runs, tensorboard
-tests/                                                        pytest, run with rl/run.sh python -m pytest
-runs/                                                         gitignored: every training run and the registry
-```
+| Path | What | README |
+|---|---|---|
+| `Dockerfile`, `requirements.txt`, `requirements.lock.txt`, `run.sh` | the training image and how to run in it | this file |
+| `cloud.Dockerfile`, `requirements.cloud.txt`, `cloud.Dockerfile.dockerignore` | image of the cloud Jobs (carries the code) | "Cloud Jobs" above |
+| `configs/` | robot, environment, PPO, evolution strategy, Job budget | [configs](configs/README.md) |
+| `envs/` | trap starts and the train / held-out split (009b) | [envs](envs/README.md) |
+| `escape_rl/` | the 2D environment package | [escape_rl](escape_rl/README.md) |
+| `scripts/` | train, evaluate, export, list_runs, tensorboard, Job entry points | [scripts](scripts/README.md) |
+| `tests/` | pytest, `rl/run.sh python -m pytest` | [tests](tests/README.md) |
+| `runs/` | gitignored: every training run and the registry | |
+
+Related: spec `008-rl-escape`; the robot side that loads the weights is `escape_server` with `strategy: policy`
+([`vacuum_coverage`](../src/vacuum_coverage/README.md)); the cloud cycle is `docs/architecture.md` section 4.
 
 ## Results (2026-11-30, preliminary: the 2D environment is not calibrated)
 

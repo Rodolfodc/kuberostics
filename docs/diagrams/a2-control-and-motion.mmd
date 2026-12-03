@@ -3,7 +3,7 @@ flowchart TB
     BEH["behaviour_server"]
     MYR["myrobot<br/>battery and base (simulated)"]
     CLE["cleaning_server<br/>stub"]
-    DOC["autodocking_server"]
+    DOC["autodocking_server<br/>(baseline dock strategy ia368ii)"]
     CHG["charging_server · charged_server"]
   end
 
@@ -21,6 +21,7 @@ flowchart TB
 
   subgraph LMNAV["lifecycle_manager_nav (Q-09, started after core by lifecycle_sequencer)"]
     NAV["Nav2: bt_navigator → controller_server<br/>enable_stamped_cmd_vel: false"]
+    DKS["docking_server (stock opennav_docking, spec 012)<br/>dock_strategy:=opennav, default"]
   end
   TEL["teleop_twist_keyboard"]
   SCHED["schedule (module 4)"]
@@ -47,6 +48,8 @@ flowchart TB
   COV -->|"NavigateToPose goals (D-24)"| NAV
   COV -.->|"mux/coverage · 50 · reserved, stub only"| MUX
   DOC -->|"mux/docking · 40 (remap D-05)"| MUX
+  DKS -->|"mux/docking · 40"| MUX
+  SUP -->|"DockRobot / UndockRobot (dock_goal_enabled)"| DKS
   SUP -->|"mux/lock_stop · lock 200"| MUX
   SUP -->|"lock_stop"| STOPG
   STOPG -->|"mux/stop · 250 (D-22)"| MUX

@@ -1,21 +1,24 @@
-%% Sequence 4: end of cleaning, docking, sync at the base. Return mechanism (Q-12): T520 read the pinned IA368II code (stop in CLEANING gives AUTODOCKING, with a latch only start clears); decided 2026-11-29 (option B, dock when idle, PR #74, dock_after_coverage default true); docking is not validated in the simulator. Cloud side is spec 009b, planned; sync diagram f5-dock-sync.mmd.
+%% Sequence 4: end of cleaning, docking, sync at the base, as on main (2026-12-03). Return mechanism (Q-12, T520 option B, PR #74): dock when idle through start_stop "stop" (the pinned IA368II code gives AUTODOCKING). With dock_goal_enabled (dock_strategy, spec 012, PR #89) the supervisor also sends DockRobot / UndockRobot goals, see f6-dock-flow.mmd. cloud_sync (spec 009b, cloud:=true) and the escape policy load gate (008-R16, PR #77) are on main; no end-to-end cloud run is recorded. Sync detail: f5-dock-sync.mmd.
 sequenceDiagram
   autonumber
-  participant S as supervisor (built)
+  participant S as supervisor
   participant B as behaviour_server (IA368II)
-  participant A as autodocking_server (IA368II)
+  participant A as dock strategy (opennav docking_server, or IA368II autodocking_server)
   participant M as twist_mux
-  participant Y as myrobot_server (simulated battery and base, D-08)
-  participant Q as MQTT bridge (PLANNED, optional manager)
-  participant K as Mosquitto and MinIO on K3s (PLANNED)
-  participant P as escape_server strategy policy (PLANNED, spec 008, D-31 proposed)
+  participant Y as myrobot_server (simulated battery, D-08) and the charging-base beacon
+  participant Q as cloud_sync (lifecycle_manager_optional, cloud:=true)
+  participant K as Mosquitto and MinIO on K3s (local k3d, optional)
+  participant P as escape_server (strategy policy, opt-in)
 
   S-->>S: cover_room result arrives, Notification COVERAGE_DONE or COVERAGE_FAILED, submode NONE (005-R30)
   S->>B: /myRobot/start_stop "stop" (dock when idle: once per idle episode, not while locked or a goal runs)
   B-->>S: /myRobot/behaviour/mode = AUTODOCKING
   Y-->>A: /myRobot/charging_base/strengthSignal and relativeAngle
+  alt dock_goal_enabled (dock_strategy:=opennav)
+    S->>A: DockRobot goal on /myRobot/dock (submode DOCKING)
+  end
   A->>M: /myRobot/mux/docking Twist (priority 40)
-  Note over S,M: a StuckEvent in AUTODOCKING also triggers escape (001-R07)
+  Note over S,M: a StuckEvent while docking triggers escape (001-R07), then docking again
   B-->>S: mode = CHARGING, battery_state rises
   B-->>S: mode = CHARGED
   Note over Q,P: Art. VII, cloud is optional, the robot already cleaned without it
@@ -26,6 +29,6 @@ sequenceDiagram
     K-->>Q: 304 Not Modified
   else new approved weights
     K-->>Q: 200 weights and new ETag
-    Q->>P: reload weights, only while mode is CHARGED
+    Q->>P: file drop at policy_path (D-32), escape_server loads it itself, only in CHARGED
   end
   Note over Q,K: network failure means retry at the next dock, the robot never waits for the cloud

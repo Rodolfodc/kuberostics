@@ -26,10 +26,10 @@ flowchart TB
     subgraph ACT["Actuators (each publishes only to its own mux input)"]
       COV["coverage_server<br/>action CoverRoom · NavigateToPose goals (D-24)<br/>stub by default (mux/coverage 50) · real node opt-in"]:::stub
       ESC["escape_server<br/>action Escape · mux/escape 80<br/>stub by default · real scripted escape opt-in"]:::stub
-      DOCK["autodocking_server<br/>mux/docking 40<br/>PLANNED (docking behaviour)"]:::planned
+      DOCK["docking_server (opennav) or autodocking_server<br/>mux/docking 40 · spec 012, dock_strategy:=<br/>BUILT, opt-in (dock_goal_enabled)"]:::built
       NAVC["controller_server (Nav2)<br/>mux/nav 60<br/>BUILT, opt-in (nav:=true)"]:::built
       TELEOP["teleop<br/>mux/teleop 100<br/>3RD"]:::third
-      RLP["RL escape policy<br/>replaces the scripted escape<br/>trained in rl/, not wired in escape_server"]:::planned
+      RLP["RL escape policy (strategy: policy)<br/>weights loaded only in CHARGED<br/>BUILT, opt-in, default scripted; not checked in CoppeliaSim"]:::built
     end
 
     STUCKD["stuck_detector<br/>/myRobot/stuck (StuckEvent)<br/>stub by default · real detector opt-in"]:::stub
