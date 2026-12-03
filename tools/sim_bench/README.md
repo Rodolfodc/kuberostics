@@ -47,3 +47,11 @@ below name files by prefix. Nothing here was run for this README.
 | Reloading a model or a second simulation start in one session | hangs the Remote API | start a fresh simulator per build or per run (`dock_run_restart.sh` avoids stopping the simulation) |
 | Shell scripts for containers | run inside `bridgelive-jazzy`, `fullrobot-jazzy` or `simdock-jazzy`, not on the host | read the header for the container name and `docker cp` step |
 | Docking results before 2026-12-01 night | permeable walls, no wall claim stands | use `solid_walls.py` and the current section of `DOCKING_SIM_VALIDATION.md` |
+
+## Whole-house mapping run (`demo-map.sh`)
+
+`demo-map.sh auto` runs the autonomous mapping of the House scene end to end (simulator, scene, container, stack, `start`, watch,
+`map_saver`, report). Local only. Results, what is autonomous and what is not, and the defects found:
+`MAPPING_SIM_VALIDATION.md`. Helpers: `map_stack.sh` (stack inside the container), `map_skeleton.launch.py` (skeleton plus the
+supervisor parameters it does not expose), `house_truth_map.py` (approximate floor plan at the laser plane), `map_report.py` (map PNG,
+metrics, verdict), `test_map_report.py` (pure tests: `python3 -m pytest tools/sim_bench/test_map_report.py`).

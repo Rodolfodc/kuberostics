@@ -133,6 +133,7 @@ node.create_subscription(OccupancyGrid, '/map', lambda m: counts.__setitem__('ma
 node.create_subscription(Twist, '/myRobot/cmd_vel', lambda m: last.__setitem__('cmd', (m.linear.x, m.angular.z)), 10)
 for name in MUX:
     node.create_subscription(Twist, f'/myRobot/mux/{name}', on_mux(name), 10)
+node.create_subscription(Bool, '/myRobot/map/explored', lambda m: change('explored', bool(m.data)), latched)
 node.create_subscription(Bool, '/myRobot/mux/lock_stop', lambda m: change('lock_stop', bool(m.data)), 10)
 node.create_subscription(String, '/myRobot/behaviour/mode', lambda m: change('ia368ii_mode', m.data), qos1)
 node.create_subscription(Submode, '/myRobot/behaviour/submode', lambda m: change('submode', f'{m.mode}/{m.submode}', m.reason), 10)
@@ -142,7 +143,8 @@ node.create_subscription(BatteryState, '/myRobot/battery_state', lambda m: (
 node.create_subscription(StuckEvent, '/myRobot/stuck', on_stuck, 10)
 node.create_subscription(Notification, '/myRobot/notifications', lambda m: event('notification', m.code, f'{m.source}: {m.text}'), 10)
 node.create_subscription(DiagnosticArray, '/myRobot/telemetry/supervisor', on_telemetry, 10)
-for tag, topic in (('cover_status', '/myRobot/cover_room/_action/status'), ('escape_status', '/myRobot/escape/_action/status'),
+for tag, topic in (('nav_status', '/navigate_to_pose/_action/status'), ('explore_status', '/myRobot/explore/_action/status'),
+                   ('cover_status', '/myRobot/cover_room/_action/status'), ('escape_status', '/myRobot/escape/_action/status'),
                    ('dock_status', '/myRobot/dock/_action/status'), ('undock_status', '/myRobot/undock/_action/status')):
     node.create_subscription(GoalStatusArray, topic, on_status(tag), 10)
 node.create_subscription(CoverRoom.Impl.FeedbackMessage, '/myRobot/cover_room/_action/feedback',
