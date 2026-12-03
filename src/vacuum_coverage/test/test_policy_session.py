@@ -53,11 +53,41 @@ def test_008_R14_policy_commands_come_from_the_action_table_and_report_rl():
     assert s.strategy == 'rl' and not s.fell_back
 
 
-def test_008_R14_success_as_soon_as_the_front_is_clear():
+def test_008_R14_success_as_soon_as_the_front_is_clear_after_real_motion():
     s = session(PolicyInference.stub(2))
     s.step(0.0, (0, 0, 0), 0.1, 0.5, RANGES)
-    out = s.step(0.1, (0, 0, 0.1), 0.45, 0.5, RANGES)
+    out = s.step(0.1, (0, 0, 0.4), 0.45, 0.5, RANGES)               # turned 0.4 rad >= policy_min_turn_rad
     assert isinstance(out, Final) and out.success and out.phase == 'primary' and s.strategy == 'rl'
+
+
+def test_008_R24_a_clear_front_with_no_policy_step_is_not_success():
+    """The simulated box below the laser plane: the front reads clear at once, the robot has not moved."""
+    s = session(PolicyInference.stub(2))
+    out = s.step(0.0, (0, 0, 0), 0.65, 0.5, RANGES)
+    assert isinstance(out, Command) and s.policy_steps == 1 and s.strategy == 'rl'
+
+
+def test_008_R24_a_clear_front_without_displacement_or_turn_keeps_acting_then_falls_back():
+    s = session(PolicyInference.stub(1))                              # reverse: the pose below never changes
+    t, outs = 0.0, []
+    while t < 1.5:
+        outs.append(s.step(t, (0, 0, 0), 0.65, 0.5, RANGES))
+        t += 0.1
+    assert not any(isinstance(o, Final) for o in outs)                # a frozen robot never "succeeds"
+    assert s.fell_back and s.last_phase == 'fallback'                 # primary_budget_s (1.0 s) ended: the sweep runs
+
+
+@pytest.mark.parametrize('pose', [(0.06, 0.0, 0.0), (0.0, 0.0, -0.35)])
+def test_008_R24_displacement_or_heading_change_is_progress(pose):
+    s = session(PolicyInference.stub(2))
+    s.step(0.0, (0, 0, 0), 0.65, 0.5, RANGES)
+    out = s.step(0.1, pose, 0.65, 0.5, RANGES)
+    assert isinstance(out, Final) and out.success
+
+
+def test_008_R24_the_limits_are_validated():
+    from dataclasses import replace
+    assert any('policy_min_move_m' in p for p in replace(EscapeConfig(), policy_min_move_m=-1.0).validate())
 
 
 def test_008_R14_budget_end_runs_the_fallback_sweep_and_never_the_policy_again():
