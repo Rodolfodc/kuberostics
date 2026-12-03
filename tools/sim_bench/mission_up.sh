@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# Local-only (Art. V). Starts the container "mission-jazzy" (image nav2dev:jazzy, see MISSION_SIM_VALIDATION.md for what it
-# contains; host network, ROS domain 93 (env DOMAIN; above 232 DDS refuses to start), localhost discovery, 4 CPUs) and builds every src/vacuum_* package of this
-# worktree plus the pinned IA368II packages (read-only mount). /out is the evidence folder (.sim/mission-run, gitignored, writable).
-# Refuses to replace an existing container of that name.
+# Local-only (Art. V). Starts the mission container (image nav2dev:jazzy, built by nav2dev_jazzy_build.sh; host network, ROS
+# domain 93 (above 232 DDS refuses to start), localhost discovery, 4 CPUs) and builds every src/vacuum_* package of this
+# worktree plus the pinned IA368II packages (read-only mount). /out is the evidence folder (gitignored, writable).
+# Refuses to replace an existing container of that name (docker rm it first: it is the bench's own container).
 # Usage: mission_up.sh [IA368II_PACKAGES_DIR]   (the folder holding myrobot_bringup and myrobot_interfaces; default: the pinned
-#        checkout of the main repository, ../aspirador-ia368ii/src/deps/IA368II/myrobot_bringup_ws/src relative to the worktree)
+#        checkout under src/deps/IA368II/myrobot_bringup_ws/src of the MAIN working tree of this repository, found through
+#        the git common dir, so it works from any worktree, including scratch ones under /tmp)
+# Env: MISSION_CONTAINER (default mission-jazzy), DOMAIN (default 93), MISSION_IMAGE (default nav2dev:jazzy),
+#      MISSION_OUT (evidence folder, default <worktree>/.sim/mission-run).
 set -euo pipefail
 WT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PKGS="$(cd "${1:-$WT/../aspirador-ia368ii/src/deps/IA368II/myrobot_bringup_ws/src}" && pwd)"
-mkdir -p "$WT/.sim/mission-run"
-docker run -d --name mission-jazzy --network host --cpus=4 -e ROS_DOMAIN_ID="${DOMAIN:-93}" -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
-  --entrypoint sleep -v "$WT":/repo:ro -v "$PKGS":/ia368ii:ro -v "$WT/.sim/mission-run":/out nav2dev:jazzy infinity >/dev/null
-docker exec mission-jazzy bash -c '
+MAIN="$(cd "$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
+IA="$MAIN/src/deps/IA368II/myrobot_bringup_ws/src"
+PKGS="$(cd "${1:-$IA}" && pwd)"
+C="${MISSION_CONTAINER:-mission-jazzy}"
+OUT="${MISSION_OUT:-$WT/.sim/mission-run}"
+mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd -P)"
+docker run -d --name "$C" --network host --cpus=4 -e ROS_DOMAIN_ID="${DOMAIN:-93}" -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+  --entrypoint sleep -v "$WT":/repo:ro -v "$PKGS":/ia368ii:ro -v "$OUT":/out "${MISSION_IMAGE:-nav2dev:jazzy}" infinity >/dev/null
+docker exec "$C" bash -c '
 set -e
 mkdir -p /ws/src && cd /ws
 cp -r /repo/src/vacuum_* src/
