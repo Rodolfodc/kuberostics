@@ -41,8 +41,8 @@ def test_static_is_an_identity_map_to_odom_transform(map_tf):
 
 
 def test_slam_fails_with_a_clear_message(map_tf):
-    """slam_toolbox is not integrated: a clear error, not a silent missing frame."""
-    with pytest.raises(RuntimeError, match='slam_toolbox is not integrated'):
+    """slam_toolbox belongs to mapping.launch.py: a clear error, not a second broadcaster or a missing frame."""
+    with pytest.raises(RuntimeError, match='mapping:=true'):
         map_tf._select_source(context_with('slam'))
 
 

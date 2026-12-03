@@ -9,8 +9,8 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        ('share/' + package_name + '/config', ['config/room_rules.yaml']),
-        ('share/' + package_name + '/launch', ['launch/exploration.launch.py']),
+        ('share/' + package_name + '/config', ['config/room_rules.yaml', 'config/slam_toolbox.yaml']),
+        ('share/' + package_name + '/launch', ['launch/exploration.launch.py', 'launch/mapping.launch.py']),
     ],
     install_requires=['setuptools'],
     tests_require=['pytest'],
