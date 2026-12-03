@@ -52,8 +52,8 @@ The container works on a copy of the repository (mounted read-only); dependencie
 | Regenerate diagrams | `scripts/render-diagrams.sh` | `docs/diagrams/*.mmd` to `docs/diagrams/render/` |
 | Cloud files, offline | `scripts/check-cloud.sh` | Terraform fmt/validate, manifests |
 
-Last recorded result (`docs/STATUS.md`): Jazzy 1041 tests, 0 errors, 1 failure (not re-run; flake fixed by PR #113, merged), 12 skipped; Lyrical 1041 tests, 0 errors,
-0 failures, 12 skipped. All unit and in-container graph tests: not simulator-validated. The IA368II half of the graph tests skips
+Last recorded result (`docs/STATUS.md`): Jazzy 1714 tests, 0 errors, 1 failure (`vacuum_coverage` readiness-wait flake, passed on re-run), 12 skipped; Lyrical 1714 tests, 0 errors,
+0 failures, 12 skipped (tree `d548519`, 2026-12-03). All unit and in-container graph tests: not simulator-validated. The IA368II half of the graph tests skips
 on Lyrical (Q-04).
 
 Images `docker/jazzy` and `docker/lyrical` are the test images; `docker/detector` (5 GB) is built by hand:

@@ -1,7 +1,7 @@
 # Project status: what runs today
 
 This page describes the tree of `main` at `e9eb95d` (2026-12-03): docking (PR #89) and the escape policy wiring (PR #77) are merged. It was first written on 2026-11-29 and
-edited since; the test results below are from that date (commit `14e05f7`). Open pull requests are not in `main` and are not
+edited since; the test results below are from 2026-12-03 (commit `d548519`). Open pull requests are not in `main` and are not
 described as present (SLAM, #95, is merged; see `vacuum_mapping` below). The dock-when-idle rows are corrected for PR #74, which is merged. Per-task status: `specs/*/tasks.md`. Diagrams of what is built:
 `docs/architecture.md`, sections 10 and 11. "Not verified" means nothing in this repository measured it.
 
@@ -103,13 +103,28 @@ scripts/render-diagrams.sh             # diagrams, mermaid-cli in Docker
 Simulator tests are marked and skipped unless enabled (`VACUUM_SIM_LIVE=1`, run by the sim-operator); the IA368II
 graph test skips without the checkout.
 
-Result of `scripts/test-docker.sh` (no `--cpus` limit, 32-CPU host) on the tree of `14e05f7`, 2026-11-29:
+Result of `scripts/test-docker.sh <distro> --cpus=4` (one container per distro, run one after the other; 32-CPU host shared
+with a simulator session, load average 2.6 before and 5.4 after the Jazzy run, 3.1 before and 2.2 after the Lyrical run) on the
+tree of `d548519`, 2026-12-03:
 
 | Distro | Summary |
 |---|---|
-| Jazzy | 1041 tests, 0 errors, **1 failure**, 12 skipped. The failure: `vacuum_coverage` `test_coverage_server_node.py::test_R34_feedback_at_one_hertz_or_faster_while_a_goal_is_active` ("map, TF and the Nav2 action server never became ready and stayed ready", a readiness wait of the test); not re-run, so whether it is a flake is not verified |
-| Lyrical | 1041 tests, 0 errors, 0 failures, 12 skipped |
+| Jazzy | 1714 tests, 0 errors, **1 failure**, 12 skipped. The failure: `vacuum_coverage` `test_coverage_server_node.py::test_R21_pose_sampler_feeds_the_tracker_while_the_decision_loop_is_blocked` ("map, TF and the Nav2 action server never became ready and stayed ready", a readiness wait of the test). Re-run of the whole package with `scripts/repeat-test-docker.sh jazzy vacuum_coverage . 1 4`: 396 tests, passed, so it is intermittent (flaky), not a deterministic defect. It is the same readiness wait that failed on 2026-11-29 in another test of the file, so PR #113 did not remove it entirely |
+| Lyrical | 1714 tests, 0 errors, 0 failures, 12 skipped |
 
-A re-run of the Jazzy failure with `scripts/repeat-test-docker.sh` selected 0 tests (bad `-k` expression on my side), so
-it was not repeated. The changes of this documentation sync do not touch `src/`; `topics.yaml` was re-checked with the
-pure contract tests (`test_contract_core.py`, 28 passed) and `test_yaml_duplicate_keys.py` (9 passed) after the edit.
+Per package (identical test counts on both distros; the only difference is the Jazzy failure above):
+
+| Package | Tests | Failures (Jazzy / Lyrical) | Skipped |
+|---|---|---|---|
+| `vacuum_bringup` | 259 | 0 / 0 | 2 |
+| `vacuum_cloud_sync` | 121 | 0 / 0 | 0 |
+| `vacuum_contract_tests` | 33 | 0 / 0 | 4 |
+| `vacuum_coverage` | 396 | 1 / 0 | 0 |
+| `vacuum_detection` | 154 | 0 / 0 | 0 |
+| `vacuum_dock` | 100 | 0 / 0 | 0 |
+| `vacuum_grid` | 11 | 0 / 0 | 0 |
+| `vacuum_mapping` | 156 | 0 / 0 | 0 |
+| `vacuum_safety` | 19 | 0 / 0 | 0 |
+| `vacuum_sim_bridge` | 165 | 0 / 0 | 6 |
+| `vacuum_stubs` | 26 | 0 / 0 | 0 |
+| `vacuum_supervisor` | 274 | 0 / 0 | 0 |
