@@ -32,8 +32,17 @@ def declared(entities):
     return {e.name: text(e.default_value) for e in entities if isinstance(e, DeclareLaunchArgument)}
 
 
+def _flat(entities):
+    """The entities with the bodies of scoped groups (the cloud include sits in one) listed after their group."""
+    from launch.actions import GroupAction
+    for e in entities:
+        yield e
+        if isinstance(e, GroupAction):
+            yield from _flat(e._GroupAction__actions)
+
+
 def include_of(entities, fragment):
-    found = [e for e in entities if isinstance(e, IncludeLaunchDescription)
+    found = [e for e in _flat(entities) if isinstance(e, IncludeLaunchDescription)
              and fragment in text(e._IncludeLaunchDescription__launch_description_source.location)]
     assert len(found) == 1, f'expected one include of {fragment}, found {len(found)}'
     return found[0]
@@ -126,9 +135,11 @@ def test_005_R35_no_manager_without_nodes_is_launched_or_listed(entities):
 def test_009b_R01_cloud_is_off_by_default_and_wires_cloud_sync_without_its_own_manager(entities):
     from launch_ros.actions import Node
     assert declared(entities)['cloud'] == 'false' and declared(entities)['policy_path'] == ''
+    from launch.actions import GroupAction
     include = include_of(entities, 'cloud_sync.launch.py')
-    assert not include.condition.evaluate(_ctx('false', 'false', 'false'))
-    assert include.condition.evaluate(_ctx('false', 'false', 'true'))
+    (group,) = [e for e in entities if isinstance(e, GroupAction)]       # the scoped group carries the condition
+    assert not group.condition.evaluate(_ctx('false', 'false', 'false'))
+    assert group.condition.evaluate(_ctx('false', 'false', 'true'))
     args, _ = args_of(include, cloud_params_file='/p.yaml', policy_path='/x/y.json')
     assert args['with_manager'] == 'false' and args['params_file'] == '/p.yaml'
     assert args['policy_path'] == '/x/y.json'            # resolved once, absolute, the same string for every user
