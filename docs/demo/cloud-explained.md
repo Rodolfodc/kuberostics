@@ -261,10 +261,8 @@ inference-time measurements were never made.
 
 | Where | Statement | Reality on `main` |
 |---|---|---|
-| `docs/diagrams/f2-circuit-breaker.mmd` | "age at most 1.5 s" to open | `SelectorCore`: healthy is age at most `max_age_s` (0.67 s); use `cloud-breaker.mmd` |
-| `docs/diagrams/f4-failure-and-recovery.mmd`, `a3-perception-offload.mmd` | "no readinessProbe" | `detector.yaml.tpl` has a readinessProbe (marker file after activate) |
 | Q-06 | `deploy/bridge/README.md`, `compose.yaml`: decided. Spec 000, 009a, `infra/README.md`: awaiting the owner | undecided in the specs |
-| `docs/STATUS.md`, `CLAUDE.md`, spec 009b plan | policy not wired into `escape_server` | `escape_server_node.py` has `strategy: policy` and `policy_path`; the skeleton passes them |
+| `CLAUDE.md` ("Not on main"), spec 009b plan (`docs/STATUS.md`, the f2, f3, f4, a3 diagrams and `architecture.md` were corrected in this PR) | policy not wired into `escape_server` | `escape_server_node.py` has `strategy: policy` and `policy_path`; the skeleton passes them |
 | `specs/009b-cloud/tasks.md` | all tasks unchecked | the code and templates exist |
 | `infra/README.md` "Not built" | no Job run recorded in the repository | true for `deploy/measurements/`; runs exist only in the rehearsal |
 | `deploy/measurements/cloud-cycle-e2e.md` | named in 009b definition of done | not on `main` |
