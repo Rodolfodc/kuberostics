@@ -6,7 +6,7 @@
     map when /myRobot/map/save is called.
   - map_file mode: nav2 map_server publishes /map; tf2 static_transform_publisher publishes map -> my_robot_odom
     from the start pose recorded in <map_name>_rooms.yaml. slam_toolbox is not started.
-room_segmenter runs in both modes. The sensor TFs and my_robot_odom -> base_footprint come from vacuum_sim_bridge.
+room_segmenter runs in both modes; with_exploration:=true adds exploration_server. The sensor TFs and my_robot_odom -> base_footprint come from vacuum_sim_bridge.
 
 Every node except the static publisher is a LifecycleNode. with_manager:=true (default) starts
 lifecycle_manager_core with these nodes, to run the module alone; skeleton.launch.py passes false and lists them in
@@ -21,9 +21,9 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import LifecycleNode, Node
 from launch_ros.substitutions import FindPackageShare
 
-from vacuum_mapping.core.mapping_plan import (MappingMode, managed_nodes, mapping_mode, recorded_start_pose,
-                                              resolve_map_name, resolve_maps_dir, slam_timing,
-                                              static_transform_arguments)
+from vacuum_mapping.core.mapping_plan import (MappingMode, exploration_parameters, managed_nodes, mapping_mode,
+                                              recorded_start_pose, resolve_map_name, resolve_maps_dir,
+                                              slam_timing, static_transform_arguments)
 
 NEUTRAL_POSE = (0.0, 0.0, 0.0)
 
@@ -69,6 +69,17 @@ def map_file_actions(map_file, use_sim_time, rooms_path, log):
     ]
 
 
+def exploration_actions(context, mode, use_sim_time):
+    """The exploration_server (003-R10), idle until an Explore goal arrives. With a saved map the map is already
+    complete: `explored` starts true (003-R06, 003-R13)."""
+    params = exploration_parameters(mode, float(LaunchConfiguration('sim_slowdown').perform(context)))
+    get_logger('vacuum_mapping').info(f'exploration_server enabled, parameters {params}')
+    return [LifecycleNode(
+        package='vacuum_mapping', executable='exploration_server', name='exploration_server', namespace='',
+        output='screen',
+        parameters=[params, {'use_sim_time': use_sim_time}])]
+
+
 def _setup(context, *args, **kwargs):
     log = get_logger('vacuum_mapping')
     source = LaunchConfiguration('odom_source').perform(context)
@@ -91,12 +102,15 @@ def _setup(context, *args, **kwargs):
         package='vacuum_mapping', executable='room_segmenter', name='room_segmenter', namespace='', output='screen',
         parameters=[{'map_file': map_file, 'maps_dir': maps_dir, 'map_name': map_name,
                      'start_pose_xyyaw': [float(v) for v in pose], 'use_sim_time': use_sim_time}]))
+    exploration = _flag(context, 'with_exploration')
+    if exploration:
+        actions += exploration_actions(context, mode, use_sim_time)
     if _flag(context, 'with_manager'):
         actions.append(Node(
             package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_core',
             output='screen',
             parameters=[{'autostart': True, 'bond_timeout': 0.0, 'service_timeout': 60.0,
-                         'node_names': list(managed_nodes(mode))}]))
+                         'node_names': list(managed_nodes(mode, exploration))}]))
     return actions
 
 
@@ -115,6 +129,9 @@ def generate_launch_description():
                               description='Only with a /clock publisher (e.g. rosbag play --clock)'),
         DeclareLaunchArgument('slam_params_file', default_value='',
                               description='slam_toolbox parameters; empty = config/slam_toolbox.yaml'),
+        DeclareLaunchArgument('with_exploration', default_value='false',
+                              description='Also start exploration_server with its timeouts scaled by sim_slowdown '
+                                          '(skeleton.launch.py passes true)'),
         DeclareLaunchArgument('with_manager', default_value='true',
                               description='Start lifecycle_manager_core for these nodes (stand-alone use)'),
         OpaqueFunction(function=_setup),

@@ -107,6 +107,10 @@ def launch_arguments():
         DeclareLaunchArgument('mapping', default_value='false', choices=['true', 'false'],
                               description='Include vacuum_mapping mapping.launch.py: /map and map -> my_robot_odom '
                                           '(spec 003); excludes map_tf'),
+        DeclareLaunchArgument('explore_on_start', default_value='false', choices=['true', 'false'],
+                              description='Supervisor explore_on_start (003-R14): explore the map with the '
+                                          'exploration_server (started by mapping:=true) at the first CLEANING while '
+                                          'it is not explored; needs mapping:=true and nav:=true'),
         DeclareLaunchArgument('map_file', default_value='',
                               description='With mapping:=true: saved map YAML (map_server); empty = SLAM'),
         DeclareLaunchArgument('map_name', default_value='',
@@ -236,6 +240,7 @@ def check_robot(context, *args, **kwargs):
 def supervisor_parameters():
     """escape_timeout_s grows with sim_slowdown, like the escape budgets it must stay above (001-R09)."""
     return [{'escape_timeout_s': ParameterValue(SupervisorTimeouts('escape_timeout_s'), value_type=float),
+             'explore_on_start': ParameterValue(LaunchConfiguration('explore_on_start'), value_type=bool),
              'dock_goal_enabled': ParameterValue(dock_wiring.DockGoalEnabled(), value_type=bool),
              'start_docked': ParameterValue(dock_wiring.StartDocked(), value_type=bool),
              'dock_server_wait_s': ParameterValue(SupervisorTimeouts('dock_server_wait_s'), value_type=float),
@@ -271,7 +276,8 @@ class CoreNodeNames(Substitution):
         if LaunchConfiguration('mapping').perform(context) == 'true':
             from vacuum_mapping.core.mapping_plan import managed_nodes, mapping_mode
             at = names.index('supervisor')
-            names[at:at] = managed_nodes(mapping_mode(LaunchConfiguration('map_file').perform(context)))
+            names[at:at] = managed_nodes(mapping_mode(LaunchConfiguration('map_file').perform(context)),
+                                         exploration=True)
         return names
 
     def perform(self, context):
@@ -286,6 +292,11 @@ def check_mapping(context, *args, **kwargs):
         raise RuntimeError('mapping:=true already publishes map -> my_robot_odom: drop map_tf:=true')
     if not mapping and LaunchConfiguration('map_file').perform(context):
         raise RuntimeError('map_file needs mapping:=true')
+    explore = LaunchConfiguration('explore_on_start').perform(context).lower() == 'true'
+    if explore and not mapping:
+        raise RuntimeError('explore_on_start needs mapping:=true (the exploration_server starts with the mapping)')
+    if explore and LaunchConfiguration('nav').perform(context).lower() != 'true':
+        raise RuntimeError('explore_on_start needs nav:=true (frontier goals are Nav2 NavigateToPose goals)')
     return []
 
 
@@ -296,7 +307,7 @@ def mapping_include(condition):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_mapping'), 'launch',
                                                             'mapping.launch.py'])),
-        launch_arguments={**arguments, 'with_manager': 'false'}.items(), condition=condition)
+        launch_arguments={**arguments, 'with_manager': 'false', 'with_exploration': 'true'}.items(), condition=condition)
 
 
 def core_nodes(stub_coverage, stub_nodes):

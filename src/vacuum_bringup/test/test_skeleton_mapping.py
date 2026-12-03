@@ -24,7 +24,8 @@ def context_with(**arguments):
     context = LaunchContext()
     context.launch_configurations.update({'mapping': 'false', 'map_file': '', 'map_tf': 'false',
                                         'dock_strategy': 'ia368ii', 'beacon': 'ia368ii', 'nav': 'false',
-                                        'with_sequencer': 'false', 'slam_params_file': '', **arguments})
+                                        'with_sequencer': 'false', 'slam_params_file': '', 'explore_on_start': 'false',
+                                        **arguments})
     return context
 
 
@@ -53,6 +54,7 @@ def test_003_R26_the_include_leaves_the_manager_to_the_skeleton(skeleton):
     assert include.condition.evaluate(context) is True
     arguments = {text(k, context): text(v, context) for k, v in include.launch_arguments}
     assert arguments['with_manager'] == 'false' and arguments['sim_slowdown'] == '5.0'
+    assert arguments['with_exploration'] == 'true'      # 003-R10: the exploration_server starts with the mapping
 
 
 def test_003_R05_slam_params_file_is_declared_empty_and_forwarded(skeleton):
@@ -67,8 +69,8 @@ def test_003_R05_slam_params_file_is_declared_empty_and_forwarded(skeleton):
 
 @pytest.mark.parametrize('mapping,map_file,added', [
     ('false', '', []),
-    ('true', '', ['slam_toolbox', 'map_saver', 'room_segmenter']),
-    ('true', '/m/house.yaml', ['map_server', 'room_segmenter'])])
+    ('true', '', ['slam_toolbox', 'map_saver', 'room_segmenter', 'exploration_server']),
+    ('true', '/m/house.yaml', ['map_server', 'room_segmenter', 'exploration_server'])])
 def test_003_R26_core_manager_lists_the_nodes_of_the_mode_before_the_supervisor(skeleton, mapping, map_file, added):
     names = yaml.safe_load(skeleton.CoreNodeNames().perform(context_with(mapping=mapping, map_file=map_file)))
     assert names == CORE[:-1] + added + CORE[-1:]
@@ -88,3 +90,27 @@ def test_003_R05_mapping_without_map_tf_is_accepted(skeleton, map_tf):
 def test_003_R06_map_file_without_mapping_is_refused(skeleton):
     with pytest.raises(RuntimeError, match='needs mapping'):
         skeleton.check_mapping(context_with(map_file='/m/house.yaml'))
+
+
+def test_003_R14_explore_on_start_is_a_launch_argument_off_by_default(skeleton):
+    declared = {e.name: e for e in skeleton.generate_launch_description().entities
+                if isinstance(e, DeclareLaunchArgument)}
+    assert text(declared['explore_on_start'].default_value, LaunchContext()) == 'false'
+
+
+@pytest.mark.parametrize('value', ['true', 'false'])
+def test_003_R14_the_argument_reaches_the_supervisor_as_a_bool_parameter(skeleton, value):
+    from launch_ros.parameter_descriptions import ParameterValue
+    (params,) = skeleton.supervisor_parameters()
+    entry = params['explore_on_start']
+    assert isinstance(entry, ParameterValue)
+    context = context_with(explore_on_start=value)
+    assert text(entry.value, context) == value
+
+
+def test_003_R14_explore_on_start_needs_the_mapping_and_nav2(skeleton):
+    with pytest.raises(RuntimeError, match='needs mapping'):
+        skeleton.check_mapping(context_with(explore_on_start='true', nav='true'))
+    with pytest.raises(RuntimeError, match='needs nav'):
+        skeleton.check_mapping(context_with(explore_on_start='true', mapping='true'))
+    assert skeleton.check_mapping(context_with(explore_on_start='true', mapping='true', nav='true')) == []
