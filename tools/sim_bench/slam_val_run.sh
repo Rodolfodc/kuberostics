@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One SLAM validation run in the container slamval-jazzy (local-only, Art. V). The simulator must be up and set up
-# (tools/sim.sh start with SIM_HEADLESS=0, bridge_live_setup.py). Usage: slam_val_run.sh NAME LOOP_CLOSING(true|false) MIN_TRAVEL_DISTANCE [ROUTE]
+# (tools/sim.sh start with SIM_HEADLESS=0, bridge_live_setup.py). Usage: slam_val_run.sh NAME LOOP_CLOSING(true|false|default: shipped file unchanged) MIN_TRAVEL_DISTANCE [ROUTE]
 # Use a FRESH simulator for every run (tools/sim.sh stop + start + bridge_live_setup.py): stopSimulation on a running scene hangs the
 # Remote API. Overrides the two parameters in the INSTALLED copy of slam_toolbox.yaml inside the container (skeleton.launch.py does not
 # forward slam_params_file, only mapping.launch.py does); src/ is never edited. Results go to ~/vacuum_maps_val/NAME.*
@@ -13,8 +13,9 @@ sleep 2
 # mapping.launch.py); the shipped file is only read, a modified copy goes to /out
 docker exec $C bash -c "
 Y=\$(find /ws/install/vacuum_mapping -name slam_toolbox.yaml | head -1)
-sed -E 's/^( *do_loop_closing:).*/\1 $LOOP/; s/^( *minimum_travel_distance:) [0-9.]+/\1 $MTD/' \$Y > /out/slam_$N.yaml
-grep -nE 'do_loop_closing|minimum_travel_distance' /out/slam_$N.yaml"
+if [ '$LOOP' = default ]; then cp \$Y /out/slam_$N.yaml; else
+sed -E 's/^( *do_loop_closing:).*/\1 $LOOP/; s/^( *minimum_travel_distance:) [0-9.]+/\1 $MTD/' \$Y > /out/slam_$N.yaml; fi
+grep -nE 'do_loop_closing|minimum_travel_distance|correlation_search_space_dimension' /out/slam_$N.yaml"
 docker exec -d $C bash -c 'source /opt/ros/jazzy/setup.bash; source /ws/install/setup.bash
   ros2 launch vacuum_sim_bridge sim_bridges.launch.py odom_source:=ground_truth > /tmp/bridges.log 2>&1'
 docker exec -d $C bash -c 'source /opt/ros/jazzy/setup.bash; source /ws/install/setup.bash

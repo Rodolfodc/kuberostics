@@ -5,7 +5,7 @@
 set -euo pipefail
 WT="$(cd "$1" && pwd)"; B="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 docker rm -f slamval-jazzy >/dev/null 2>&1 || true
-docker run -d --name slamval-jazzy --network host --cpus=4 -e ROS_DOMAIN_ID=91 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+docker run -d --name slamval-jazzy --network host --cpus=4 -e ROS_DOMAIN_ID=${SLAM_VAL_DOMAIN:-77} -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
   -v "$WT":/repo:ro -v "$B":/bench:ro -v "$HOME/vacuum_maps_val":/out osrf/ros:jazzy-desktop-full sleep infinity >/dev/null
 docker exec slamval-jazzy bash -c '
 set -e

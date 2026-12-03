@@ -10,6 +10,53 @@ Machine: load 2.7 to 3.3, llama-server up, real-time factor about 0.17. Raw maps
 Scripts: `slam_route_drive.py` (unstamped Twist 0.2 m/s and 0.6 rad/s on `/myRobot/mux/teleop`, steered on the simulator
 ground truth, logs ground truth, odometry and the `map -> my_robot_odom` TF) and `slam_map_check.py` (map against the House walls).
 
+## Verdict (round 4, 2026-12-02, `feat/slam` d8fc6cc plain-merged; shipped defaults, no overrides)
+
+**Validated:** with the shipped defaults (`minimum_travel_distance` 0.05, `do_loop_closing` false, `correlation_search_space_dimension` 1.0) the
+16-waypoint, 1223 s route gives a usable map: occupied-cell median 0.10 m to the House walls without alignment, no double walls, final SLAM pose 0.02 m
+from the ground truth, `/myRobot/map/save` works. **Not validated:** the strict TF criteria (yaw range under 0.05 rad and no step above 5 cm): the
+`map -> odom` TF still has a transient excursion at the north dead end of the narrow room (t+378 to 396 s), now up to 0.64 m (the window is 1.0 m, so
+the matcher pick moved from 0.25 m to 0.8 m), and it returns to 0 by t+399 s. **Loop closing on is harmful** here: the same route diverges
+(yaw 1.35 rad, steps up to 2.4 m, median 0.46 m), so it must stay off. Where: CoppeliaSim 4.10.0 (GUI mode, display off, solid walls), Jazzy only,
+ground-truth odometry, sim_slowdown 5 (real-time factor about 0.17), 0.2 m/s and 0.6 rad/s, one run per configuration. Limits: no real
+odometry (wheel slip), no Lyrical, one route, the segmenter finds 2 regions, not the rooms driven.
+
+Setup: own container `slamval-jazzy`, `ROS_DOMAIN_ID=77`, fresh simulator per run (`tools/sim.sh stop` + `start`), route `rooms` (`slam_planned_drive.py`, 0 stuck events),
+`slam_params_file` left empty in run A (installed `slam_toolbox.yaml` read back: 0.05, false, 1.0); run B used a copy with `do_loop_closing: true` through `slam_params_file`.
+Load 1.5 to 2.8, llama-server up. Maps and logs: `~/vacuum_maps_val/r4_head_default.*`, `r5_head_loop_on.*`.
+
+| Criterion | Run A: shipped defaults (closing off) | Run B: `do_loop_closing` true |
+|---|---|---|
+| map -> odom yaw range under 0.05 rad (up to 0.1 accepted) | FAIL 0.190 rad (transient, back to -0.013 at the end) | FAIL 1.353 rad |
+| No TF step above 5 cm | FAIL 13 steps, largest 0.642 m (11 of them t+380 to 396 s, then 0.066, 0.062, 0.092, 0.051 at t+480 to 697 s; 0.185, 0.172 at t+898 to 902 s) | FAIL 67 steps, largest 2.41 m |
+| Median occupied cell to House walls, no alignment, under 0.15 m | PASS 0.100 m (p90 1.10 m; 54.5 % within 0.10 m) | FAIL 0.461 m (p90 1.75 m) |
+| Wall cells in the known area with an occupied cell within 0.10 m | 89.2 % | 59.3 % |
+| No double walls | PASS (image) | FAIL (smeared, known area 94.7 m2 against 65.5 m2) |
+| `room_segmenter` regions | 2 (12.5 and 46.1 m2) | 3 (of a distorted map) |
+| Rooms covered by the route | 6 of the 10 House rooms (livingroom, doorway, kitchen, hall, narrow room, east room) | same |
+| 0.25 m step at t+350 s | not present (TF 0.05 m at t+350 s); the matcher event moved to t+378 s | n/a |
+| Final SLAM pose against ground truth | 0.02 m | 2.0 m (divergence from t+385 s, then 2.41 m step at t+682 s) |
+| Map saved with `/myRobot/map/save` | `success=True` | `success=True` |
+
+**Reading.** The widening of the window from 0.5 to 1.0 m removed the fixed 0.25 m step but not the cause: in the long featureless wall of the narrow room, after the
+robot turns at its north end (3.5, 4.4), the scan matcher takes a candidate at the window edge (x +0.24 m at t+380 s, then -0.4, -0.7 and -0.8 m at t+384 to 390 s) and the
+next scans pull it back (-0.04 m at t+396 s). The map is not corrupted because the local matcher recovers; with closing on, the same event is turned into a permanent
+correction (one false closure or more: 3 m class jumps at t+682 s) and the map diverges. The `rooms` count (2) is a segmenter limit (known area 65 m2 with doors only partly seen
+as passages), not a SLAM failure; the run did drive 6 rooms.
+
+**Likely causes for ros-dev** (`src/` not edited):
+
+1. `src/vacuum_mapping/config/slam_toolbox.yaml:69` (`correlation_search_space_dimension: 1.0`): the excursion now reaches 0.8 m, i.e. most of the window. A larger window lets a corridor-aliased
+   match win; going back to 0.5 or lower plus the 0.05 travel distance is the next trial (this round: 0.05 and 1.0 together was not tested against 0.05 and 0.5 with closing off, which is round 3 run 3 with closing on).
+2. `slam_toolbox.yaml:63` (`do_loop_closing: false`): keep it off; run B confirms the earlier finding on closing with the new 1.0 window. The closure parameters at lines 64 to 68 and 72 to 74 (guessed 0.5/0.6) are
+   not enough protection against the corridor false match.
+3. `slam_toolbox.yaml:51-52`: `minimum_travel_heading` does nothing here (turns add no scan); the excursion happens when the first scans after a turn in a featureless corridor are processed.
+4. `src/vacuum_bringup/launch/skeleton.launch.py:115, 290`: `slam_params_file` is now declared and forwarded; confirmed working (run B read back `do_loop_closing: true`). The merge of origin/main and
+   feat/slam was clean (no conflict, nothing lost in `skeleton.launch.py`); the dock wiring test defect in `test_skeleton_mapping.py` was not re-run here.
+5. Stack log: slam_toolbox "Message Filter dropping message ... earlier than all the data in the transform cache" once at the end of run A (bridge stamps vs TF buffer); no effect seen.
+
+Scripts changed: `slam_val_up.sh` (domain from `SLAM_VAL_DOMAIN`, default 77), `slam_val_run.sh` (`default` as the loop argument leaves the shipped file unchanged).
+
 ## Third round 2026-12-02 (feat/slam 162d747 plain-merged; `minimum_travel_distance` 0.02, `scan_buffer_size` 100, loop chain 50, loop responses 0.5/0.6)
 
 Same setup as the earlier rounds (Jazzy, own container `slamval-jazzy`, `ROS_DOMAIN_ID=91`, `sim_slowdown:=5`, ground-truth odometry, solid walls,
