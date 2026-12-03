@@ -13,6 +13,13 @@ P=/ws/src/vacuum_sim_bridge/config/sim_bridge.yaml
 mkdir -p /out/maps_$RUN; chmod 777 /out/maps_$RUN
 ros2 run vacuum_sim_bridge my_robot_scan_node --ros-args --params-file $P > $L/bridge_scan.log 2>&1 &
 ros2 run vacuum_sim_bridge my_robot_odometry_node --ros-args --params-file $P -p odom_source:=ground_truth > $L/bridge_odom.log 2>&1 &
+# SKELETON_EXPLORE=1 (default, PR 128 merged): the skeleton itself starts the exploration_server and takes explore_on_start:=true, so the
+# bench launch file and the separate server are not used. SKELETON_EXPLORE=0 keeps the older bench wiring (map_skeleton.launch.py).
+if [ "${SKELETON_EXPLORE:-1}" = "1" ]; then
+  ros2 launch vacuum_bringup skeleton.launch.py nav:=true with_sequencer:=true mapping:=true explore_on_start:=true map_name:=house maps_dir:=/out/maps_$RUN \
+    real_nodes:=true with_ia368ii:=true wheel_bridge:=vacuum with_teleop:=false dock_strategy:=opennav beacon:=sim \
+    sim_slowdown:=${SLOWDOWN:-11} > $L/skeleton.log 2>&1 &
+else
 ros2 launch ${LAUNCH_FILE:-/repo/tools/sim_bench/map_skeleton.launch.py} nav:=true with_sequencer:=true mapping:=true map_name:=house maps_dir:=/out/maps_$RUN \
   real_nodes:=true with_ia368ii:=true wheel_bridge:=vacuum with_teleop:=false dock_strategy:=opennav beacon:=sim \
   sim_slowdown:=${SLOWDOWN:-11} > $L/skeleton.log 2>&1 &
@@ -20,6 +27,7 @@ ros2 run vacuum_mapping exploration_server --ros-args -p frontier_timeout_s:=${F
   -p explore_timeout_s:=${EXPLORE_TIMEOUT_S:-100000.0} > $L/exploration_server.log 2>&1 &
 ( until ros2 lifecycle get /exploration_server >/dev/null 2>&1; do sleep 1; done
   ros2 lifecycle set /exploration_server configure; ros2 lifecycle set /exploration_server activate ) > $L/exploration_lifecycle.log 2>&1 &
+fi
 if [ "${BATTERY_SIM_TIME:-1}" = "1" ]; then
   python3 /repo/tools/sim_bench/mission_clock.py > $L/clock.log 2>&1 &
   ( until ros2 param get /myrobot use_sim_time >/dev/null 2>&1; do sleep 1; done
