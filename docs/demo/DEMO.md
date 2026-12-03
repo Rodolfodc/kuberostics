@@ -134,11 +134,11 @@ The scripted demo and its timings are in `<project folder>/demo/DEMO-K8S.md` (ou
 `up` 1 min 40 s, `cycle` 16.9 min (1016 s, `timings.tsv`) live or 8.3 min prebaked, `approve` 7 s, `offline` 20 s, `down` 21 s). Do not
 re-document it here; follow its table. Segment times in this page other than segment 4 (rehearsed) are the author's budget, not measured. Start `cycle` in a second terminal right after `up` and talk through the rest.
 
-`demo-k8s.sh` depends on `tools/k3s.sh start` and related verbs from PR #114 and on the broker PVC from PR #115 (needed by `offline`); both are still open, so until they merge the script's `DEMO_REPO` defaults to the worktree `wt-demo-k8s` (origin/main plus PRs 104, 114, 115). After they merge, set `DEMO_REPO` to the main checkout.
+`demo-k8s.sh` uses `tools/k3s.sh start` and related verbs (PR #114) and the broker PVC (PR #115, needed by `offline`); both are merged into `main`. Set `DEMO_REPO` to the main checkout (the default, the worktree `wt-demo-k8s`, is only a fallback).
 
 | Step | Time | Caveat |
 |---|---|---|
-| `down` | 21 s | on a `main` without #114, `tools/k3s.sh down` deletes the cluster instead of stopping it |
+| `down` | 21 s | `tools/k3s.sh down` deletes the cluster; to only stop it use `tools/k3s.sh stop` (PR #114) |
 
 | Step | Command | What the audience sees | What to say | Time | Fallback |
 |---|---|---|---|---|---|
