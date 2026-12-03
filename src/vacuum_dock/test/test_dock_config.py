@@ -83,7 +83,7 @@ def test_012_R24_R25_server_parameters_merge_the_static_file_the_profile_and_the
     out = server_parameters(static, DockProfile(), TIMEOUTS, 8.0)['docking_server']['ros__parameters']
     assert out['dock_approach_timeout'] == 240.0 and out['beacon_dock']['staging_x_offset'] == -1.0
     assert out['beacon_dock']['use_external_detection_pose'] is True      # the static part survives the merge
-    assert out['home_dock']['frame'] == 'map'
+    assert out['home_dock']['frame'] == 'my_robot_odom'      # 012-R27: the default dock frame
     assert static['docking_server']['ros__parameters']['dock_approach_timeout'] == 30.0      # input untouched
 
 
