@@ -161,7 +161,7 @@ Never a remote cluster. Two wrappers pin the kubeconfig (`.k3s/kubeconfig`) and 
 | Step | Command | Notes |
 |---|---|---|
 | Create the cluster `kuberostics` | `tools/k3s.sh up` | k3d must exist; asks for confirmation in agent sessions |
-| Delete it | `tools/k3s.sh down` | on `main` this is `k3d cluster delete`: it destroys the cluster and its data, it does not just stop it. A start/stop verb exists only in PR #114 (open) |
+| Delete it | `tools/k3s.sh down` | on `main` this is `k3d cluster delete`: it destroys the cluster and its data, it does not just stop it. `tools/k3s.sh stop` and `start` (PR #114, merged) only stop and restart it |
 | Any kubectl | `tools/k3s.sh -n vacuum-cloud get pods` | |
 | Offline Terraform checks | `tools/tf.sh init -backend=false && tools/tf.sh validate` | no cluster needed |
 | Plan, apply | `tools/tf.sh plan -var ros_distro=jazzy`, `tools/tf.sh apply -var ros_distro=jazzy` | `apply` and `destroy` need the user's confirmation; never unattended |
@@ -173,7 +173,7 @@ Never a remote cluster. Two wrappers pin the kubeconfig (`.k3s/kubeconfig`) and 
 | Approval page | `tools/k3s.sh -n vacuum-cloud port-forward deployment/approval 8080:8080`, then `http://127.0.0.1:8080` | basic auth |
 
 The scripted end-to-end driver is `demo/demo-k8s.sh` with the cheat sheet `demo/DEMO-K8S.md`. Both live in the folder above the
-repository (`<project folder>/demo/`, outside git); they are written by another author and not described here. `demo-k8s.sh` needs `tools/k3s.sh start` (PR #114, open) and the broker PVC (PR #115, open) for `offline`; until they merge, its `DEMO_REPO` defaults to the worktree `wt-demo-k8s`, afterwards set it to the main checkout. Its `down` takes 21 s; on a `main` without #114, `tools/k3s.sh down` deletes the cluster. Checks
+repository (`<project folder>/demo/`, outside git); they are written by another author and not described here. `demo-k8s.sh` uses `tools/k3s.sh start` (PR #114) and the broker PVC (PR #115, for `offline`), both merged into `main`; set its `DEMO_REPO` to the main checkout. Its `down` takes 21 s and `tools/k3s.sh down` deletes the cluster. Checks
 without a cluster (`check-cloud-live.sh` needs Docker and builds two images): `scripts/check-cloud.sh`, `scripts/test-cloud-services.sh`, `scripts/check-cloud-live.sh`.
 
 ## 8. Run RL training (Docker, nothing on the host)
@@ -216,7 +216,7 @@ another author; links resolve once that branch merges). Command lines above are 
 | Nothing moves, `/myRobot/cmd_vel` silent | stop lock on (ESCAPE_FAILED), or no input of `twist_mux` publishing | `ros2 service call /myRobot/supervisor/reset std_srvs/srv/Trigger`; check `docs/stop-guard.md` |
 | `k3d image import` errors | seen with `eclipse-mosquitto:2.0.20` | the `crictl pull` line in section 7 |
 | Pods in `ErrImageNeverPull` | image not in the node and `imagePullPolicy: Never` | build, then `k3d image import -c kuberostics <image>` |
-| `tools/k3s.sh down` deleted my data | on `main` it deletes the cluster | do not use it between runs; see PR #114 for stop and start |
+| `tools/k3s.sh down` deleted my data | on `main` it deletes the cluster | do not use it between runs; use `tools/k3s.sh stop` and `start` |
 | Detector Pod restarts | the YOLO weights are missing or the file name is wrong | `configure` fails and ends the Pod; see `infra/README.md`, "Weights and secrets" |
 | Detector image build is slow or fails in CI | about 5 GB with CPU torch | build locally only (`scripts/build-detector-local.sh`) |
 | MinIO image not found | `minio/minio` left Docker Hub | the frozen `bitnamilegacy` builds in `scripts/setup_env.sh`; no security updates |
