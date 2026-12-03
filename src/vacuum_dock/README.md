@@ -42,7 +42,7 @@ All nodes are `LifecycleNode`s (managers: `lifecycle_manager_core`, or `lifecycl
 | `rate_hz` | estimator | 10.0 | publish rate of the detected pose |
 | `signal_timeout_s` | estimator, stub | 0.6 (stub param default; manifest scales it by `sim_slowdown`) | age after which the beam counts as lost |
 | `no_beam_policy` | estimator | `prior` | `prior` publishes the profile pose, `silent` nothing |
-| `strength_topic`, `angle_topic`, `map_frame`, `base_frame` | estimator | see topics above, `map`, `base_link` | inputs and frames |
+| `strength_topic`, `angle_topic`, `base_frame` | estimator | see topics above, `base_link` | inputs and frame; the dock frame is the profile `dock.frame_id` (`my_robot_odom`, 012-R27) |
 | `telemetry_rate_hz` | estimator, monitor | 1.0 | telemetry period |
 | `dock.*` keys | estimator | from `DockProfile` defaults | the dock block of the robot profile |
 | `strategy`, `dock_action`, `undock_action` | monitor | `opennav`, `/myRobot/dock`, `/myRobot/undock` | what to watch |

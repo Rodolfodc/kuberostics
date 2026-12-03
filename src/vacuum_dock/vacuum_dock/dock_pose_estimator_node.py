@@ -33,7 +33,6 @@ class DockPoseEstimatorNode(LifecycleNode):
         self.declare_parameter('no_beam_policy', 'prior')
         self.declare_parameter('strength_topic', '/myRobot/charging_base/strengthSignal')
         self.declare_parameter('angle_topic', '/myRobot/charging_base/relativeAngle')
-        self.declare_parameter('map_frame', 'map')
         self.declare_parameter('base_frame', 'base_link')
         self.declare_parameter('telemetry_rate_hz', 1.0)
         for key, default in dock_fields():
@@ -52,7 +51,11 @@ class DockPoseEstimatorNode(LifecycleNode):
         except ValueError as exc:
             self.get_logger().error(f'invalid configuration (dock.* keys or no_beam_policy): {exc}')
             return TransitionCallbackReturn.FAILURE
-        self._map, self._base = str(get('map_frame')), str(get('base_frame'))
+        # The dock is a fixed object in the start frame: the robot pose and the published pose are in the frame of the
+        # profile (`dock.frame_id`, the odometry frame), not in `map`, whose `map -> odom` correction drifts under SLAM.
+        self._frame, self._base = dock.frame_id, str(get('base_frame'))
+        self.get_logger().info(f'dock pose frame {self._frame!r} (profile dock.frame_id), robot pose {self._frame} -> '
+                               f'{self._base}')
         self._pub = self.create_lifecycle_publisher(PoseStamped, DETECTED_TOPIC, 10)
         self._pub_tel = self.create_lifecycle_publisher(DiagnosticArray,
                                                         TELEMETRY_TOPIC, 10)
@@ -60,7 +63,6 @@ class DockPoseEstimatorNode(LifecycleNode):
         self._sub_a = self.create_subscription(Float32, str(get('angle_topic')), self._on_angle, QOS_IA368II)
         self._tf_buffer = Buffer()
         self._tf = TransformListener(self._tf_buffer, self)
-        self._frame = self._map
         self._rate, self._tel_rate = float(get('rate_hz')), float(get('telemetry_rate_hz'))
         return TransitionCallbackReturn.SUCCESS
 
@@ -94,7 +96,7 @@ class DockPoseEstimatorNode(LifecycleNode):
 
     def _robot_pose(self):
         try:
-            t = self._tf_buffer.lookup_transform(self._map, self._base, rclpy.time.Time())
+            t = self._tf_buffer.lookup_transform(self._frame, self._base, rclpy.time.Time())
         except Exception:                      # noqa: B902 - no TF yet: reported by the policy as NO_TF
             return None
         tr = t.transform
@@ -106,7 +108,7 @@ class DockPoseEstimatorNode(LifecycleNode):
             return
         msg = PoseStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = self._map
+        msg.header.frame_id = self._frame
         msg.pose.position.x, msg.pose.position.y = pose[0], pose[1]
         msg.pose.orientation.z = math.sin(pose[2] / 2.0)
         msg.pose.orientation.w = math.cos(pose[2] / 2.0)

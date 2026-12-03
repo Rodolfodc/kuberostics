@@ -2,8 +2,9 @@
 
 Pure Python (no ROS imports). The block is optional in a profile file (the P3-DX has no scene dock) but all or nothing:
 every `dock.*` key or none. One reader serves the scene script, the beacon bridge, the pose estimator and the generated
-`opennav_docking` dock database, so they cannot drift apart. Every pose of the block is in the `map` frame, derived
-from the measured start pose by `world_to_map` (Q-29); the `world_*` keys only document the scene.
+`opennav_docking` dock database, so they cannot drift apart. Every pose of the block is in the `frame_id` frame (the
+odometry frame, which starts at the docked pose, 012-R27), derived from the measured start pose by `world_to_map`
+(Q-29); the `world_*` keys only document the scene.
 """
 import math
 from dataclasses import dataclass, fields
@@ -18,7 +19,7 @@ class DockProfileError(ValueError):
 
 @dataclass(frozen=True)
 class DockProfile:
-    frame_id: str = 'map'
+    frame_id: str = 'my_robot_odom'       # the start frame (012-R27): the dock does not follow the SLAM correction
     x: float = 0.170                      # beam origin in map
     y: float = 0.0
     yaw: float = math.pi                  # direction the beam points, out of the dock
