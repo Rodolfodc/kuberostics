@@ -58,9 +58,19 @@ def private(node, attribute):
     return getattr(node, mangled)
 
 
+def legacy_docking_context():
+    """The dock-dependent remaps are evaluated at launch time (012-R21): the structure tests of the older
+    requirements select the legacy baseline explicitly (012-R20)."""
+    context = LaunchContext()
+    context.launch_configurations.update(dock_strategy='ia368ii', beacon='ia368ii', nav='false',
+                                         with_sequencer='false')
+    return context
+
+
 def remaps(node):
     """(from, to) pairs as strings."""
-    return [(text(a), text(b)) for a, b in private(node, 'remappings') or []]
+    context = legacy_docking_context()
+    return [(text(a, context), text(b, context)) for a, b in private(node, 'remappings') or []]
 
 
 def name_of(node):
@@ -257,7 +267,7 @@ def test_map_tf_default_false_and_included_behind_the_flag(entities):
 def _context(**configs):
     context = LaunchContext()
     context.launch_configurations.update({'real_coverage': 'false', 'real_nodes': 'false', 'sim_slowdown': '1.0',
-                                          'with_sequencer': 'false', **configs})
+                                          'with_sequencer': 'false', 'strategy': 'scripted', 'policy_path': '', **configs})
     return context
 
 

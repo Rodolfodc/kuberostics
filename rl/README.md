@@ -334,4 +334,5 @@ objective, not the observation.
   from bad escapes as written. The architect should decide whether the threshold (0.40 m at the laser) or the advance
   (0.30 m) should change; this README does not substitute another criterion.
 - `EscapeScript` has no public `start_fallback`; `escape_rl/agents.py` calls the private `_start_fallback`.
+- `escape_rl/agents.py` hands over to the fallback sweep with the public `EscapeScript.begin_fallback`, as the robot does.
 - The success numbers use the 2D contact rule "refuse the move" with no sliding; 008-R19 c may change it.

@@ -8,7 +8,16 @@ The launch_testing test of this package uses the same range through ROS_DOMAIN_I
 """
 import os
 import random
+import sys
 
 os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
 os.environ.pop('ROS_LOCALHOST_ONLY', None)
 os.environ['ROS_DOMAIN_ID'] = str(random.SystemRandom().randrange(1, 6))
+
+# Jazzy: the test process runs MultiThreadedExecutors too (fakes, probes) and their main thread busy-spins while a
+# ready entity waits for a busy mutually exclusive group, so with the default 5 ms GIL switch interval the fake world
+# and the probes starve (measured: 'odometry lost', a 0.2 m reverse taking 4 s, first service answer after 100+ s).
+# Same tuning as vacuum_coverage.node_support.tune_gil_switch_interval (value 0.0002). Inlined on purpose: node_support
+# imports rclpy at module level, and this conftest also serves the pure-Python tests that run without a ROS install.
+if sys.getswitchinterval() > 0.0002:
+    sys.setswitchinterval(0.0002)

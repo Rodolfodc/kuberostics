@@ -41,7 +41,8 @@ def include_of(entities, fragment):
 
 def args_of(include, **configs):
     context = LaunchContext()
-    context.launch_configurations.update({'with_sequencer': 'false', 'sim_slowdown': '1.0', 'robot': 'myrobot', **configs})
+    context.launch_configurations.update({'with_sequencer': 'false', 'sim_slowdown': '1.0', 'robot': 'myrobot',
+                                           'strategy': 'scripted', 'policy_path': '', **configs})
     return {text(k, context): text(v, context) for k, v in include.launch_arguments}, context
 
 
@@ -151,8 +152,8 @@ def supervisor_escape_timeout(entities, factor):
     context.launch_configurations['sim_slowdown'] = factor
     params = node._Node__parameters
     assert len(params) == 1
-    (key, value), = params[0].items()
-    assert perform_substitutions(context, list(key)) == 'escape_timeout_s'
+    values = {perform_substitutions(context, list(key)): value for key, value in params[0].items()}
+    value = values['escape_timeout_s']
     return float(text(value.value if hasattr(value, 'value') else value, context))
 
 
@@ -164,3 +165,37 @@ def test_001_R09_supervisor_escape_timeout_scales_with_sim_slowdown(entities):
 def test_001_R09_supervisor_escape_timeout_rejects_an_invalid_factor(entities):
     with pytest.raises(ValueError):
         supervisor_escape_timeout(entities, '0')
+
+
+@pytest.mark.parametrize('argument', ['', 'rel/p.json', '/x/y.json'])
+def test_009b_R07_escape_server_and_cloud_sync_get_the_same_resolved_policy_path(entities, argument):
+    cloud, _ = args_of(include_of(entities, 'cloud_sync.launch.py'), cloud_params_file='', policy_path=argument,
+                       strategy='scripted')
+    escape, _ = args_of(include_of(entities, 'stuck_escape.launch.py'), policy_path=argument, strategy='scripted')
+    assert escape['policy_path'] == cloud['policy_path']
+    assert pathlib.Path(escape['policy_path']).is_absolute()
+
+
+def test_009b_R07_strategy_is_declared_scripted_and_forwarded_to_escape_server(entities):
+    assert declared(entities)['strategy'] == 'scripted'
+    (argument,) = [e for e in entities if isinstance(e, DeclareLaunchArgument) and e.name == 'strategy']
+    assert list(argument.choices) == ['scripted', 'policy']
+    for strategy in ('scripted', 'policy'):
+        args, _ = args_of(include_of(entities, 'stuck_escape.launch.py'), strategy=strategy, policy_path='')
+        assert args['strategy'] == strategy
+
+
+def test_009b_R07_contract_lists_the_policy_launch_arguments():
+    contract = next(p / 'specs' / '000-system' / 'contracts' / 'topics.yaml' for p in PKG.parents
+                    if (p / 'specs' / '000-system' / 'contracts' / 'topics.yaml').is_file())
+    document = yaml.safe_load(contract.read_text())
+
+    def find(node, key):
+        if key in node:
+            return node[key]
+        return next((found for v in node.values() if isinstance(v, dict) and (found := find(v, key))), None)
+    for launch in ('stuck_escape_launch', 'skeleton_launch'):
+        arguments = find(document, launch)
+        assert arguments['strategy']['default'] == 'scripted'
+        assert arguments['strategy']['values'] == ['scripted', 'policy']
+        assert arguments['policy_path']['default'] == ''

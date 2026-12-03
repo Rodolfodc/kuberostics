@@ -91,7 +91,8 @@ def node_parameters(factor):
     from launch.utilities import perform_substitutions
     from launch_ros.actions import LifecycleNode
     context = LaunchContext()
-    context.launch_configurations.update({'autostart': 'true', 'sim_slowdown': factor})
+    context.launch_configurations.update({'autostart': 'true', 'sim_slowdown': factor,
+                                          'strategy': 'scripted', 'policy_path': ''})
     nodes = [a for a in load_launch().generate_launch_description().entities if isinstance(a, LifecycleNode)]
 
     def text(v):
@@ -111,7 +112,10 @@ def node_parameters(factor):
 def test_005_R12_launch_keeps_the_defaults_at_factor_one():
     got = node_parameters('1.0')
     assert got['stuck_detector'] == stuck_defaults()
-    assert got['escape_server'] == {'outcome': 'auto', **escape_defaults()}
+    escape = dict(got['escape_server'])
+    assert escape.pop('strategy') == 'scripted'     # the policy arguments keep their scripted defaults (008-R14)
+    assert not escape.pop('policy_path')
+    assert escape == {'outcome': 'auto', **escape_defaults()}
 
 
 def test_005_R12_launch_passes_scaled_budgets_for_a_slow_simulator():

@@ -53,16 +53,26 @@ def run_episode(env, layers, seed):
 
 
 def _score(job):
-    """Mean score of a candidate over its train seeds: 1 per escape, plus up to `time_bonus` for a fast one."""
-    vector, seeds, time_bonus = job
+    """Mean score of a candidate over its train seeds: 1 per escape, plus up to `time_bonus` for a fast one.
+
+    `deadline` (epoch seconds or None) is checked before every episode; once it has passed the candidate is abandoned and
+    the score is None, so that a generation ends within one episode of the time cap."""
+    vector, seeds, time_bonus, deadline = job
     env = _WORKER['envs']['train']
     layers = es.unflatten(vector, _WORKER['shapes'])
     total = 0.0
     for seed in seeds:
+        if deadline is not None and time.time() >= deadline:
+            return None
         ok, t, _ = run_episode(env, layers, seed)
         if ok:
             total += 1.0 + time_bonus * (1.0 - t / env.robot.primary_budget_s)
     return total / len(seeds)
+
+
+def complete_scores(scores):
+    """The scores of a generation, or None when the deadline abandoned any candidate: a partial generation is not told."""
+    return None if any(s is None for s in scores) else scores
 
 
 def _validate(job):
@@ -180,11 +190,13 @@ def main(argv=None) -> int:
     ev = cfg['evaluation']
     val_seeds = list(range(env_cfg['seeds']['val'][0], env_cfg['seeds']['val'][0] + ev['episodes']))
     t0, best, saved, generation, status, steps_done = time.time(), None, {}, 0, 'completed', 0
+    deadline = None if k.get('max_minutes') is None else t0 + 60.0 * k['max_minutes']
+    dropped = False        # the time cap hit inside a generation: it was discarded, the last told theta is validated
 
     with mp.get_context('spawn').Pool(workers, initializer=_init_worker, initargs=(env_cfg, robot, shapes)) as pool:
         score = float('nan')
         while True:
-            last = finished(generation, time.time() - t0, k)
+            last = dropped or finished(generation, time.time() - t0, k)
             if generation % ev['every_generations'] == 0 or last:
                 res = validation_result(pool, strategy.theta, val_seeds, workers)
                 key = (res['success_rate'], -res['time_median_s'])
@@ -202,7 +214,11 @@ def main(argv=None) -> int:
                 break
             candidates = strategy.ask()
             seeds = draw_seeds(rng, env_cfg['seeds']['train'], env_cfg['classes'], k['class_weights'], k['episodes'])
-            scores = pool.map(_score, [(c, seeds, k['time_bonus']) for c in candidates], chunksize=1)
+            scores = complete_scores(pool.map(_score, [(c, seeds, k['time_bonus'], deadline) for c in candidates], chunksize=1))
+            if scores is None:
+                dropped = True
+                print('[es] time cap inside generation %d: dropped, not applied' % generation, flush=True)
+                continue
             strategy.tell(scores)
             score = float(np.mean(scores))
             steps_done += len(candidates) * len(seeds)
@@ -212,7 +228,7 @@ def main(argv=None) -> int:
     wall = time.time() - t0
     summary = {'run_id': run.run_id, 'status': status, 'generations': generation, 'episodes': steps_done,
                'wall_time_s': round(wall, 1), 'best_val_success': res['success_rate'], 'best_generation': best_gen,
-               'best_val': res, **saved}
+               'best_val': res, 'partial_generation_dropped': dropped, **saved}
     run.write_json('summary.json', summary)
     runlog.append_index({
         'run_id': run.run_id, 'date': time.strftime('%Y-%m-%d %H:%M'), 'status': status, 'name': cfg['name'],

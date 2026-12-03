@@ -1,80 +1,79 @@
 # vacuum_sim_bridge
 
-CoppeliaSim bridges for the combined model `myRobotLaser.ttm`: `my_robot_scan_node`, `my_robot_vision_node`,
-`my_robot_cmd_vel_node`, `my_robot_odometry_node`. Same-name drop-in replacements of the stock IA368II
-bridges (Art. II). Start `launch/sim_bridges.launch.py` instead of the stock nodes, never both.
+CoppeliaSim bridges for the combined robot model: four same-name drop-in replacements of the stock IA368II bridges plus the simulated charging-base beacon.
 
-## Plain nodes, not LifecycleNodes (deliberate exception to Art. III)
+## What it does
 
-The stock bridges are plain nodes started by launch and are not managed by the IA368II lifecycle manager.
-These replacements keep the same shape so they stay drop-in: nothing in `lifecycle_core.yaml` would configure
-or activate them. All state logic is in pure-Python cores; the nodes are thin glue.
+- Simulator side of the chain: CoppeliaSim (host, ZeroMQ Remote API, port 23000) <-> these Python nodes <-> ROS. `/myRobot/cmd_vel` (from `twist_mux`) is remapped onto `/cmd_vel` of `my_robot_cmd_vel_node`, which drives the wheel signals.
+- It publishes the frozen sensor topics (`/scan`, `/camera`, `/camera_depth`, `/myrobot/odom`) and TF, so the rest of the system never talks to the simulator.
+- Start `launch/sim_bridges.launch.py` instead of the stock nodes, never both. Needs CoppeliaSim running with the GUI; ask the sim-operator.
+- All state logic is in pure cores; the nodes are thin glue over an injected `SimClient`.
+- Plain `Node`s, not `LifecycleNode`s: a deliberate exception to Art. III (D-27), because the stock bridges are plain and drop-in.
 
-## Time stamps
+## Layout
 
-* Message stamps (`header.stamp`, TF) use the node clock (ROS wall time). No `/clock` is published (it would be
-  a new topic).
-* Odometry velocities use simulation time (`getSimulationTime`) for dt, because the simulator runs at about 1
-  to 2 steps/s with the kinect and laser, far from real time.
-* Therefore `use_sim_time` must stay `false` (the default) on the bridges and on every node that consumes
-  their topics or TF, in every launch. With `use_sim_time: true` and no `/clock`, those nodes never get time.
-* Wall-clock timeouts of Nav2 and coverage_server assume about real time; for a slow simulator pass
-  `sim_slowdown:=<factor>` to `nav.launch.py` and `coverage.launch.py` (see their READMEs), not `use_sim_time`.
-* Startup "Message Filter dropping message ... earlier than all the data in the transform cache" (Nav2 costmaps,
-  observed live at about 0.09x real time): the first scans are stamped before the first dynamic TF
-  (`my_robot_odom` -> `base_footprint`) reaches the listener's cache, mostly in the first seconds, occasionally later; it did not
-  break any run (goal reached, coverage completed). Deliberately not changed here: stamping the scan further in
-  the past would make the early drops worse, stamping it later than the data it was read with would be wrong,
-  and buffering scans in the bridge would add latency and still not create TF history that does not exist
-  yet. The message filter queue of the costmaps recovers by itself once the TF stream is running.
+| Path | Role | Kind |
+|---|---|---|
+| `vacuum_sim_bridge/` | the Python package, see its README | pure cores + ROS glue |
+| `launch/sim_bridges.launch.py` | starts the bridges, see `launch/README.md` | launch |
+| `test/` | pytest suite, see its README | tests |
+| `config/sim_bridge.yaml` | all bridge parameters at their documented defaults (a test keeps it equal to `profile.py`) | data |
+| `config/robots/myrobot.yaml` | profile of the combined model: defaults plus `robot_radius_m: 0.18` and the `dock.*` block | data |
+| `config/robots/p3dx.yaml` | Pioneer P3-DX profile, smoke test only; values marked `PLACEHOLDER (T1105)` are not measured | data |
+| `package.xml`, `setup.py`, `setup.cfg`, `resource/` | ament_python package; five console scripts; `setup.cfg` registers the pytest marker `sim` | build |
 
-## Parameters
+## ROS interface
 
-All robot numbers are parameters with documented defaults in `vacuum_sim_bridge/profile.py`, mirrored in
-`config/sim_bridge.yaml` (a test keeps both equal). Extra: `odom_source` (`ground_truth` | `wheels`),
-`explicit_sensor_handling` (vision, default false: call `handleVisionSensor` on the kinect rgb and depth before
-each frame. Note: the simulator memory leak is the kinect/rgb render_mode 7 (OpenGL3); the fix is on the model
-side (render_mode 0) and the bridge needs no handleVisionSensor call. Explicit handling alone only hides the
-leak while nobody renders, and then the images are black), `zmq_host`, `zmq_port`, rates.
+Contract: `specs/000-system/contracts/topics.yaml` (topic owners, TF section, `sim_bridge` parameter block).
 
-## Robot profiles (spec 011)
+| Node | Name | Type | Direction | Purpose |
+|---|---|---|---|---|
+| `my_robot_scan_node` | `/scan` | `sensor_msgs/LaserScan` | out | laser from `distSignal` |
+| `my_robot_vision_node` | `/camera` | `sensor_msgs/Image` (rgb8) | out | kinect RGB |
+| `my_robot_vision_node` | `/camera_depth` | `sensor_msgs/Image` (32FC1, m) | out | kinect depth |
+| `my_robot_cmd_vel_node` | `/cmd_vel` (launch remaps to `/myRobot/cmd_vel`) | `geometry_msgs/Twist` (unstamped) | in | wheel command |
+| `my_robot_odometry_node` | `/myrobot/odom` | `nav_msgs/Odometry` | out | odometry |
+| `my_robot_odometry_node` | TF `my_robot_odom` -> `base_footprint` -> `base_link` | tf2 | out | dynamic and static (z = `footprint_to_base_z`) |
+| `my_robot_scan_node` / `my_robot_vision_node` | TF `base_link` -> `laser_link` / `camera_link` | tf2 static | out | sensor mounts |
+| `my_robot_charging_base_node` | `/myRobot/charging_base/strengthSignal`, `.../relativeAngle` | `std_msgs/Float32` | out | beacon, 0.0 = no beam |
 
-`robot:=<name>` (default `myrobot`) on `sim_bridges.launch.py` and `skeleton.launch.py` selects
-`config/robots/<name>.yaml`: `myrobot` (the combined model, equal to the defaults plus `robot_radius_m: 0.18`) and
-`p3dx` (Pioneer P3-DX, smoke test only; values marked `PLACEHOLDER (T1105)` are not measured yet). `drive_mode`
-(`signals` | `joints`) and `forward_yaw_offset` are the two model differences that were code. `robot_radius_m` is
-profile-only: the launch hands it to `coverage_server` and to the Nav2 costmaps. An unknown name fails the launch
-with the list of names; a non-empty `params_file` replaces the profile. Loader and validator: `robot_profile.py`.
+| Parameter | Default | Meaning |
+|---|---|---|
+| every `RobotProfile` field (wheel, scan, camera, frames, paths) | `profile.py` | robot numbers; `config/sim_bridge.yaml` mirrors them |
+| `zmq_host`, `zmq_port` | `localhost`, 23000 | Remote API connection |
+| `atomic_wheel_write` | false | one `executeScriptString` call instead of two `setFloatSignal`; absent on 4.10, falls back with a warning |
+| `rate_hz` | 10 (scan, vision), 20 (odometry) | publish rate |
+| `write_rate_hz` | 20 | wheel signal rewrite rate (cmd_vel node) |
+| `odom_source` | `ground_truth` | or `wheels` (integrated joints) |
+| `explicit_sensor_handling` | false | vision: call `handleVisionSensor` before each frame |
+| `beam_hold_s` | 0.5 | beacon: repeat the last valid pair this long; the launch scales it by `sim_slowdown` |
+| `dock.*` | `DockProfile` defaults | dock block, beacon node only; its absence is fatal there |
+
+## How it works
+
+- Time: message stamps use the node clock (wall time); no `/clock` is published. Odometry velocities use simulation time for dt. Therefore `use_sim_time` must stay false on the bridges and on every consumer; for a slow simulator pass `sim_slowdown` to the launches instead.
+- `my_robot_cmd_vel_node` does simulator IO in its own thread and stamps commands on arrival, because a Remote API call takes about one simulation step and would expire `cmd_timeout` (0.5 s). It rewrites the signals every cycle (the model clears them) and zeroes them when commands stop.
+- `ZmqSimClient` has socket timeouts and reconnects on the next call after any failure; nodes forget cached handles on error and the odometry restarts from 0.
+- Camera rows come bottom to top from the Remote API: `camera_flip_vertical: true`, `camera_flip_horizontal: false`. `camera_link` is a true optical frame (x right, y down, z forward).
+- Robot profiles (spec 011): `robot:=<name>` selects `config/robots/<name>.yaml`; the profile keys must be exactly those of `RobotProfile` plus `robot_radius_m` (handed by the launch to `coverage_server` and the costmaps) and the optional all-or-nothing `dock.*` block. A non-empty `params_file` replaces the profile.
+- With `beacon:=sim` this package owns the beacon topics (the launch remaps the stock `myrobot_server` outputs to sinks); with `beacon:=ia368ii` the stock server publishes random values.
 
 ## Tests
 
-Cores and nodes run without the simulator (fake `SimClient`). `test/test_sim_live.py` needs CoppeliaSim and is
-local only: `VACUUM_SIM_LIVE=1 python3 -m pytest -m sim test/test_sim_live.py`.
+See `test/README.md`. All but `test_sim_live.py` run without the simulator: `scripts/test-docker.sh [jazzy|lyrical]`. Live: `VACUUM_SIM_LIVE=1 python3 -m pytest -m sim test/test_sim_live.py` from this folder (local only, Art. V).
 
-## Camera frames
+## Specs and requirements
 
-The Remote API returns image rows bottom to top and columns left to right, so the defaults are
-`camera_flip_vertical: true`, `camera_flip_horizontal: false` (verified live). The published `camera_link` is a
-true optical frame (x right, y down, z forward); the simulator's own sensor frame is x left, y up, z forward.
+001-R23 (bridges), spec 011 (robot profiles, 011-R01 to R10), spec 012 (beacon and dock profile: 012-R25, R34, R35), D-06, D-07, D-27, D-41, Q-03 (odometry source).
 
-## Driving the model (limits)
+## Gotchas
 
-The stock `python_controler` clears `leftVel`/`rightVel` after one actuation, so the bridge drives reliably
-only with a model variant that holds the signals (being prepared by the sim-operator), or in stepping mode
-with one write per step.
-
-## Robustness
-
-* Simulator IO of `my_robot_cmd_vel_node` runs in its own thread and commands are stamped on arrival, because a
-  Remote API call takes about one simulation step (0.26 s at 4 steps/s) and would otherwise expire
-  `cmd_timeout` (0.5 s) and make the wheels stop and start.
-* `ZmqSimClient` has socket timeouts. After any connection failure (including a simulator restart) it drops
-  the connection and reconnects on the next call, with log messages; the nodes forget cached handles on error,
-  and the odometry restarts from 0.
-
-## Wheel signal writes
-
-`leftVel`/`rightVel` are written with two `setFloatSignal` calls (default): enough with a model variant that
-holds the signals. `atomic_wheel_write: true` opts into one `executeScriptString` call; that function does not
-exist on the 4.10 `sim` object, so the client treats the missing attribute as an API error, logs one warning and
-falls back to the two calls.
+| Situation | Effect | What to do |
+|---|---|---|
+| `use_sim_time: true` on a bridge or consumer | no `/clock`, nodes never get time | keep false (default) |
+| Startup "Message Filter dropping message ... earlier than all the data in the transform cache" (Nav2) | first scans precede first dynamic TF; recovers by itself, no run broken | deliberately not changed here |
+| Stock `python_controler` clears `leftVel`/`rightVel` after one actuation | wheels drive reliably only with a model variant that holds signals, or with one write per step | use the sim-operator's model variant |
+| Kinect `render_mode 7` (OpenGL3) | simulator memory leak; fix is model side (render_mode 0). Explicit handling alone hides the leak and images turn black | fix the model, not the bridge |
+| `odom_source: wheels` | valid only while a wheel turns less than half a revolution between polls | prefer `ground_truth` |
+| Profile without `dock.*` | no beacon; launch logs a warning, the node alone fails at startup | expected for `p3dx` |
+| Both stock bridges and this launch | duplicate publishers | start only one |
