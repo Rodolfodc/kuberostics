@@ -59,7 +59,8 @@ SCAN_MAX_AGE_S = 1.0       # a laser older than this gives no clearance (None = 
 CONFIG_PARAMS = ('reverse_m', 'rear_clearance_m', 'turn_deg_base', 'turn_deg_step', 'front_clearance_m',
                  'max_attempts', 'fallback_forward_m', 'reverse_speed_m_s', 'turn_speed_rad_s',
                  'primary_budget_s', 'fallback_budget_s', 'default_timeout_s', 'front_stop_m',
-                 'angle_tolerance_rad', 'distance_tolerance_m', 'range_cap_m', 'max_linear_speed_m_s',
+                 'angle_tolerance_rad', 'distance_tolerance_m', 'range_cap_m', 'policy_min_move_m', 'policy_min_turn_rad',
+                 'max_linear_speed_m_s',
                  'max_angular_speed_rad_s')
 DEFAULTS = {f: getattr(EscapeConfig, f) for f in CONFIG_PARAMS}
 STRATEGIES = ('scripted', 'policy')

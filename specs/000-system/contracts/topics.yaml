@@ -330,6 +330,8 @@ parameters:
     front_clearance_m: {type: double, default: 0.40, requirement: 005-R10}
     max_attempts: {type: int, default: 3, requirement: 005-R10}
     fallback_forward_m: {type: double, default: 0.30, requirement: 005-R11}
+    policy_min_move_m: {type: double, default: 0.05, requirement: 008-R24, note: "strategy policy: a clear laser front ends the policy phase only after this displacement or policy_min_turn_rad of heading change (and one policy step); odometry units, not scaled"}
+    policy_min_turn_rad: {type: double, default: 0.3, requirement: 008-R24, note: "see policy_min_move_m"}
     default_timeout_s: {type: double, default: 17.0, requirement: 005-R12}
     reverse_speed_m_s: {type: double, default: 0.15, requirement: 005-R08, note: "stub script used 0.1; limit from T503"}
     turn_speed_rad_s: {type: double, default: 1.0, requirement: 005-R08, note: "stub script used 0.8; limit from T503"}

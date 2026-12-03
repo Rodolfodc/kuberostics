@@ -37,6 +37,10 @@ class EscapeConfig:
     angle_tolerance_rad: float = 0.05     # a turn ends when it is within this of the target (about one control tick)
     distance_tolerance_m: float = 0.01
     range_cap_m: float = 5.0              # readings above this are capped when comparing the sides of the scan
+    # Learned policy (008-R24): a clear laser front ends the policy phase only after this much real motion, because an
+    # obstacle below the laser plane leaves the front clear while the robot is stuck. Odometry units, not scaled.
+    policy_min_move_m: float = 0.05
+    policy_min_turn_rad: float = 0.3
     # Wheel-bridge limits: PLACEHOLDERS until the wheel-bridge measurement in the simulator. The linear one is
     # the 0.30 m/s limit of spec 009a; the angular one equals the default turn speed. Replace with the measured values.
     max_linear_speed_m_s: float = 0.30
@@ -66,6 +70,9 @@ class EscapeConfig:
                      'default_timeout_s', 'turn_deg_base', 'range_cap_m'):
             if not getattr(self, name) > 0.0:
                 bad.append(f'{name} must be > 0')
+        for name in ('policy_min_move_m', 'policy_min_turn_rad'):
+            if getattr(self, name) < 0.0:
+                bad.append(f'{name} must be >= 0')
         if self.max_attempts < 1:
             bad.append('max_attempts must be >= 1')
         if self.turn_deg_step < 0.0:
