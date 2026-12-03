@@ -48,6 +48,27 @@ class ScanCache:
         return None if self._t is None else (self._angle_min, self._angle_increment)
 
 
+class OdomCache:
+    """Last odometry pose `(x, y, yaw)` with the time it was received. A pose older than the limit is "lost": the
+    caller must not drive on it (005-R12). The limit is wall clock, so it scales with `sim_slowdown` (the bridge
+    publishes at the simulator's pace)."""
+
+    def __init__(self) -> None:
+        self._t: Optional[float] = None
+        self._pose: Optional[Tuple[float, float, float]] = None
+
+    def store(self, t: float, pose: Tuple[float, float, float]) -> None:
+        self._t, self._pose = t, pose
+
+    def received(self) -> bool:
+        return self._t is not None
+
+    def pose(self, t: float, max_age_s: float) -> Optional[Tuple[float, float, float]]:
+        if self._t is None or t - self._t > max_age_s:
+            return None
+        return self._pose
+
+
 class RisingEdge:
     """false -> true detector; the first message `true` counts as a press (005-R05)."""
 

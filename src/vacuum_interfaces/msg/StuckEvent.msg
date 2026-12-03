@@ -1,5 +1,6 @@
 string NO_PROGRESS=NO_PROGRESS   # motion command without the corresponding displacement
 string BUMPER=BUMPER
+string POCKET_EXIT=POCKET_EXIT   # not a stuck: the supervisor asks escape_server to leave the dock pocket after an undock (012-R80, R81)
 
 builtin_interfaces/Time stamp
 string cause

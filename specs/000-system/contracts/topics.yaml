@@ -288,6 +288,8 @@ parameters:
     undock_max_attempts: {type: int, default: 2, requirement: 012-R59}
     undock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R59}
     undock_timeout_s: {type: double, default: 60.0, requirement: 012-R59, note: "scaled by sim_slowdown"}
+    exit_pocket_enabled: {type: bool, default: true, requirement: 012-R80, note: "after a successful UndockRobot, send an Escape goal with cause POCKET_EXIT and start CoverRoom only when it ends (any outcome)"}
+    pocket_exit_timeout_s: {type: double, default: 30.0, requirement: 012-R80, note: "Escape goal timeout_s of the pocket exit; scaled by sim_slowdown"}
   stop_guard:
     publish_rate_hz: {type: double, default: 10.0, note: "must stay above 1 / timeout of the mux stop input (0.5 s)"}
     telemetry_rate_hz: {type: double, default: 1.0}
@@ -330,6 +332,11 @@ parameters:
     front_clearance_m: {type: double, default: 0.40, requirement: 005-R10}
     max_attempts: {type: int, default: 3, requirement: 005-R10}
     fallback_forward_m: {type: double, default: 0.30, requirement: 005-R11}
+    odom_max_age_s: {type: double, default: 1.0, requirement: 005-R12, note: "odometry older than this is lost and the escape fails; wall clock, scaled by sim_slowdown (the bridge publishes at the simulator pace)"}
+    odom_grace_s: {type: double, default: 1.0, requirement: 005-R12, note: "wait for the first odometry before failing without moving; scaled by sim_slowdown"}
+    scan_max_age_s: {type: double, default: 1.0, requirement: 005-R12, note: "an older laser gives no clearance; scaled by sim_slowdown"}
+    pocket_exit_m: {type: double, default: 0.8, requirement: 012-R81, note: "advance of a POCKET_EXIT goal"}
+    pocket_exit_budget_s: {type: double, default: 20.0, requirement: 012-R81, note: "wall-clock budget of a POCKET_EXIT goal (sweep, facing turn, advance); scaled by sim_slowdown"}
     default_timeout_s: {type: double, default: 17.0, requirement: 005-R12}
     reverse_speed_m_s: {type: double, default: 0.15, requirement: 005-R08, note: "stub script used 0.1; limit from T503"}
     turn_speed_rad_s: {type: double, default: 1.0, requirement: 005-R08, note: "stub script used 0.8; limit from T503"}

@@ -88,13 +88,13 @@ class Rig:
         if self.escape is not None:
             assert self.client.wait_for_server(timeout_sec=30.0)
             if self.world is not None and self.world.with_odom:       # the first odometry and laser have arrived
-                assert wait_for(lambda: self.escape._odom is not None, 30.0)
+                assert wait_for(lambda: self.escape._odom.received(), 30.0)
             if self.world is not None and self.world.with_scan:
                 assert wait_for(lambda: self.escape._scan.geometry() is not None, 30.0)
 
-    def send(self, timeout_s=0.0, ranges=None, feedback=None):
+    def send(self, timeout_s=0.0, ranges=None, feedback=None, cause='NO_PROGRESS'):
         goal = Escape.Goal(timeout_s=float(timeout_s))
-        goal.event.cause = 'NO_PROGRESS'
+        goal.event.cause = cause
         goal.event.scan_ranges = ranges if ranges is not None else [
             2.0 if -math.pi + i * math.radians(1.0) > 0 else 1.0 for i in range(360)]
         future = self.client.send_goal_async(goal, feedback_callback=feedback)
@@ -245,6 +245,17 @@ def test_005_R10_R11_blocked_primary_runs_the_fallback_and_succeeds(rig):
     assert res.result.success, 'fallback did not find the opening'
     assert res.result.duration_s > 1.0                         # past the primary budget
     assert any(m.angular.z != 0 for _, m in r.world.mux_msgs['escape'])
+    assert r.world.total_moving_other_than_escape() == 0
+
+
+def test_012_R81_pocket_exit_cause_runs_the_exit_not_the_reverse_primary(rig):
+    """A NO_PROGRESS goal starts with the reverse; a POCKET_EXIT goal goes straight to the sweep and never reverses."""
+    r = rig(escape=GENTLE_FALLBACK, world={'door_yaw': math.pi - 0.1})
+    res = r.result(r.send(cause='POCKET_EXIT'))
+    assert res.result.success
+    msgs = [m for _, m in r.world.mux_msgs['escape']]
+    assert msgs[0].linear.x == 0.0 and msgs[0].angular.z != 0.0
+    assert all(m.linear.x >= 0.0 for m in msgs)
     assert r.world.total_moving_other_than_escape() == 0
 
 
