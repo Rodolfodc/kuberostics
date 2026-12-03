@@ -78,6 +78,10 @@ rl/run.sh python scripts/evaluate.py --run <part of run id>                # hel
 rl/run.sh python scripts/export.py --run <part of run id>                  # weights JSON + sha256 + golden.json (train.py already does it)
 rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --init <ppo run>   # tune the argmax of a PPO actor
 rl/run.sh python scripts/action_histogram.py --run <part of run id>        # argmax vs sampled vs random actions on validation seeds
+rl/run.sh python scripts/weights_check.py --run <run id> [--tamper]         # what the robot does with a weights file: sha256 check, CHARGED gate
+rl/run.sh python scripts/es_step_demo.py [--sigma S]                       # one evolution-strategy generation on a toy, printed step by step
+rl/run.sh python scripts/episode_frames.py --run <run id> --seed 20001     # PNGs of one test episode, policy and script, no display needed
+rl/run.sh python scripts/train_es.py --config configs/es_demo.yaml --init <ppo run id> --generations 5   # small ES run (30 s), for demos
 ```
 
 **Every run is recorded** under `rl/runs/<run_id>/` (gitignored, local). `run_id` is `date-time_name_seed_confighash`.

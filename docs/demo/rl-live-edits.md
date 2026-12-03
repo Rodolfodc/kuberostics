@@ -10,7 +10,7 @@ training image (`rl/run.sh`, `--cpus=4`, no simulator), and the runtimes and out
 | 2 | Reward weight (show the effect) | `rl/configs/env_v1.yaml:25` | 86 s + 26 s | per-class success, contacts, `free_after`; a failing unit test |
 | 3 | PPO hyperparameter | `rl/configs/ppo_short_footprint_base_link.yaml:21` | 87 s | `list_runs.py --compare` |
 | 4 | Evolution strategy run | CLI flags `--generations`, `--seed` | 33 s and 102 s, plus 25 s | validation per generation; test table |
-| 5 | ES noise size, and one ES step by hand | `rl/configs/es_demo.yaml:17`; `--sigma` of the toy | 133 s; 1 s | `train_score` column; the step stays `lr` |
+| 5 | ES noise size, and one ES step by hand | `rl/configs/es_demo.yaml:17`; `--sigma` of the toy | 125 s; 1 s | `train_score` column; the step stays `lr` |
 | 6 | Footprint (Q-18) | CLI flag `--footprint-offset-x` | 16 s | the `spin_baseline` row |
 | 7 | Tampered weights and the CHARGED gate | CLI flag `--tamper` | 1 s | `PolicyInference.load` reason, `LoadGate` lines |
 | 8 | Pictures of one episode | CLI flag `--seed` | 2 s | the PNG files |
