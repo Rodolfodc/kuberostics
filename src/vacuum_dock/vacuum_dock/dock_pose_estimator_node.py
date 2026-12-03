@@ -13,6 +13,7 @@ from tf2_ros import Buffer, TransformListener
 
 from vacuum_dock.core.beacon_pose import BeaconPoseEstimator
 from vacuum_dock.core.detection_policy import SIGNAL_TIMEOUT_S, DetectionPolicy
+from vacuum_dock.core.stale_anchor import StaleAnchorWatch
 from vacuum_dock.node_support import QOS_IA368II, diagnostic, spin
 from vacuum_sim_bridge.dock_profile import DockProfile, dock_fields
 
@@ -35,6 +36,7 @@ class DockPoseEstimatorNode(LifecycleNode):
         self.declare_parameter('angle_topic', '/myRobot/charging_base/relativeAngle')
         self.declare_parameter('base_frame', 'base_link')
         self.declare_parameter('telemetry_rate_hz', 1.0)
+        self.declare_parameter('stale_anchor_warn_m', 15.0)
         for key, default in dock_fields():
             self.declare_parameter(key, default)
         self._strength = None
@@ -53,6 +55,7 @@ class DockPoseEstimatorNode(LifecycleNode):
             return TransitionCallbackReturn.FAILURE
         # The dock is a fixed object in the start frame: the robot pose and the published pose are in the frame of the
         # profile (`dock.frame_id`, the odometry frame), not in `map`, whose `map -> odom` correction drifts under SLAM.
+        self._stale = StaleAnchorWatch(float(get('stale_anchor_warn_m')), self.get_logger().warning)
         self._frame, self._base = dock.frame_id, str(get('base_frame'))
         self.get_logger().info(f'dock pose frame {self._frame!r} (profile dock.frame_id), robot pose {self._frame} -> '
                                f'{self._base}')
@@ -103,7 +106,9 @@ class DockPoseEstimatorNode(LifecycleNode):
         return (tr.translation.x, tr.translation.y, yaw_of(tr.rotation))
 
     def _tick(self) -> None:
-        pose = self._policy.decide(time.monotonic(), self._strength, self._angle, self._robot_pose())
+        robot = self._robot_pose()
+        self._stale.update(robot[:2] if robot is not None else None)
+        pose = self._policy.decide(time.monotonic(), self._strength, self._angle, robot)
         if pose is None:
             return
         msg = PoseStamped()

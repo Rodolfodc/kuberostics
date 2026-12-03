@@ -20,13 +20,13 @@ class DockProfileError(ValueError):
 @dataclass(frozen=True)
 class DockProfile:
     frame_id: str = 'my_robot_odom'       # the start frame (012-R27): the dock does not follow the SLAM correction
-    x: float = 0.170                      # beam origin in map
+    x: float = 0.170                      # beam origin in frame_id
     y: float = 0.0
     yaw: float = math.pi                  # direction the beam points, out of the dock
     beam_half_angle_deg: float = 7.0
     beam_range_m: float = 2.0
     contact_distance_m: float = 0.10
-    docked_base_x: float = 0.0            # base pose when docked, in map; yaw = direction of travel into the dock
+    docked_base_x: float = 0.0            # base pose when docked, in frame_id; yaw = direction of travel into the dock
     docked_base_y: float = 0.0
     docked_base_yaw: float = 0.0
     world_x: float = 4.100                # beam origin in the CoppeliaSim world (documentation of the scene)

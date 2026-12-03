@@ -26,12 +26,6 @@ def _transform(parent, child, pose, stamp):
     return t
 
 
-def _to_map(pose):
-    x, y, yaw = DRIFT
-    c, s = math.cos(yaw), math.sin(yaw)
-    return (x + c * pose[0] - s * pose[1], y + s * pose[0] + c * pose[1])
-
-
 @pytest.fixture
 def rig():
     import rclpy
@@ -80,11 +74,6 @@ def test_012_R27_without_a_beam_the_prior_is_the_dock_in_the_odometry_frame_desp
     msg = poses[-1]
     assert msg.header.frame_id == 'my_robot_odom'
     assert (msg.pose.position.x, msg.pose.position.y) == pytest.approx((0.0, 0.0), abs=1e-6)
-
-
-def test_012_R27_the_same_dock_pinned_in_map_would_sit_off_by_the_drift():
-    # the cause of E3: (0, 0) read as a pose of `map` is a different physical spot once map -> odom has moved
-    assert math.hypot(*_to_map((0.0, 0.0))) > 0.5
 
 
 def test_012_R27_a_beam_reading_gives_the_dock_in_odom_from_the_odom_robot_pose(rig):
