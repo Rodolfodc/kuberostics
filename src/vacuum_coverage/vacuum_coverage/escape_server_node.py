@@ -47,7 +47,7 @@ from vacuum_coverage.core.policy_stats import PolicyStats
 from vacuum_coverage.core.scan_utils import sector_min
 from vacuum_coverage.core.sensor_cache import ScanCache, quaternion_to_yaw, scan_geometry_or_default
 from vacuum_coverage.node_support import (
-    QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, guarded_change_state)
+    QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, guarded_change_state, tune_gil_switch_interval)
 
 ODOM_MAX_AGE_S = 1.0       # odometry older than this is "lost": the escape fails instead of driving blind
 DEACTIVATE_WAIT_S = 1.0     # deactivation waits this long for a running goal to brake and end
@@ -429,6 +429,7 @@ class EscapeServerNode(LifecycleNode):
 
 
 def main(args=None) -> None:
+    tune_gil_switch_interval()      # Jazzy executor busy-spin starves worker threads (node_support)
     # rclpy's own SIGINT handler invalidates the context at once, while a goal may still be publishing. The signals
     # are handled here instead (same recipe as the stub): flag the goal to stop (context still valid, one zero
     # Twist), wait for it, then shut everything down in order.
