@@ -1,0 +1,62 @@
+%% Cloud cycle (spec 009b) as implemented on main. The robot never waits for the cloud. The twin pass rule is 008-R23 (verdict in rl/escape_rl/cloud.py); failing it can only be approved through the override path with a reason. The ROS cloud_sync node was not run end to end in the rehearsal; its library classes were.
+sequenceDiagram
+  autonumber
+  participant STK as stuck_detector
+  participant SYNC as cloud_sync (robot)
+  participant MQ as Mosquitto
+  participant ING as ingestion
+  participant S3 as MinIO
+  participant DB as DynamoDB Local
+  participant JOB as trap, training, twin Jobs
+  participant APP as approval dashboard
+  participant OP as operator
+  participant ESC as escape_server
+
+  STK->>SYNC: StuckEvent (any mode)
+  SYNC->>SYNC: append to JSONL spool (max 500, oldest dropped)
+  Note over SYNC: mode not CHARGED: no network connection at all
+  Note over SYNC: mode becomes CHARGED: one attempt on a worker thread, then every 60 s while CHARGED
+  loop each spooled record, in order
+    SYNC->>MQ: publish vacuum/robot_id/stuck/v1, QoS 1
+    MQ->>ING: deliver (persistent session, manual ack)
+    ING->>ING: validate against stuck_event.v1 schema, topic matches robot_id
+    ING->>S3: stuck-raw/robot_id/event_id.json (invalid: stuck-rejected)
+    ING->>DB: conditional put in stuck_events (duplicate event_id changes nothing)
+    ING-->>MQ: ack after the writes
+    MQ-->>SYNC: PUBACK
+    SYNC->>SYNC: remove the record from the spool (after PUBACK only)
+  end
+  SYNC->>S3: GET policies/approved/escape_policy.json, If-None-Match stored ETag
+  Note over SYNC,S3: anonymous read of approved/ only
+
+  OP->>JOB: run trap generator by hand (CronJob, suspended)
+  JOB->>S3: stuck events to traps/stuck/trap_id.json
+  Note over JOB: split by first hex digit of sha256 of trap_id: 0 to c train, d to f held out
+  OP->>JOB: render and submit training Job
+  JOB->>S3: candidates/run_id/ weights, sha256, golden.json, train.json
+  OP->>JOB: submit twin Job for that run_id
+  JOB->>S3: candidates/run_id/eval.json (pass by 008-R23, sha256 of the weights)
+
+  OP->>APP: port-forward, basic auth, open the list
+  APP->>S3: read candidate pair and eval.json
+  alt pass is true and eval sha256 equals the weights sha256
+    OP->>APP: Approve (single-use token, 15 min)
+  else pass is false
+    OP->>APP: Override with a required reason (WARN logged, override record written)
+  end
+  APP->>S3: copy sidecar then weights to policies/approved/ (new ETag)
+  APP->>DB: item in approvals
+
+  Note over SYNC: next CHARGED attempt
+  SYNC->>S3: GET with If-None-Match
+  alt ETag unchanged
+    S3-->>SYNC: 304 Not Modified, nothing changes
+  else new approved weights
+    S3-->>SYNC: 200 + ETag
+    SYNC->>S3: GET escape_policy.json.sha256
+    SYNC->>SYNC: check sha256 and format vacuum-escape-policy/1
+    SYNC->>SYNC: atomic rename of weights, then sidecar, then ETag file
+    SYNC-->>ESC: file at policy_path (no service, no topic)
+    ESC->>ESC: strategy policy only: reload on a new sha256, only in CHARGED with no goal running
+  end
+  Note over SYNC,S3: any failure: spool kept, one WARN CLOUD_SYNC_FAILED per CHARGED episode, retry next period

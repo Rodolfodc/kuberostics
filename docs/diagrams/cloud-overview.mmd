@@ -1,0 +1,54 @@
+%% Cloud big picture for the presenter (specs 009a and 009b), as on main. yolo11x is the configured default of the detector Pod; every measurement used yolo11n. The broker session PVC (PR 115) and the approval-flow facts observed live are not shown here. The robot side of the cycle was run only at library level in the rehearsal.
+flowchart TB
+  subgraph ROBOT["Robot (ROS 2 container, Jazzy or Lyrical)"]
+    CAM["/camera"]
+    THR["image_throttle<br/>JPEG, 2 Hz"]
+    DL["detector_local<br/>yolo11n, hot standby"]
+    SEL["detection_selector<br/>circuit breaker + age + watermark"]
+    PROJ["projector<br/>2D + depth + TF"]
+    STK["stuck_detector<br/>StuckEvent"]
+    SYNC["cloud_sync<br/>spool, network only in CHARGED"]
+    PFILE[("policy_path<br/>weights + sha256 file")]
+    ESC["escape_server<br/>strategy scripted by default"]
+    BRG["zenoh bridge (client)<br/>allow-list: 1 topic out, 1 in"]
+  end
+
+  subgraph K3D["Local k3d cluster, namespace vacuum-cloud"]
+    DET["detector Pod<br/>detector_cloud (yolo11x configured)<br/>+ bridge router sidecar"]
+    MQ["Mosquitto<br/>user + password, ACL per robot_id"]
+    ING["ingestion<br/>schema check, dedup by event_id"]
+    S3[("MinIO<br/>stuck-raw, stuck-rejected,<br/>traps, policies")]
+    DDB[("DynamoDB Local<br/>stuck_events, approvals")]
+    TRAP["trap generator<br/>CronJob, suspended, run by hand"]
+    TRAIN["training Job<br/>PPO then evolution strategy"]
+    TWIN["digital twin Job<br/>2D eval on held-out traps"]
+    APP["approval dashboard<br/>basic auth, port-forward only"]
+  end
+
+  HUMAN(["operator"])
+
+  CAM --> THR --> BRG
+  CAM --> DL --> SEL
+  BRG -->|"rgb_throttled/compressed"| DET
+  DET -->|"detections/cloud"| BRG --> SEL
+  SEL --> PROJ
+
+  STK --> SYNC
+  SYNC -->|"MQTT QoS 1, only CHARGED"| MQ --> ING
+  ING --> S3
+  ING --> DDB
+  S3 --> TRAP -->|"traps/stuck"| S3
+  S3 -->|"train traps"| TRAIN -->|"candidates/run_id"| S3
+  S3 -->|"candidate + held-out traps"| TWIN -->|"eval.json"| S3
+  HUMAN -->|"port-forward"| APP
+  APP -->|"copy to policies/approved/"| S3
+  APP --> DDB
+  S3 -->|"HTTP GET If-None-Match, anonymous, only CHARGED"| SYNC
+  SYNC -->|"atomic file drop"| PFILE --> ESC
+
+  classDef robot fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+  classDef cloud fill:#E6F1FB,stroke:#185FA5,color:#042C53
+  classDef store fill:#F1EFE8,stroke:#888780,color:#2C2C2A
+  class CAM,THR,DL,SEL,PROJ,STK,SYNC,ESC,BRG robot
+  class DET,MQ,ING,TRAP,TRAIN,TWIN,APP cloud
+  class S3,DDB,PFILE store

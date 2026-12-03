@@ -1,0 +1,12 @@
+%% Circuit breaker of detection_selector (SelectorCore). Defaults: max_age_s 0.67, open_threshold_s 1.5, close_threshold_s 0.5, stable_window_s 3.0. Invariant: close_threshold_s less than max_age_s at most open_threshold_s, checked on configure.
+stateDiagram-v2
+  direction LR
+  [*] --> CLOSED: offload on
+  CLOSED --> OPEN: no healthy cloud response (age at most 0.67 s) for 1.5 s<br/>WARN CLOUD_DETECTOR_DOWN
+  OPEN --> HALF_OPEN: cloud response with age at most 0.5 s
+  HALF_OPEN --> OPEN: cloud response with age above 0.5 s<br/>or cloud silent for 1.5 s
+  HALF_OPEN --> CLOSED: every response at most 0.5 s for 3 s<br/>INFO CLOUD_DETECTOR_RECOVERED
+
+  note right of CLOSED: forwards the cloud, local dropped_inactive
+  note right of OPEN: forwards the local, cloud images keep going up
+  note right of HALF_OPEN: forwards the local while the cloud proves stability

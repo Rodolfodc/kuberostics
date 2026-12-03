@@ -1,0 +1,39 @@
+%% Checks a weights file passes between training and use on the robot. The robot does not rerun parity or performance: it checks format, integrity and consistency. sha256 binds an evaluation to weights; it does not authenticate them.
+flowchart TB
+  TRAIN["training Job<br/>candidates/run_id: weights, sha256, golden.json"]
+  subgraph C1["1. twin Job (rl/scripts/twin_job.py)"]
+    PAR["check_parity: torch logits in golden.json<br/>vs numpy PolicyInference<br/>ok only with at least 200 rows"]
+    R23["verdict: 008-R23 on held-out traps<br/>success and free_after not below script_primary"]
+    EV["eval.json: pass, sha256 of the weights"]
+  end
+  subgraph C2["2. approval dashboard (approval_core, web)"]
+    PAIR["load_candidate: sha256 equals sidecar,<br/>format, eval.json names these weights"]
+    HUM["human: Approve if pass<br/>else Override with reason"]
+    TOK["single-use token, HMAC over run, weights and eval sha256"]
+  end
+  APPROVED[("policies/approved/<br/>anonymous read")]
+  subgraph C3["3. cloud_sync (weights.py, WeightsFetcher)"]
+    COND["GET If-None-Match: 304 or 200"]
+    CHK["sidecar sha256 equals body,<br/>JSON, format vacuum-escape-policy/1"]
+    ATOM["atomic write: weights, sidecar, ETag last<br/>never loads the weights"]
+  end
+  FILE[("policy_path file")]
+  subgraph C4["4. escape_server (PolicyHolder, PolicyInference)"]
+    GATE["LoadGate: CHARGED, no goal running,<br/>file present, sha changed"]
+    PARSE["load and parse: sidecar, 64 hex, range cap, 30 sectors,<br/>43 inputs to 8 outputs, finite values"]
+    SWAP["fresh object swapped under the lock,<br/>goal_running asked again"]
+    RUN["PolicyEscapeSession: logits size and finite check;<br/>any error: fallback sweep"]
+  end
+
+  TRAIN --> PAR --> R23 --> EV --> PAIR --> HUM --> TOK --> APPROVED
+  APPROVED --> COND --> CHK --> ATOM --> FILE
+  FILE --> GATE --> PARSE --> SWAP --> RUN
+  CHK -. "reject: nothing written, ETag kept" .-> COND
+  PARSE -. "reject: keep loaded weights" .-> GATE
+
+  classDef cloud fill:#E6F1FB,stroke:#185FA5,color:#042C53
+  classDef robot fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+  classDef store fill:#F1EFE8,stroke:#888780,color:#2C2C2A
+  class PAR,R23,EV,PAIR,HUM,TOK,TRAIN cloud
+  class COND,CHK,ATOM,GATE,PARSE,SWAP,RUN robot
+  class APPROVED,FILE store
