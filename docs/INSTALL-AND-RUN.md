@@ -12,7 +12,7 @@ Run every command from the repository root unless a row says otherwise. Presente
 | Need | Detail | Where it is tracked |
 |---|---|---|
 | OS | Ubuntu 24.04 or 26.04, regular user with `sudo` (the scripts refuse to run as root) | `scripts/setup_env.sh` |
-| Disk | about 7 GB of base images (`IMAGES_ALL`), plus 5 GB for the detector image if you build it, plus 1.7 GB for the RL cloud image | `scripts/setup_env.sh`, `infra/README.md` |
+| Disk | about 7 GB of base images (`IMAGES_ALL`), plus 5 GB for the detector image if you build it, plus 1.68 GB for the RL cloud image | `scripts/setup_env.sh`; size from `docker image ls vacuum-cloud-rl:local` |
 | Docker | `docker.io`; the script adds you to the `docker` group, then you must log out and back in | `scripts/setup_env.sh` |
 | CoppeliaSim 4.10.0 (Edu) | host install, default `~/Tools/CoppeliaSim_Edu_V4_10_0_rev0_Ubuntu24_04` (override with `COPPELIA_DIR`) | `scripts/setup_env.sh` |
 | House scene | `scene_house.ttt` next to the repository folder (`../scene_house.ttt`), outside git; copy it from the course material | `tools/sim.sh` (`SCENE_SRC` overrides) |
@@ -52,7 +52,7 @@ The container works on a copy of the repository (mounted read-only); dependencie
 | Regenerate diagrams | `scripts/render-diagrams.sh` | `docs/diagrams/*.mmd` to `docs/diagrams/render/` |
 | Cloud files, offline | `scripts/check-cloud.sh` | Terraform fmt/validate, manifests |
 
-Last recorded result (`docs/STATUS.md`): Jazzy 1041 tests, 0 errors, 1 failure, 12 skipped; Lyrical 1041 tests, 0 errors,
+Last recorded result (`docs/STATUS.md`): Jazzy 1041 tests, 0 errors, 1 failure (not re-run; flake fixed by PR #113, merged), 12 skipped; Lyrical 1041 tests, 0 errors,
 0 failures, 12 skipped. All unit and in-container graph tests: not simulator-validated. The IA368II half of the graph tests skips
 on Lyrical (Q-04).
 
@@ -173,8 +173,8 @@ Never a remote cluster. Two wrappers pin the kubeconfig (`.k3s/kubeconfig`) and 
 | Approval page | `tools/k3s.sh -n vacuum-cloud port-forward deployment/approval 8080:8080`, then `http://127.0.0.1:8080` | basic auth |
 
 The scripted end-to-end driver is `demo/demo-k8s.sh` with the cheat sheet `demo/DEMO-K8S.md`. Both live in the folder above the
-repository (`<project folder>/demo/`, outside git); they are written by another author and not described here. Offline checks
-without a cluster: `scripts/check-cloud.sh`, `scripts/test-cloud-services.sh`, `scripts/check-cloud-live.sh`.
+repository (`<project folder>/demo/`, outside git); they are written by another author and not described here. `demo-k8s.sh` needs `tools/k3s.sh start` (PR #114, open) and the broker PVC (PR #115, open) for `offline`; until they merge, its `DEMO_REPO` defaults to the worktree `wt-demo-k8s`, afterwards set it to the main checkout. Its `down` takes 21 s; on a `main` without #114, `tools/k3s.sh down` deletes the cluster. Checks
+without a cluster (`check-cloud-live.sh` needs Docker and builds two images): `scripts/check-cloud.sh`, `scripts/test-cloud-services.sh`, `scripts/check-cloud-live.sh`.
 
 ## 8. Run RL training (Docker, nothing on the host)
 

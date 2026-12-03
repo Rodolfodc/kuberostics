@@ -55,14 +55,14 @@ Run segment 4's slow step (the training Job, 10 to 17 minutes) in a second termi
 
 ## 1. Architecture (2 minutes)
 
-| Step | Command | What the audience sees | What to say | Time | Fallback |
-|---|---|---|---|---|---|
 | 1.1 | open `docs/diagrams/render/a1-overview.svg` | the overview: simulator on the host, ROS containers, modules, cloud | CoppeliaSim runs on the host, reached only over ZeroMQ; the robot cleans without network (Art. VII); the cloud only improves it | 40 s | `docs/architecture.md` section 1 (Mermaid renders on GitHub) |
 | 1.2 | `a2-control-and-motion.svg` | supervisor, `CoverRoom` / `Escape` actions, `twist_mux`, `/myRobot/cmd_vel` | one gate to the wheels: only `twist_mux` publishes velocity; stop is a priority input fed by `stop_guard` (`docs/stop-guard.md`) | 40 s | `architecture.md` section 2 |
 | 1.3 | `a4-cloud-async-cycle.svg` | robot to MQTT, S3, training Job, approval, back to the robot | robot uploads only when charged; a person approves; weights load only when charged | 40 s | `architecture.md` section 4 |
 
 Extras if asked: `a3-perception-offload.svg` (YOLO offload), `f6-dock-flow.mmd`, `end-to-end-architecture.svg`, and the
 standalone explainers in `docs/diagrams/archify/`. Rendering needs `scripts/render-diagrams.sh` (Docker); SVGs are already in
+| Step | Command | What the audience sees | What to say | Time | Fallback |
+|---|---|---|---|---|---|
 `docs/diagrams/render/`.
 
 ## 2. Robot in the simulator (7 minutes)
@@ -133,11 +133,17 @@ Limits, from `tools/sim_bench/SLAM_SIM_VALIDATION.md` (on PR #103; one route, on
 ## 4. Kubernetes and the cloud cycle (6 minutes)
 
 The scripted demo and its timings are in `<project folder>/demo/DEMO-K8S.md` (outside the repo; rehearsal 2026-12-03:
-`up` 1 min 40 s, `cycle` 9.7 to 16.6 min live or 8.3 min prebaked, `approve` 7 s, `offline` 20 s, `down` 21 s). Do not
-re-document it here; follow its table. Start `cycle` in a second terminal right after `up` and talk through the rest.
+`up` 1 min 40 s, `cycle` 16.9 min (1016 s, `timings.tsv`) live or 8.3 min prebaked, `approve` 7 s, `offline` 20 s, `down` 21 s). Do not
+re-document it here; follow its table. Segment times in this page other than segment 4 (rehearsed) are the author's budget, not measured. Start `cycle` in a second terminal right after `up` and talk through the rest.
 
 | Step | Command | What the audience sees | What to say | Time | Fallback |
 |---|---|---|---|---|---|
+`demo-k8s.sh` depends on `tools/k3s.sh start` and related verbs from PR #114 and on the broker PVC from PR #115 (needed by `offline`); both are still open, so until they merge the script's `DEMO_REPO` defaults to the worktree `wt-demo-k8s` (origin/main plus PRs 104, 114, 115). After they merge, set `DEMO_REPO` to the main checkout.
+
+| Step | Time | Caveat |
+|---|---|---|
+| `down` | 21 s | on a `main` without #114, `tools/k3s.sh down` deletes the cluster instead of stopping it |
+
 | 4.1 | `demo-k8s.sh up`, then `status` | Terraform creates 22 resources; Pods Ready; Services with NodePorts | the whole cloud is code: Terraform plus manifests on a local k3d cluster; secrets are generated, not in git | 1 min 40 s | the saved `k8s-rehearsal/up.log` |
 | 4.2 | `demo-k8s.sh cycle` (second terminal) | robot spools 40 stuck events, uploads only on CHARGED; ingestion stores them; trap Job, training Job, twin Job, `eval.json` with sha256 | the robot never trains; it uploads scans of where it got stuck, only while docked; the cloud trains a candidate | runs in the background | `cycle --prebaked`; `k8s-rehearsal/cycle-run*.out` |
 | 4.3 | `demo-k8s.sh approve` (or `approve --override`) | 401 without credentials, forged token refused, real approve 200, replay refused; robot downloads on CHARGED then `not_modified` | a person approves | 7 s | `approve --manual` prints the URL and lets you click |
@@ -169,7 +175,7 @@ Only compressed RGB leaves the robot.
 | 5.3 | Pod: `scripts/render-detector-local.sh --model yolo11x.pt`, `tools/k3s.sh apply -f <file>`, then `tools/k3s.sh -n vacuum-cloud logs deployment/detector -f` | Pod logs of `detector_cloud` and the bridge sidecar; `/myRobot/perception/detections/cloud` | the same node in a Pod; yolo11x is more accurate but takes about 1.0 to 1.4 s per frame on CPU, too slow for 2 Hz on this machine | 1 min | the recorded run in `deploy/measurements/local-offload-chaos.md` |
 | 5.4 | optional: `tools/chaos/kill_detector.sh --kills 5 --robot-container chaos-robot` | breaker opens and closes when the Pod dies | the robot keeps detecting locally | 40 s | the measurement note; one of 5 kills was over the 2.0 s bound |
 
-Notes: the detector image is about 5 GB and local only (never GitHub Actions); weights are not in git or the image. The recorded
+Notes: `kill_detector.sh` also needs the local cluster and a robot container. the detector image is about 5 GB and local only (never GitHub Actions); weights are not in git or the image. The recorded
 Pod run used yolo11n on CPU, not yolo11x. The detector image was built and run for Jazzy only. This segment was not rehearsed for
 this page: all commands are unverified here.
 
@@ -188,7 +194,7 @@ stays the default.
 | Why not the simROS2 plugin? | not used (D-14); Python bridge nodes talk ZeroMQ |
 | How is the robot kept from driving into trouble when something crashes? | only `twist_mux` publishes velocity; `stop_guard` feeds zero into a priority-250 input while the stop lock is on (D-22) |
 | Why is the simulator so slow? | the full robot with laser and Kinect runs at about 0.17x to 0.19x real time; hence `sim_slowdown` on all wall-clock timeouts |
-| Does it work on both ROS distros? | Jazzy and Lyrical both pass the same unit and graph tests in Docker (last recorded: 1041 tests each); simulator runs are Jazzy only |
+| Does it work on both ROS distros? | last recorded in Docker (`docs/STATUS.md`): Lyrical 1041 tests, 0 failures; Jazzy 1041 with 1 failure, not re-run (the `vacuum_coverage` whole-package flake behind it was root-caused and fixed by PR #113, merged to main, so the Jazzy re-run is pending); simulator runs are Jazzy only |
 | What is cloud for? | retraining the escape policy from uploaded stuck scans, and YOLO offload; the robot cleans without it (Art. VII) |
 | Who approves new weights? | a person, on the approval page; the robot loads them only in mode CHARGED |
 | Is the learned policy better than the scripted escape? | no, it is below it; the strict criterion (008-R23) usually rejects short-budget candidates; the scripted escape stays |
@@ -225,4 +231,4 @@ stays the default.
 | ROS container or build breaks | no live graph: use the diagrams, `docs/STATUS.md`, and the test result lines from `scripts/test-docker.sh lyrical` (`Summary: N tests, 0 errors, 0 failures`) |
 | Cloud demo breaks | play `k8s-rehearsal/*.log` and `*.out`, or the saved `up.log`; open `DEMO-K8S.md` and walk the table |
 | No network, image missing | `docker save` it on another machine, `k3d image import` here (`DEMO-K8S.md`, step 0) |
-| Everything fails | present from the report numbers: 1041 tests on both distros (`docs/STATUS.md`), dock 5 of 5 (`DOCKING_SIM_VALIDATION.md`), SLAM map median 0.10 m (`SLAM_SIM_VALIDATION.md`), cloud cycle timings (`DEMO-K8S.md`), RL result (`rl-explained.md`); state which were simulator-validated, which unit-tested, which cloud-validated |
+| Everything fails | present from the report numbers: Lyrical 1041 tests, 0 failures; Jazzy 1041 with 1 failure, not re-run, flake fixed by PR #113 (`docs/STATUS.md`), dock 5 of 5 (`DOCKING_SIM_VALIDATION.md`), SLAM map median 0.10 m (`SLAM_SIM_VALIDATION.md`), cloud cycle timings (`DEMO-K8S.md`), RL result (`rl-explained.md`); state which were simulator-validated, which unit-tested, which cloud-validated |
