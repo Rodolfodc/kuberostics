@@ -58,7 +58,8 @@ slam_toolbox:
     scan_buffer_maximum_scan_distance: 10.0
     link_match_minimum_response_fine: 0.1
     link_scan_maximum_distance: 1.5
-    # OFF until validated: the only diverging long run (3.07 m step at t+665 s) had it on, and no run logged a closure.
+    # OFF: with it ON the 1223 s route (PR #103 round 4, Jazzy) diverged: final error 2.0 m, 67 TF steps, max 2.41 m.
+    # With it OFF the same route ended at 0.02 m. Not tested on Lyrical in the simulator.
     # To try it: slam_params_file:=<copy of this file with true> (skeleton and mapping launches).
     do_loop_closing: false
     loop_search_maximum_distance: 3.0
@@ -66,7 +67,9 @@ slam_toolbox:
     loop_match_maximum_variance_coarse: 3.0
     loop_match_minimum_response_coarse: 0.5      # guess: stricter than the upstream 0.35, to avoid false closures
     loop_match_minimum_response_fine: 0.6        # guess, as above (upstream 0.45)
-    correlation_search_space_dimension: 1.0      # was 0.5: every long run showed a 0.25 m step, half of it (window edge); the size 1.0 is a guess
+    # Window 1.0 is NOT an improvement: it worsened one TF excursion from 0.25 m (window 0.5) to 0.8 m (PR #103 round 4,
+    # Jazzy). A smaller window is untested. Strict TF criteria are not met either way (13 steps above 5 cm, max 0.64 m).
+    correlation_search_space_dimension: 1.0
     correlation_search_space_resolution: 0.01
     correlation_search_space_smear_deviation: 0.1
     loop_search_space_dimension: 8.0

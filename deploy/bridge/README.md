@@ -11,3 +11,13 @@ Q-06 is decided: `zenoh-bridge-ros2dds`. Rules:
   `exit_on_failure: false` and retry so it survives the Pod, which holds the router, being killed). The cloud side is the router.
 - `tools/chaos/check_dds_isolation.sh` verifies this (outsiders, bridge stopped, client mode, route allow-list).
 - Host-network outsider probes hang on a shared host graph and are not part of the check (not verified for the host network).
+
+## Resources
+
+| File | Kind | Purpose | Used by |
+|---|---|---|---|
+| `robot.json5` | config | robot-side bridge, Zenoh client, allow-list: compressed RGB out, cloud detections in | `compose.yaml` (service `bridge`, profile `offload`), `tools/chaos/local_robot.sh` |
+| `bridge-cloud.json5` | config | cloud-side bridge (the router) with the mirrored allow-list | ConfigMap `bridge-cloud` in `deploy/k8s/detector.yaml.tpl` |
+| `cyclonedds-loopback.xml` | config | CycloneDDS on loopback only, multicast off | every DDS process on both sides |
+
+Related: [deploy](../README.md), `tools/chaos/check_dds_isolation.sh`, `infra/README.md` ("Transport"), spec 009a-R19.

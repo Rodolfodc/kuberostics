@@ -58,7 +58,7 @@ Reproducibility note: with ground-truth odometry the SLAM correction `map -> my_
 
 - Online asynchronous, mapping mode, `resolution: 0.05`, explicit frames and `scan_topic` (003-R05); `use_sim_time` per Q-13.
 - Released on both distros: 2.8.5 (Jazzy) and 2.10.0 (Lyrical), from D-12 (source: `ros/rosdistro`, 2026-11-05; the entries were re-checked on 2026-11-13).
-- Whether a lifecycle variant exists in each release is unverified (Q-15); T311 checks and records. The map is published latched (`/map`, profile `latched`).
+- `slam_toolbox` is a LifecycleNode on both distros (Jazzy 2.8.5, Lyrical 2.10.0; Q-15 answered by T311). `do_loop_closing` stays false (ON diverged in the simulator); limits and measurements are in `vacuum_mapping/README.md`, "SLAM limits" (Jazzy only; Lyrical untested in the simulator). The map is published latched (`/map`, profile `latched`).
 - Persistence: `nav2_map_server` `map_saver` through `/myRobot/map/save`; posegraph serialization is not used in the minimal version.
 
 ## Toolbox classes (pure Python, D-19)

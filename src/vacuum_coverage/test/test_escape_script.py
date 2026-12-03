@@ -341,3 +341,28 @@ def test_005_R08_metrics_callback_receives_the_outcome():
     s = started(metrics=lambda n, v: got.append((n, v)))
     drive(s, Sim())
     assert ('escape_success', 1) in got
+
+
+def test_005_R11_c_basic_problems_in_isolation():
+    assert EscapeConfig()._basic_problems() == []
+    assert EscapeConfig(reverse_m=0.0, max_attempts=0, turn_deg_step=-1.0)._basic_problems() == [
+        'reverse_m must be > 0', 'max_attempts must be >= 1', 'turn_deg_step must be >= 0']
+
+
+def test_005_R11_c_consistency_problems_in_isolation():
+    assert EscapeConfig()._consistency_problems() == []
+    problems = EscapeConfig(reverse_speed_m_s=0.5, turn_speed_rad_s=2.0,
+                              max_angular_speed_rad_s=1.0)._consistency_problems()
+    assert [p.split()[0] for p in problems][:2] == ['reverse_speed_m_s', 'turn_speed_rad_s']
+
+
+@pytest.mark.parametrize('field', ['turn_speed_rad_s', 'reverse_speed_m_s'])
+def test_005_R11_c_zero_speed_reports_basic_problem_and_skips_consistency(field):
+    # The consistency phase divides by these speeds; it must not run when they are invalid.
+    assert EscapeConfig(**{field: 0.0}).validate() == [f'{field} must be > 0']
+
+
+def test_005_R11_c_consistency_runs_only_after_basic_checks_pass():
+    cfg = EscapeConfig(reverse_speed_m_s=0.5)
+    assert cfg._basic_problems() == []
+    assert cfg.validate() == cfg._consistency_problems() != []

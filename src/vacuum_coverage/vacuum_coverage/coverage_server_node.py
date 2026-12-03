@@ -34,6 +34,7 @@ from vacuum_interfaces.action import CoverRoom
 from vacuum_coverage.core.coverage_run import ConfigError, CoverageConfig, CoverageRun
 from vacuum_coverage.core.coverage_session import StepKind
 from vacuum_coverage.core.region_builder import NoRegion, UnknownRoom
+from vacuum_coverage.node_support import tune_gil_switch_interval
 from vacuum_mapping.core.types import Raster, classify_occupancy
 
 POSE_PERIOD_S = 0.02            # pose sampler timer, independent of the decision loop (a stalled loop must not
@@ -481,6 +482,7 @@ def spin_resilient(executor, node) -> None:
 
 
 def main(args=None) -> None:
+    tune_gil_switch_interval()      # Jazzy executor busy-spin starves worker threads (node_support)
     rclpy.init(args=args)
     node = CoverageServerNode()
     executor = MultiThreadedExecutor(num_threads=6)

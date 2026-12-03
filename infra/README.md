@@ -4,6 +4,12 @@ Terraform for the local k3d cluster `kuberostics`. Specs: 009a (offload, R17, R1
 section 4. Run only through the wrappers: `tools/k3s.sh` (cluster) and `tools/tf.sh` (fixed to this directory and to the
 project's own kubeconfig). `apply`, `destroy` and `delete` need the user's confirmation.
 
+## Subfolders
+
+| Folder | What | README |
+|---|---|---|
+| `modules/workloads/` | the only module: namespace `vacuum-cloud`, detector, optional cloud-cycle scaffold | [workloads](modules/workloads/README.md) |
+
 ## Layout
 
 | Path | What |
@@ -42,7 +48,12 @@ The robot side of the bridge is `compose.yaml` (service `bridge`, profile `offlo
 scripts/check-cloud.sh                       # Docker only: fmt, validate, render, policy checks, kubeconform (no cluster)
 tools/tf.sh init -backend=false && tools/tf.sh validate     # offline verbs, no cluster needed
 tools/k3s.sh up                              # creates the local cluster (state change: asks for confirmation)
+tools/k3s.sh stop | start                    # stop / start it without deleting images or data (`up` also starts a stopped cluster)
+tools/k3s.sh import <image>...               # local image -> node (k3d image import, ctr fallback)
+tools/k3s.sh has-image <ref> | pull-image <ref>   # check / pull an image ref (digest included) inside the node
 docker build -f docker/detector/Dockerfile --build-arg ROS_DISTRO=jazzy -t vacuum-detector:jazzy .
+# If `k3d image import` errors (seen with eclipse-mosquitto:2.0.20), pull inside the node instead:
+#   docker exec k3d-kuberostics-server-0 crictl pull docker.io/library/eclipse-mosquitto:2.0.20
 k3d image import -c kuberostics vacuum-detector:jazzy      # the Pod never pulls the image (imagePullPolicy: Never)
 tools/tf.sh plan -var ros_distro=jazzy       # read-only against the cluster
 tools/tf.sh apply -var ros_distro=jazzy      # ASKS for confirmation; never run it unattended
@@ -116,3 +127,12 @@ tools/k3s.sh -n vacuum-cloud port-forward deployment/approval 8080:8080      # h
 The LLM agent and the `aws` module are not scaffolded. The training and twin Job templates exist (`scripts/render-job.sh`) and so do
 their entry points `rl/scripts/train_job.py` and `rl/scripts/twin_job.py` and the image recipe `rl/cloud.Dockerfile` (spec 009b
 T939, T940 are still unchecked in `tasks.md`; no Job run is recorded in the repository).
+
+## Related
+
+| What | Where |
+|---|---|
+| Services and templates deployed | [`deploy/`](../deploy/README.md), [`deploy/k8s`](../deploy/k8s/README.md) |
+| Wrappers | `tools/k3s.sh`, `tools/tf.sh` ([tools](../tools/README.md)) |
+| Offline validation | `scripts/check-cloud.sh` ([scripts](../scripts/README.md)) |
+| Diagram | `docs/architecture.md` section 4 |

@@ -5,7 +5,7 @@ sequenceDiagram
   participant MQ as Mosquitto (K3s)
   participant W as MinIO (policies/approved)
   participant FS as policy_path (file)
-  participant ESC as escape_server (strategy policy, proposed D-31)
+  participant ESC as escape_server (strategy policy, opt-in)
 
   BEH->>SYNC: /myRobot/behaviour/mode = CHARGED
   Note over SYNC: network only in CHARGED (009b-R04)<br/>attempt on entering CHARGED, then every sync_period_s

@@ -1,22 +1,38 @@
-# tools/: wrappers, probes, chaos and simulator helpers
+# tools/
 
-Dangerous tools go through the wrappers (CLAUDE.md). Nothing here was run while writing this file (not verified here).
+Wrappers for the dangerous tools (simulator, cluster, Terraform), a probe of the real `twist_mux`, the offload fault-injection
+harness and the local-only simulator helpers. Raw `kill`, `kubectl` or `terraform` are not used: the wrappers know which PID,
+cluster and directory they own (CLAUDE.md, Art. V). Usage lines below come from the file headers; none was run for this README.
 
-| Path | Purpose |
+## Resources
+
+| Path | Kind | Purpose | How to run |
+|---|---|---|---|
+| `sim.sh` | wrapper | headless CoppeliaSim on a copy of the House scene; `stop` kills only the PID it started | `tools/sim.sh start [port]`, `stop [port]`, `status [port]`; use `SIM_HEADLESS=0` for the full robot (headless crashes on the Kinect render) |
+| `k3s.sh` | wrapper | `kubectl` pinned to the local k3d cluster `kuberostics`, own kubeconfig | `tools/k3s.sh up`, `down`, or `<kubectl args>` |
+| `tf.sh` | wrapper | Terraform fixed to `infra/` and that cluster | `tools/tf.sh <terraform args>`; `apply` and `destroy` need confirmation; `fmt`, `validate`, `init -backend=false` are offline |
+
+## Subfolders
+
+| Folder | What | README |
+|---|---|---|
+| `probes/` | `mux_lock_probe.sh`: the real `twist_mux` with our config, in Docker | [probes](probes/README.md) |
+| `chaos/` | kill the detector Pod during a run, analyse the rosbag, check DDS isolation | [chaos](chaos/README.md) |
+| `sim_bench/` | local-only simulator helpers: step rate, bridge and dock live checks, scene setup, shots | [sim_bench](sim_bench/README.md) |
+
+## Related
+
+| What | Where |
 |---|---|
-| `sim.sh` | `start`, `stop`, `status [port]`: CoppeliaSim on a copy of the House scene, kills only its own PID. Use `SIM_HEADLESS=0` (headless crashes on the Kinect render) |
-| `k3s.sh` | `up`, `down` or `<kubectl args>`: local k3d cluster `kuberostics` with its own kubeconfig |
-| `tf.sh` | Terraform fixed to `infra/` and the project kubeconfig; `apply` and `destroy` need confirmation |
-| `probes/mux_lock_probe.sh` | runs the real `twist_mux` with our config in Docker (`jazzy` or `lyrical`) |
-| `chaos/` | offload fault injection: `kill_detector.sh`, `local_robot.sh`, `check_dds_isolation.sh`, `synthetic_camera.py`, `analyze_offload_bag.py`, `offload_analysis.py` (with its test) |
-| `sim_bench/` | local-only simulator helpers: `bench.py` (steps/s), `build_robot_model.py` and `robot_laser_sweep.lua` (see `models/README.md`), `inspect_scene.py`, `bridge_live_*`, `full_live_*`, `nav_live_up.sh`, `live_*`, `shots_*`, `rss_*`, `step_rate_matrix.sh`, `laser_sweep_bench.*` |
+| Specs | 000 (D-11, D-14), 009a (chaos), 011 (robot model), 012 (dock validation) |
+| Simulator models | [`models/README.md`](../models/README.md) |
+| Cluster and Terraform usage | [`infra/README.md`](../infra/README.md) |
+| Safety rules the wrappers enforce | `.claude/hooks/protect.sh`, `CLAUDE.md` ("Dangerous tools") |
 
-Governing specs: 000 (D-11, D-14), 009a (chaos harness), 011 (robot model). Examples taken from existing docs:
+## Gotchas
 
-```bash
-SIM_HEADLESS=0 tools/sim.sh start
-tools/probes/mux_lock_probe.sh lyrical
-tools/chaos/kill_detector.sh --kills 5 --robot-container chaos-robot
-```
-
-`sim_bench/` scripts need the simulator on the host and are never run in CI.
+| Situation | Effect | What to do |
+|---|---|---|
+| Simulator tests | need CoppeliaSim on the host; never run in CI (Art. V) | mark them local-only, run only through `sim.sh` |
+| A second simulation start in one simulator session | hangs the Remote API (seen in the dock runs) | restart the simulator per run, see `sim_bench/dock_run_restart.sh` |
+| `sim.sh start` headless | crashes on the Kinect render | `SIM_HEADLESS=0` |

@@ -239,7 +239,8 @@ def test_R20_hanging_waypoint_is_cancelled_retried_once_then_skipped(system):
         first.setdefault('pose', (x, y))
         return HANG if (x, y) == first['pose'] and i < 2 else REACH
 
-    s = system(script=script, params=[('waypoint_timeout_s', 0.5)])
+    # long enough that only the hanging waypoint times out: on a loaded machine a healthy one takes more than a second
+    s = system(script=script, params=[('waypoint_timeout_s', 5.0)])
     s.up()
     s.wait_ready()
     res = s.result(s.send_accepted())
