@@ -130,3 +130,14 @@ def test_005_R12_logs_start_and_final():
     s.start(0.0, RANGES, None, A_MIN, A_INC, timeout_s=0.0)
     s.step(0.0, None, 3.0, None)
     assert any('no odometry' in m for _, m in logs)
+
+
+def test_005_R12_step_before_start_is_an_error():
+    import pytest
+    with pytest.raises(RuntimeError):
+        session().step(0.0, (0.0, 0.0, 0.0), 3.0, None)
+
+
+def test_005_R12_snapshot_reports_the_outcome_and_the_script_state():
+    s = session('succeed')
+    assert s.snapshot()['outcome'] == 'succeed' and s.snapshot()['state'] == 'IDLE'

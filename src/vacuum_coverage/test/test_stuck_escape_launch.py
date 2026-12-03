@@ -8,7 +8,6 @@ The domain ID comes from conftest.py (range 1-5, this package, serialized with i
 """
 import os
 import threading
-import time
 import unittest
 
 import launch_testing
@@ -20,9 +19,6 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.events.process import ProcessExited
-from lifecycle_msgs.msg import State, Transition
-from lifecycle_msgs.srv import GetState
 from rclpy.action import ActionClient
 from rclpy.action.client import GoalStatus
 from rclpy.executors import MultiThreadedExecutor
@@ -31,7 +27,7 @@ from vacuum_contract_tests.graph import endpoints
 from vacuum_interfaces.action import Escape
 from vacuum_interfaces.msg import StuckEvent
 
-from lifecycle_client import change_state
+from autostart_wait import AutostartWaiter
 from world_fixtures import FakeWorld, forward_command_publisher, wait_for
 
 OWNERS = {'stuck_detector', 'escape_server'}
@@ -58,8 +54,7 @@ class TestStuckEscapeAlone(unittest.TestCase):
         cls.probe = rclpy.create_node('stuck_escape_launch_probe', context=cls.context)
         cls.events = []
         cls.probe.create_subscription(StuckEvent, '/myRobot/stuck', cls.events.append, 10)
-        cls.get_state = {n: cls.probe.create_client(GetState, f'/{n}/get_state')
-                         for n in ('stuck_detector', 'escape_server')}
+        cls.autostart = AutostartWaiter(cls.probe, ('stuck_detector', 'escape_server'))
         cls.client = ActionClient(cls.probe, Escape, '/myRobot/escape')
         cls.cmd, _ = forward_command_publisher(cls.probe, 0.2)
         cls.executor = MultiThreadedExecutor(num_threads=6, context=cls.context)
@@ -76,49 +71,8 @@ class TestStuckEscapeAlone(unittest.TestCase):
         cls.context.try_shutdown()
         cls.thread.join(timeout=2)
 
-    def _state(self, name):
-        client = self.get_state[name]
-        if not client.service_is_ready():
-            return None
-        future = client.call_async(GetState.Request())
-        return future.result().current_state.id if wait_for(future.done, 3.0) else None
-
-    def _died(self):
-        return [e.process_name for e in self.proc_info if isinstance(e, ProcessExited)]
-
-    def _nudge(self, name):
-        """Lifecycle request or reply lost under load (root cause in rclpy/executor, not a node bug): launch_ros
-        then never sees the transition and the autostart chain stalls. The test finishes the chain itself, from
-        the state the node is in, with the shared helper (which logs and counts every resend)."""
-        state = self._state(name)
-        step = {State.PRIMARY_STATE_UNCONFIGURED: (Transition.TRANSITION_CONFIGURE, State.PRIMARY_STATE_INACTIVE),
-                State.PRIMARY_STATE_INACTIVE: (Transition.TRANSITION_ACTIVATE, State.PRIMARY_STATE_ACTIVE)
-                }.get(state)
-        if step is not None:
-            print(f'WARNING: autostart workaround for {name} stalled in state {state}', flush=True)
-            change_state(self.probe, f'/{name}', step[0], step[1])
-
-    def _wait_active(self, total_s=180.0, nudge_after_s=40.0):
-        start = time.monotonic()
-        last_nudge = [start]
-
-        def active():
-            if self._died():
-                return True
-            if all(self._state(n) == State.PRIMARY_STATE_ACTIVE for n in self.get_state):
-                return True
-            if time.monotonic() - start > nudge_after_s and time.monotonic() - last_nudge[0] > 10.0:
-                last_nudge[0] = time.monotonic()
-                for n in self.get_state:
-                    self._nudge(n)
-            return False
-        wait_for(active, total_s)
-        self.assertEqual(self._died(), [], 'a node exited before becoming active')
-        for n in self.get_state:
-            self.assertEqual(self._state(n), State.PRIMARY_STATE_ACTIVE, f'{n} not active after {total_s} s')
-
     def test_R28_R33_pair_autostarts_detects_stuck_escapes_and_matches_the_contract(self):
-        self._wait_active()
+        self.autostart.wait_active(self, self.proc_info)
 
         # 005-R01/R04: the wedged robot (it ignores /myRobot/cmd_vel) yields a NO_PROGRESS event with the laser
         self.assertTrue(wait_for(lambda: bool(self.events), 60.0), 'no StuckEvent')
