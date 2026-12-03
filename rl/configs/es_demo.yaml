@@ -1,0 +1,30 @@
+# A small evolution-strategy run for a live demonstration: a few minutes on 4 CPUs, not a result.
+# Same algorithm and world as es_base_link.yaml (base_link footprint); only the sizes are smaller.
+# Start it from a PPO run with --init <full run id> and bound it with --generations N (the time cap is then ignored).
+#   rl/run.sh python scripts/train_es.py --config configs/es_demo.yaml --init <ppo run id> --generations 5
+name: es_demo
+algo: es
+seed: 1
+env_config: env_v1.yaml
+robot_config: robot.yaml
+robot_overrides:
+  footprint_offset_x_m: 0.0
+init_run: demo_base              # part of the id of the PPO run to tune; --init replaces it
+workers: 4                       # the 4-CPU limit of rl/run.sh
+
+es:
+  pairs: 4                       # 8 candidates per generation (es_base_link.yaml: 64)
+  sigma: 0.05                    # perturbation of every actor weight
+  learning_rate: 0.01            # Adam
+  weight_decay: 0.005
+  episodes: 20                   # train episodes per candidate (es_base_link.yaml: 100)
+  class_weights: {corner: 1, leg: 3, gap: 3, wall: 1}      # training only; validation keeps 25 % each
+  time_bonus: 0.3                # an escape scores 1 plus this share of the unused budget
+  generations: 5
+  max_minutes: 3
+
+evaluation:
+  every_generations: 1
+  episodes: 200                  # validation seeds 10000 to 10199 (es_base_link.yaml: the whole split, 1000)
+
+golden_rows: 300

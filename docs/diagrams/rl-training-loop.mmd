@@ -1,0 +1,19 @@
+flowchart TD
+  subgraph S1["Stage 1: PPO (scripts/train.py)"]
+    direction TB
+    P1["4 parallel envs, 512 steps each<br/>= one rollout of 2048 steps"]
+    P2["advantages (GAE), 10 epochs of<br/>minibatches of 256 (clipped PPO loss)"]
+    P3["every 50000 steps: 1000 validation episodes<br/>argmax actions, keep best_model.zip"]
+    P1 --> P2 --> P3 --> P1
+  end
+  subgraph S2["Stage 2: evolution strategy (scripts/train_es.py)"]
+    direction TB
+    E1["theta = flattened actor weights of best_model.zip"]
+    E2["ask: pairs x (theta + sigma e) and (theta - sigma e)"]
+    E3["_score: mean over train episodes of<br/>1 + time_bonus (1 - t / 5 s) per escape, argmax actions"]
+    E4["tell: centred ranks, gradient estimate,<br/>Adam step, weight decay"]
+    E5["every N generations: validation,<br/>keep the best theta"]
+    E1 --> E2 --> E3 --> E4 --> E5 --> E2
+  end
+  S1 -->|"--init: best_model.zip"| S2
+  S2 --> OUT["weights.json + .sha256 + golden.json<br/>parity check against SB3"]
