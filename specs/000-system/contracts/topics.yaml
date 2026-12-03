@@ -332,6 +332,9 @@ parameters:
     front_clearance_m: {type: double, default: 0.40, requirement: 005-R10}
     max_attempts: {type: int, default: 3, requirement: 005-R10}
     fallback_forward_m: {type: double, default: 0.30, requirement: 005-R11}
+    odom_max_age_s: {type: double, default: 1.0, requirement: 005-R12, note: "odometry older than this is lost and the escape fails; wall clock, scaled by sim_slowdown (the bridge publishes at the simulator pace)"}
+    odom_grace_s: {type: double, default: 1.0, requirement: 005-R12, note: "wait for the first odometry before failing without moving; scaled by sim_slowdown"}
+    scan_max_age_s: {type: double, default: 1.0, requirement: 005-R12, note: "an older laser gives no clearance; scaled by sim_slowdown"}
     pocket_exit_m: {type: double, default: 0.8, requirement: 012-R81, note: "advance of a POCKET_EXIT goal"}
     pocket_exit_budget_s: {type: double, default: 20.0, requirement: 012-R81, note: "wall-clock budget of a POCKET_EXIT goal (sweep, facing turn, advance); scaled by sim_slowdown"}
     default_timeout_s: {type: double, default: 17.0, requirement: 005-R12}

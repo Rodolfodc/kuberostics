@@ -88,7 +88,7 @@ class Rig:
         if self.escape is not None:
             assert self.client.wait_for_server(timeout_sec=30.0)
             if self.world is not None and self.world.with_odom:       # the first odometry and laser have arrived
-                assert wait_for(lambda: self.escape._odom is not None, 30.0)
+                assert wait_for(lambda: self.escape._odom.received(), 30.0)
             if self.world is not None and self.world.with_scan:
                 assert wait_for(lambda: self.escape._scan.geometry() is not None, 30.0)
 

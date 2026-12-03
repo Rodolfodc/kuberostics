@@ -38,6 +38,11 @@ class EscapeConfig:
     angle_tolerance_rad: float = 0.05     # a turn ends when it is within this of the target (about one control tick)
     distance_tolerance_m: float = 0.01
     range_cap_m: float = 5.0              # readings above this are capped when comparing the sides of the scan
+    # Freshness of the sensors, wall clock like the budgets (scaled by sim_slowdown): the bridges publish at the pace
+    # of the simulator, so a fixed limit reads a slow but healthy odometry as lost (E4).
+    odom_max_age_s: float = 1.0           # older odometry is "lost": the escape fails instead of driving blind
+    odom_grace_s: float = 1.0             # a goal waits this long for the first odometry before failing
+    scan_max_age_s: float = 1.0           # an older laser gives no clearance (None = not clear)
     # Pocket exit (012-R80, R81): after an undock the robot leaves the dock pocket with the fallback (sweep, face the
     # largest clearance, advance) but with its own advance distance and budget (wall clock, scaled by sim_slowdown).
     pocket_exit_m: float = 0.8
@@ -79,7 +84,8 @@ class EscapeConfig:
         bad = []
         for name in ('reverse_m', 'rear_clearance_m', 'front_clearance_m', 'fallback_forward_m',
                      'reverse_speed_m_s', 'turn_speed_rad_s', 'primary_budget_s', 'fallback_budget_s',
-                     'default_timeout_s', 'turn_deg_base', 'range_cap_m', 'pocket_exit_m', 'pocket_exit_budget_s'):
+                     'default_timeout_s', 'turn_deg_base', 'range_cap_m', 'pocket_exit_m', 'pocket_exit_budget_s', 'odom_max_age_s', 'odom_grace_s',
+                     'scan_max_age_s'):
             if not getattr(self, name) > 0.0:
                 bad.append(f'{name} must be > 0')
         if self.max_attempts < 1:
