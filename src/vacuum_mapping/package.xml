@@ -3,7 +3,7 @@
 <package format="3">
   <name>vacuum_mapping</name>
   <version>0.1.0</version>
-  <description>Mapping (spec 003): pure-Python cores (MapDiff, RoomSegmenter, RoomTracker, RoomLabeler) and map/rooms file I/O.</description>
+  <description>Mapping (spec 003): mapping.launch.py (slam_toolbox or nav2 map_server), room segmentation and exploration.</description>
   <maintainer email="rodolfo.dalla.costa@hotmail.com">Rodolfo Dalla Costa</maintainer>
   <license>Apache-2.0</license>
 
@@ -19,6 +19,10 @@
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>vacuum_interfaces</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>nav2_lifecycle_manager</exec_depend>
+  <exec_depend>nav2_map_server</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
   <exec_depend>lifecycle_msgs</exec_depend>
@@ -28,6 +32,8 @@
   <test_depend>python3-pytest</test_depend>
   <test_depend>launch_testing</test_depend>
   <test_depend>launch_testing_ros</test_depend>
+  <test_depend>sensor_msgs</test_depend>
+  <test_depend>tf2_msgs</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

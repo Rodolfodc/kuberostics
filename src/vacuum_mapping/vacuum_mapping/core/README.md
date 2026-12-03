@@ -19,6 +19,7 @@ Pipeline: `RoomSegmenter` (raw labels) -> `RoomTracker` (stable indexes) -> `Roo
 | `frontier_finder.py` | frontier cells (free with an unknown 8-neighbour), 8-connected clusters, centroid snapped to a free cell with `robot_radius_m` clearance; order by distance minus `gain_weight * size` | `FrontierFinder`, `Frontier` | pure (uses `vacuum_grid.GridView`) |
 | `exploration_session.py` | decisions of frontier exploration | `ExplorationSession`, `ExplorationConfig`, `Step`, `StepKind` | pure |
 | `map_diff.py` | divergence of a new map from the committed one, Markdown report | `MapDiff`, `MapDiffReport`, `format_report` | pure |
+| `mapping_plan.py` | rules of `mapping.launch.py`: SLAM or `map_file` mode, managed node names, slow-simulator timing, recorded start pose, static TF arguments | `MappingMode`, `mapping_mode`, `managed_nodes`, `slam_timing`, `recorded_start_pose` | pure |
 | `__init__.py` | docstring only | | |
 
 ## How it works

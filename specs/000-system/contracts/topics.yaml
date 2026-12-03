@@ -170,7 +170,7 @@ topics:
   - {name: /myRobot/coverage/covered, type: nav_msgs/msg/OccupancyGrid, qos: latched, owner: coverage_server, since: "005", note: "100 = covered, 0 = not covered, -1 = outside the coverable region (005-R21); 1 Hz"}
 
   # ---- mapping and rooms (spec 003) ----
-  - {name: /map, type: nav_msgs/msg/OccupancyGrid, qos: latched, owner: [slam_toolbox, map_server], since: "003", note: "exactly one of them runs (map_file selects map_server); the contract test shall accept either owner"}
+  - {name: /map, type: nav_msgs/msg/OccupancyGrid, qos: latched, owner: [slam_toolbox, map_server], max_publishers: 1, since: "003", note: "exactly one of them runs (vacuum_mapping mapping.launch.py: map_file selects map_server, else slam_toolbox 2.8.5 Jazzy / 2.10.0 Lyrical); the contract test shall accept either owner"}
   - {name: /myRobot/map/explored,    type: std_msgs/msg/Bool, qos: latched, owner: exploration_server, max_publishers: 1, since: "003", note: "003-R13; published by exploration_server (false, or true with map_loaded)"}
   - {name: /myRobot/map/room_labels, type: nav_msgs/msg/OccupancyGrid, qos: latched, owner: room_segmenter, since: "003", note: "003-R18: value = Room.index from 1, 0 = no room, -1 = unknown; same geometry as /map"}
   - {name: /myRobot/map/rooms,       type: vacuum_interfaces/msg/RoomArray, qos: latched, owner: room_segmenter, since: "003"}
@@ -201,9 +201,11 @@ services:
     since: "001"
     note: "stub (T012): publishes one StuckEvent per call; kept by the real node as a test hook (005-R06)"
 
-  - {name: /myRobot/map/save,        type: std_srvs/srv/Trigger,               owner: room_segmenter, since: "003", note: "003-R07"}
+  - {name: /myRobot/map/save,        type: std_srvs/srv/Trigger,               owner: room_segmenter, since: "003", note: "003-R07: nav2 map_saver writes <maps_dir>/<map_name>.yaml + .pgm (free_thresh 0.196), room_segmenter writes <map_name>_rooms.yaml and emits Notification MAP_SAVED; fails in map_file mode (no map_saver) and when map_saver does not answer within 30 s"}
   - {name: /myRobot/map/segment,     type: std_srvs/srv/Trigger,               owner: room_segmenter, since: "003", note: "003-R18"}
   - {name: /myRobot/rooms/set_label, type: vacuum_interfaces/srv/SetRoomLabel, owner: room_segmenter, since: "003", note: "003-R23"}
+  # consumed nav2 interface (client: room_segmenter, 003-R07), declared so the contract sees it (third party, Art. II)
+  - {name: /map_saver/save_map,      type: nav2_msgs/srv/SaveMap,              owner: map_saver, frozen: true, since: "003", note: "nav2_map_server map_saver_server, SLAM mode only; room_segmenter calls it from /myRobot/map/save"}
 
 actions:
   - name: /myRobot/escape
@@ -223,7 +225,7 @@ actions:
 # TF broadcasters (contract batch 2). Not read by the contract tests yet. One broadcaster per child frame
 # (003-R02). Frame names are parameters of the broadcaster; the values below are the ones the launch must use.
 tf:
-  - {parent: map,            child: my_robot_odom,           owner: [slam_toolbox, static_transform_publisher], since: "003", note: "003-R05; static from the recorded start pose with map_file (003-R06, R30); map_tf.launch.py map_source:=static publishes identity from node map_tf_static (dead reckoning only, until slam_toolbox is integrated)"}
+  - {parent: map,            child: my_robot_odom,           owner: [slam_toolbox, static_transform_publisher], since: "003", note: "003-R05; exactly one broadcaster: slam_toolbox (SLAM mode), or static node map_tf_static from the recorded start pose (map_file mode, 003-R06, R30), or map_tf.launch.py map_source:=static (identity, dead reckoning, runs without mapping; skeleton refuses mapping:=true with map_tf:=true)"}
   - {parent: my_robot_odom,  child: base_footprint, owner: my_robot_odometry_node, since: "003", note: "D-27: the bridge parameter odom_frame keeps its default my_robot_odom (the 2025S2 name, also used by nav2_params.yaml); with these bridges odom_tf_bridge is not started (003-R02: one broadcaster); proposal, see Q-14 in spec 003"}
   - {parent: base_footprint, child: base_link,      owner: my_robot_odometry_node, static: true, since: "003", note: "z = footprint_to_base_z (0.08 m)"}
   - {parent: base_link,      child: laser_link,     owner: my_robot_scan_node,     static: true, since: "003", note: "laser_xyz of the profile; the mapping launch shall not publish it a second time (003-R03)"}
@@ -231,9 +233,11 @@ tf:
 
 lifecycle:
   ia368ii_manager: [myrobot, behaviour_server, cleaning_server, autodocking_server, charging_server, charged_server]
-  # spec 003: room_segmenter and exploration_server exist (vacuum_mapping) but are in no manager config yet (each has its own
-  # launch with autostart; T316 adds them here); odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF)
+  # odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF); exploration_server is in
+  # no manager config yet (exploration.launch.py autostarts it)
   lifecycle_manager_core: [supervisor, stop_guard, stuck_detector, escape_server, coverage_server]   # 012: the launch appends dock_monitor, dock_pose_estimator (opennav) and docking_server (a strategy whose manifest says core, such as the stub)
+  # spec 003: with skeleton mapping:=true the core manager also lists, just before supervisor, [slam_toolbox, map_saver,
+  # room_segmenter] (SLAM) or [map_server, room_segmenter] (map_file); alone, mapping.launch.py with_manager:=true does it
   lifecycle_manager_nav: [planner_server, controller_server, bt_navigator]   # 012: the launch appends docking_server for opennav (nav:=true with_sequencer:=true)   # nav.launch.py (T510) has its own lifecycle_manager_nav (params autostart, bond_timeout); with with_sequencer:=true and nav:=true skeleton.launch.py runs it from config/lifecycle_nav.yaml (autostart false) and the sequencer starts it; Q-09 (decided, conditional; amends D-09); started after core by lifecycle_sequencer (005-R35)
   # not managed (plain; D-26 exception PROPOSED in D-27, awaiting the project owner): the four vacuum_sim_bridge nodes (my_robot_scan_node, my_robot_vision_node,
   # my_robot_cmd_vel_node, my_robot_odometry_node), same-name drop-ins of the plain 2025S2 bridges (D-27)
@@ -424,11 +428,16 @@ parameters:
     base_frame: {type: string, default: base_link}
     zero_at_first_message: {type: bool, default: false, note: "true if /myrobot/odom is in the world frame (Q-14)"}
   mapping:                          # launch arguments and static TF parameters of mapping.launch.py, not a node
-    odom_source: {type: string, default: sim, values: [sim, laser], requirement: 003-R01}
-    map_file: {type: string, default: "", requirement: 003-R06}
-    map_name: {type: string, default: house}
+    odom_source: {type: string, default: sim, values: [sim, laser], requirement: 003-R01, note: "only sim is implemented; laser fails the launch"}
+    map_file: {type: string, default: "", requirement: 003-R06, note: "empty = SLAM mode (slam_toolbox + map_saver); a map YAML = map_server"}
+    map_name: {type: string, default: "", requirement: 003-R07, note: "empty = stem of map_file, else house"}
+    maps_dir: {type: string, default: "", requirement: 003-R07, note: "empty = directory of map_file, else ./maps; resolved to an absolute path"}
+    sim_slowdown: {type: double, default: 1.0, requirement: 003-R05, note: "> 0; slam_toolbox transform_timeout = max(1.0, 0.2 f) s, minimum_time_interval = 0.1 f s, map_update_interval = 2 f s (wall time)"}
+    use_sim_time: {type: bool, default: false, requirement: 003-R05, note: "the bridges publish no /clock"}
+    slam_params_file: {type: string, default: "", note: "empty = vacuum_mapping/config/slam_toolbox.yaml (odom_frame my_robot_odom, base_frame base_footprint so that map -> odom stays planar)"}
+    with_manager: {type: bool, default: true, requirement: 003-R26, note: "stand-alone lifecycle_manager_core for the mapping nodes; the skeleton passes false"}
     start_pose_xyyaw: {type: double_array, default: [0.0, 0.0, 0.0], requirement: 003-R30, note: "read from maps/<map_name>_rooms.yaml with map_file"}
-    scan_frame: {type: string, default: laser_link, note: "to be measured, T301"}
+    scan_frame: {type: string, default: laser_link, note: "not a launch argument: vacuum_sim_bridge owns the sensor TFs and the scan frame"}
     laser_to_base_xyz_rpy: {type: double_array, default: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], note: "to be measured, T301"}
     camera_to_base_xyz_rpy: {type: double_array, default: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], note: "to be measured, T301"}
   exploration_server:
@@ -450,6 +459,7 @@ parameters:
     # of the same name. The rooms file is <dir of map_file, or maps/>/<map_name>_rooms.yaml.
     map_name: {type: string, default: house, requirement: 003-R07}
     map_file: {type: string, default: "", requirement: 003-R06, note: "non-empty: segment the loaded map at activation (003-R18)"}
+    maps_dir: {type: string, default: "", requirement: 003-R07, note: "directory of the map and rooms files; empty = directory of map_file, else maps"}
     start_pose_xyyaw: {type: double_array, default: [0.0, 0.0, 0.0], requirement: 003-R30, note: "start pose recorded in the rooms file when the map is saved; any length other than 3 means none"}
 
   # ---- CoppeliaSim bridges (vacuum_sim_bridge, D-27; contract batch 2) ----
@@ -649,8 +659,13 @@ parameters:
     nav: {type: bool, default: false, requirement: 005-R35, note: "include nav.launch.py; needs /map from outside (the skeleton starts no map_server) and map -> my_robot_odom (map_tf:=true); core-before-nav order only with with_sequencer:=true, otherwise the nav manager of nav_launch autostarts on its own, unordered with lifecycle_manager_core"}
     map_tf: {type: bool, default: false, requirement: 003-R05, note: "include map_tf.launch.py: the TF map -> my_robot_odom only, no /map"}
     map_source: {type: string, default: static, values: [static, slam], requirement: 003-R05, note: "forwarded to map_tf_launch when map_tf is true"}
+    mapping: {type: bool, default: false, requirement: 003-R05, note: "include mapping_launch with with_manager:=false; its nodes join lifecycle_manager_core; refused with map_tf:=true"}
+    map_file: {type: string, default: "", requirement: 003-R06, note: "forwarded to mapping_launch; refused without mapping:=true"}
+    map_name: {type: string, default: "", requirement: 003-R07, note: "forwarded to mapping_launch"}
+    maps_dir: {type: string, default: "", requirement: 003-R07, note: "forwarded to mapping_launch"}
+    slam_params_file: {type: string, default: "", requirement: 003-R05, note: "forwarded to mapping_launch; empty = the packaged slam_toolbox.yaml"}
     real_coverage: {type: bool, default: false, requirement: 005-R26, note: "real coverage_server of vacuum_coverage (coverage_launch with autostart false, same node name under lifecycle_manager_core) instead of the stub"}
-    sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; also scales the dock bounds of the supervisor and strategy and the beam_hold_s of my_robot_charging_base_node (012-R24, R34); NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
+    sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to mapping_launch (with mapping), nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; also scales the dock bounds of the supervisor and strategy and the beam_hold_s of my_robot_charging_base_node (012-R24, R34); NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
     real_nodes: {type: bool, default: false, requirement: 005-R26, note: "real escape_server and stuck_detector of vacuum_coverage (stuck_escape_launch with autostart false, same node names under lifecycle_manager_core) instead of the stubs; implies real_coverage"}
     with_sequencer: {type: bool, default: false, requirement: 005-R35, note: "start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true); the sequencer, not autostart, starts the managers"}
     robot: {type: string, default: myrobot, requirement: 011-R01, note: "robot profile (spec 011): the skeleton does not include sim_bridges.launch.py; it passes the resolved robots/<robot>.yaml as the parameters of the vacuum my_robot_cmd_vel_node it starts (wheel_bridge vacuum; today config/sim_bridge.yaml), its robot_radius_m to coverage_launch and nav_launch, and the name to cloud_sync robot; ignored by the stock bridge"}
@@ -659,7 +674,7 @@ parameters:
     policy_path: {type: string, default: "", requirement: 009b-R07, note: "resolved once to an absolute path (empty = $ROS_HOME/vacuum/escape_policy.json, else ~/.ros/vacuum/escape_policy.json); the same string goes to cloud_sync (with cloud) and to stuck_escape_launch policy_path (with real_nodes), so with real_nodes escape_server never gets an empty path; unread with strategy scripted"}
     strategy: {type: string, default: scripted, values: [scripted, policy], requirement: 008-R14, note: "forwarded to stuck_escape_launch with real_nodes (the stub ignores it)"}
   map_tf_launch:                    # vacuum_bringup/launch/map_tf.launch.py (003-R05)
-    map_source: {type: string, default: static, values: [static, slam], requirement: 003-R05, note: "static: identity map -> my_robot_odom (dead reckoning only); slam: placeholder, the launch fails at startup (slam_toolbox not integrated)"}
+    map_source: {type: string, default: static, values: [static, slam], requirement: 003-R05, note: "static: identity map -> my_robot_odom (dead reckoning only); slam: the launch fails at startup and points to skeleton mapping:=true"}
 
 # ---- non-ROS cloud interfaces (spec 009b and 009c; D-34) ----
 # Not read by the contract tests (they read only topics, services and actions). Payloads are JSON validated by the

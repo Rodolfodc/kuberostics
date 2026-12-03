@@ -89,7 +89,7 @@ def write_map(raster: Raster, yaml_path: str, image_name: str = '') -> Tuple[str
         'origin': [float(raster.origin_x), float(raster.origin_y), 0.0],
         'negate': 0,
         'occupied_thresh': 0.65,
-        'free_thresh': 0.25,
+        'free_thresh': 0.196,  # below (255 - 205) / 255, so map_server keeps the unknown grey unknown
     }
     with open(yaml_path, 'w', encoding='utf-8') as f:
         yaml.safe_dump(meta, f, sort_keys=False)

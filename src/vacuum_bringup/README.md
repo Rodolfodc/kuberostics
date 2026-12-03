@@ -16,7 +16,7 @@ simulator host); `cloud_sync` is only included with `cloud:=true`. Pure Python h
 |---|---|---|---|
 | `launch/skeleton.launch.py` | the whole system, one command (001-R01); see "Skeleton launch arguments" | `launch_arguments`, `core_nodes`, `sequencer_nodes`, `cloud_actions`, `nav_include`, `twist_mux_node`, `wheel_bridge_node` | launch glue |
 | `launch/nav.launch.py` | Nav2 `controller_server`, `planner_server`, `bt_navigator` (+ optional `lifecycle_manager_nav`) | `slowed_files`, `radius_file`, `_nodes` | launch glue (overlay files in a temp dir) |
-| `launch/map_tf.launch.py` | static identity `map -> my_robot_odom` | `static_map_tf_node`; `map_source:=slam` raises (placeholder) | launch glue |
+| `launch/map_tf.launch.py` | static identity `map -> my_robot_odom` | `static_map_tf_node`; `map_source:=slam` raises and points to `mapping:=true` | launch glue |
 | `vacuum_bringup/manager_sequencer.py` | ordered start/stop of the lifecycle managers, failure rules | `ManagerSequencer`, `GuardWatch`, `default_specs`, `MANAGER_ROLES` | pure Python |
 | `vacuum_bringup/sequencer_node.py` | `lifecycle_sequencer` executable | `SequencerNode`, `main` | ROS glue (plain node) |
 | `vacuum_bringup/dock_wiring.py` | dock strategy and beacon decisions as launch Substitutions (012-R20 to R25, R71) | `decision`, `ia368ii_remaps`, `ManagerNames`, `DockGoalEnabled`, `StartDocked`, `strategy_actions`, `beacon_actions` | launch glue (decision logic is in `vacuum_dock.launch_support`) |
@@ -43,7 +43,8 @@ only publisher of it), and the stubs `coverage_server`, `escape_server`, `stuck_
 | `with_wheel_bridge` (true), `wheel_bridge` (stock) | `stock`: 2025S2 `my_robot_cmd_vel_node` of `my_robot_pkg` (needs `with_ia368ii:=true`, D-06); `vacuum`: same-name node of `vacuum_sim_bridge` with the robot profile as parameters (D-27). Both read `/cmd_vel` remapped to `/myRobot/cmd_vel`; only one may run. |
 | `with_teleop` (true) | `teleop_twist_keyboard` named `teleop_keyboard`, `stamped: false`, to `/myRobot/mux/teleop`. Needs a terminal. |
 | `nav` (false) | includes `nav.launch.py`; controller output goes to `/myRobot/mux/nav` (priority 60). Needs `/map` and the `map -> my_robot_odom` TF from outside. |
-| `map_tf` (false), `map_source` (static) | includes `map_tf.launch.py`; `slam` is a placeholder that fails the launch. |
+| `map_tf` (false), `map_source` (static) | includes `map_tf.launch.py`; `map_source:=slam` fails the launch and points to `mapping:=true`. |
+| `mapping` (false), `map_file`, `map_name`, `maps_dir`, `slam_params_file` | includes `vacuum_mapping` `mapping.launch.py` (spec 003): `slam_toolbox` (`map_file` empty) or `map_server` on `map_file`, plus `room_segmenter`. Its nodes join `lifecycle_manager_core` before the supervisor (003-R26), then the dock additions of `dock_wiring`. It owns `map -> my_robot_odom`, so the launch refuses it together with `map_tf:=true`; `map_file` needs `mapping:=true`. SLAM limits: `vacuum_mapping/README.md`. |
 | `real_coverage` (false) | includes `vacuum_coverage` `coverage.launch.py` (`autostart:=false`) and drops the `coverage_server` stub. |
 | `real_nodes` (false) | includes `stuck_escape.launch.py`; drops the `escape_server` and `stuck_detector` stubs; implies `real_coverage`. With it, `strategy` (`scripted` default, or `policy`) and `policy_path` reach the real `escape_server`; `policy_path` is the same resolved path `cloud_sync` gets (009b-R07). |
 | `sim_slowdown` (1.0) | factor for slow simulators, 1.0 = real time; `skeleton.launch.py` rejects a factor below 1, `nav.launch.py` alone accepts any > 0 (see `launch/README.md`): forwarded to nav, real coverage and real stuck/escape, and used by `SupervisorTimeouts` to scale the supervisor `escape_timeout_s`, `dock_server_wait_s`, `undock_timeout_s`, `dock_feedback_stale_s`. |
@@ -107,15 +108,15 @@ cd src/vacuum_bringup && python3 -m pytest test/test_manager_sequencer.py   # pu
 | Kind | Files | Needs |
 |---|---|---|
 | pure and config | `test_manager_sequencer.py`, `test_slowdown.py`, `test_robot_radius.py`, `test_nav_config.py`, `test_twist_mux_config.py`, `test_node_classification.py` | no ROS graph |
-| launch structure | `test_skeleton_launch.py`, `test_skeleton_nav_launch.py`, `test_dock_wiring.py`, `test_map_tf_launch.py` | launch descriptions built, not launched |
-| live graph | `test_graph_*.py`, `test_sequencer_graph.py`, `test_nav_*graph.py`, `test_nav_timeout.py` | rclpy; domains 100 to 129 (sequencer graph 130 to 159) |
+| launch structure | `test_skeleton_launch.py`, `test_skeleton_nav_launch.py`, `test_skeleton_mapping.py`, `test_dock_wiring.py`, `test_map_tf_launch.py` | launch descriptions built, not launched |
+| live graph | `test_graph_*.py` (incl. `test_graph_mapping.py`), `test_sequencer_graph.py`, `test_nav_*graph.py`, `test_nav_timeout.py` | rclpy; domains 100 to 129 (sequencer graph 130 to 159) |
 | simulator | `test_nav_sim_live.py` | CoppeliaSim, `VACUUM_SIM_LIVE=1`, sim-operator only |
 
 Per-file detail and requirements: [`test/README.md`](test/README.md).
 
 ## Specs and requirements
 
-001 (skeleton: R01 to R13), 003-R05 (`map_tf`), 005 (R19, R23, R28, R29, R33 to R39: Nav2, sequencer, node
+001 (skeleton: R01 to R13), 003-R05, R26 (`map_tf`, `mapping:=true`), 005 (R19, R23, R28, R29, R33 to R39: Nav2, sequencer, node
 classification), 009b-R01 (`cloud:=true`), 011-R01 and R06 (`robot`, costmap radius), 012-R20 to R25 and R71 (dock
 wiring); decisions D-03, D-04, D-05, D-06, D-13, D-22, D-26, D-27. Per-test detail: `test/README.md`.
 
@@ -131,4 +132,4 @@ wiring); decisions D-03, D-04, D-05, D-06, D-13, D-22, D-26, D-27. Per-test deta
 | `wheel_bridge` stock and vacuum share a node name | two bridges would both read `/myRobot/cmd_vel` | run only one (the launch conditions guarantee it) |
 | `with_ia368ii:=true` in Docker | IA368II is not installed there | tests use `with_ia368ii:=false`; the IA368II graph test skips |
 | Both `skeleton.launch.py` and `sim_bridges.launch.py` start a beacon | two publishers on the charging-base topics | give `sim_bridges.launch.py` `beacon:=ia368ii` |
-| `map_source:=slam` | launch fails by design (placeholder) | use `static` |
+| `map_source:=slam` | launch fails by design | use `mapping:=true` for SLAM, or `static` |

@@ -1,4 +1,4 @@
-%% Failure and recovery of the cloud detector, as implemented (selector_core.py) and measured once locally (deploy/measurements/local-offload-chaos.md: Jazzy, local k3d, yolo11n, 5 kills). There is no Kubernetes readinessProbe: readiness is decided by the selector.
+%% Failure and recovery of the cloud detector, as implemented (selector_core.py) and measured once locally (deploy/measurements/local-offload-chaos.md: Jazzy, local k3d, yolo11n, 5 kills). The manifest has a readinessProbe (marker file after activate; the Jazzy run had none); the selector still decides when the cloud is healthy again.
 sequenceDiagram
   autonumber
   participant K8S as Kubernetes
@@ -15,7 +15,7 @@ sequenceDiagram
   SEL->>HMI: Notification WARN CLOUD_DETECTOR_DOWN
   DL->>SEL: detections/local (hot standby, forwarded from OPEN on)
   Note over SEL: the robot keeps cleaning<br/>orchestrator mode must not change (not verified in the local run)
-  K8S->>DC: Deployment recreates the Pod (about 32 s, livenessProbe only, no readinessProbe)
+  K8S->>DC: Deployment recreates the Pod (about 32 s, the manifest has a readinessProbe and the Jazzy run had none)
   DC->>SEL: late responses about old photos
   Note over SEL: age > max_age_s → dropped_stale
   DC->>SEL: response with age ≤ close_threshold_s 0.5 s

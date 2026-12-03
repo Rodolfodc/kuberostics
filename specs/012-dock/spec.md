@@ -1,7 +1,7 @@
 # 012: Dock (Nav2 `opennav_docking` as the default strategy, pluggable, simulated beacon, dock in the robot model)
 
-Status: revision 2 (2026-11-29: the owner chose `opennav_docking` as the default strategy); implemented on `feat/dock`
-(PR #89, draft), **not validated** (see "Open items and validation status") · Depends on:
+Status: revision 2 (2026-11-29: the owner chose `opennav_docking` as the default strategy); implemented and merged to `main`
+(PR #89); simulator acceptance run D-45 passed with qualifiers (Jazzy only, see "Open items and validation status"); conformance C06 and Lyrical in the simulator open · Depends on:
 001 (skeleton, mux, supervisor), 003 (map and `map -> my_robot_odom` TF, 003-R30), 005 (Nav2 chain, stuck and escape,
 005-R30 dock request), 011 (robot profile) · Used by: 009b
 (CHARGED is the sync window), 006 (the dock job that sends `start`)
@@ -527,6 +527,7 @@ Requirements below are unchanged: an unmet one is recorded here, not weakened.
   `SingleThreadedExecutor`), T1206 (conformance fake world on its own thread) and T512/T513 (005-R34: cancel sent before
   any log; test fake on its own executor; budget unchanged). Jazzy full run showed 5 failures in `vacuum_bringup`,
   `vacuum_coverage` and `vacuum_mapping` (load-sensitive graph tests, also flaky on `main`); not re-confirmed.
+- **Validation status (2026-12-03):** the D-45 simulator acceptance run is **validated with qualifiers**, not unconditionally. It was **Jazzy only**; the walls were made solid at run time by PR #99 (`tools/sim_bench/solid_walls.py`); **doors, furniture and the roof are not solid**; `dock_strategy:=ia368ii` and **Lyrical were never run** in the simulator; ground-truth odometry, free map, `sim_slowdown` 11, one run. Evidence: `tools/sim_bench/DOCKING_SIM_VALIDATION.md` (solid-walls section; earlier sections used permeable walls and prove nothing about walls).
 - **Simulator, measured (Jazzy only, stock configuration, solid House walls):** D-45 passed with 5 of 5 docks and 5 of 5
   undocks (one dock needed a retry), supervisor cycles passing, CHARGING flip at about 0.39 m
   (`tools/sim_bench/DOCKING_SIM_VALIDATION.md`, branch `chore/sim-dock-validation`, head `dd546dc`). Zero-beam ratio 0 of 544 is from the permeable-walls run (012-R34 only). Earlier results were

@@ -12,6 +12,7 @@ One test file per core or node. Test names carry the requirement (`test_003_R17_
 |---|---|---|---|
 | `conftest.py` | localhost discovery and a random `ROS_DOMAIN_ID` in 220-229 per test (a second `rclpy.init` in the same domain reuses the GUID and the graph flaps) | fixture | ROS env |
 | `grid_fixtures.py` | tiny synthetic grids | helpers | pure |
+| `mapping_fixtures.py` | synthetic robot for `mapping.launch.py`: what `vacuum_sim_bridge` publishes, in a rectangular room, no simulator | fakes | ROS |
 | `exploration_fixtures.py` | fake `NavigateToPose` server moving a fake TF robot, changeable latched `/map`, synthetic grids (copy of the coverage fakes: `vacuum_coverage` depends on this package) | fakes | ROS |
 
 ## Tests
@@ -31,6 +32,10 @@ One test file per core or node. Test names carry the requirement (`test_003_R17_
 | `test_exploration_session.py` | retry, blacklist, timeouts, resume | 003-R10, R11, R31, R32 |
 | `test_room_segmenter_node.py` | node glue, services, topics | 003-R18, R22, R23, R26 |
 | `test_exploration_server_node.py` | node against a fake Nav2 | 003-R10 to R13, R26, R31, R32 |
+| `test_mapping_plan.py` | mode, managed nodes, slow-simulator timing, recorded start pose (pure) | 003-R05, R06, R26, R30 |
+| `test_mapping_launch_actions.py` | actions `mapping.launch.py` builds per mode (built, not launched): one owner of `/map` and of `map -> odom` | 003-R05, R06 |
+| `test_mapping_slam_launch.py` | launch_testing, SLAM mode with the synthetic robot of `mapping_fixtures.py` (real `slam_toolbox`, `map_saver`) | 003-R05 |
+| `test_mapping_map_file_launch.py` | launch_testing, `map_file` mode (real `map_server`, static TF, `room_segmenter`) | 003-R06, R18, R27 |
 | `test_exploration_launch.py` | launch_testing of `exploration.launch.py` | 003-R10, R13, R26, R31 |
 | `test_exploration_kill.py` | kill mid-goal; PARTIAL, uses a stand-in for the supervisor watchdog | 003-R31, 005-R34 |
 

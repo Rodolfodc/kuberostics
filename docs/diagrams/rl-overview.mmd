@@ -1,0 +1,33 @@
+flowchart TB
+  subgraph TRAIN["Training: 2D, no simulator (rl/, Docker)"]
+    direction TB
+    ENV["EscapeEnv2D<br/>4 trap classes, laser, contact"]
+    PPO["PPO (Stable-Baselines3)<br/>reward in env_v1.yaml"]
+    ES["Evolution strategy on the argmax<br/>fitness: escape rate, no reward"]
+    ENV --> PPO --> ES
+  end
+  subgraph EVAL["Evaluation on held-out seeds"]
+    direction TB
+    CMP["evaluate.py: policy vs EscapeScript<br/>same 2D episodes, same success rule"]
+  end
+  EXP["export: weights.json<br/>+ .sha256 + golden.json"]
+  subgraph CLOUD["Cloud cycle (spec 009b)"]
+    direction TB
+    TWIN["twin Job: held-out traps, pass or fail"]
+    APP["approval dashboard<br/>single-use token, pass only"]
+    TWIN --> APP
+  end
+  subgraph ROBOT["Robot"]
+    direction TB
+    SYNC["cloud_sync writes policy_path"]
+    GATE["PolicyHolder + LoadGate<br/>loads only in CHARGED"]
+    SESS["PolicyEscapeSession<br/>policy phase, 5 s"]
+    SCR["EscapeScript fallback sweep<br/>11.5 s, always available"]
+    SYNC --> GATE --> SESS --> SCR
+  end
+  SCRIPTED["Scripted escape (spec 005)<br/>default strategy, baseline"]
+  ES --> EXP --> CMP
+  SCRIPTED -. "compared with" .-> CMP
+  EXP --> TWIN
+  APP --> SYNC
+  SCRIPTED -. "default strategy: scripted" .-> SCR

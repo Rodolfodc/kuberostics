@@ -28,7 +28,7 @@ publishes the map frame. Arguments and node lists of `skeleton.launch.py` are in
 
 | Argument of `map_tf.launch.py` | Default | What it does |
 |---|---|---|
-| `map_source` | static | `static` publishes identity; `slam` raises at startup |
+| `map_source` | static | `static` publishes identity; `slam` raises at startup and points to `mapping:=true` |
 
 Overlay files go to a temp dir removed at exit of the launch process. Node `bt_navigator` gets the BT path as a
 later parameter dict so it overrides the YAML.
@@ -41,7 +41,7 @@ later parameter dict so it overrides the YAML.
 | Distros | one YAML serves Jazzy (Nav2 1.3.x) and Lyrical (1.5.x): Nav2 ignores undeclared parameters; differences are in the launch file docstring |
 | Include | `skeleton.launch.py nav:=true` (default false). With `with_sequencer:=true` the include starts no manager of its own; `lifecycle_manager_nav` (`config/lifecycle_nav.yaml`) is started by the sequencer after the core manager. Without `nav` no nav manager is launched |
 | Empty managers | a Nav2 `lifecycle_manager` with `node_names: []` aborts at startup (exit -6), so none is launched; `lifecycle_manager_optional` is launched only with `cloud:=true` (node `cloud_sync`). `ManagerSequencer` also skips a listed manager that reports no nodes (log `X: no nodes configured, skipped`, telemetry `startup_X_outcome=SKIPPED`) |
-| `/map` and TF | come from outside; `map_tf:=true` (or `map_tf.launch.py`) gives a static identity `map -> my_robot_odom` (dead reckoning only); `map_source:=slam` is a placeholder that fails |
+| `/map` and TF | come from outside; `map_tf:=true` (or `map_tf.launch.py`) gives a static identity `map -> my_robot_odom` (dead reckoning only); `map_source:=slam` fails and points to `mapping:=true`, which includes `vacuum_mapping` `mapping.launch.py` (SLAM with `slam_toolbox`, loop closing off, or a saved map; its nodes join `lifecycle_manager_core` before the supervisor; refused together with `map_tf:=true`; limits in `vacuum_mapping/README.md`) |
 | `bond_timeout` | stays 0.0: the sequencer checks the managers only at startup (005-R36), so a run-time bond break would reset Nav2 while the sequencer says ALL_ACTIVE, and a 4 s bond can break on a loaded runner or the slow simulator. A dead Nav2 node is safe anyway (no goal; the mux input times out) |
 | Real nodes | `real_coverage:=true` swaps the coverage stub for the real `coverage_server` (`autostart` false, the core manager starts it); `real_nodes:=true` also swaps the `escape_server` and `stuck_detector` stubs for those of `vacuum_coverage` (`stuck_escape.launch.py`, same node names) and implies `real_coverage` |
 

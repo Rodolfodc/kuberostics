@@ -75,5 +75,5 @@ def test_003_R34_write_map_uses_standard_thresholds_and_roundtrips_unknown(tmp_p
     raster = boxed_room()
     raster.cells[5, 7] = -1
     yaml_path, _ = write_map(raster, str(tmp_path / 'w.yaml'))
-    assert yaml.safe_load(open(yaml_path))['free_thresh'] == 0.25
+    assert yaml.safe_load(open(yaml_path))['free_thresh'] < (255 - 205) / 255
     assert read_map(yaml_path).cells[5, 7] == -1

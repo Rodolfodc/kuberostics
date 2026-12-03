@@ -5,6 +5,7 @@
                                                   [nav:=true] [real_coverage:=true] [real_nodes:=true] [sim_slowdown:=11]
                                                   [wheel_bridge:=vacuum] [robot:=p3dx] [map_tf:=true] [map_source:=static]
                                                   [cloud:=true] [cloud_params_file:=<yaml>] [policy_path:=<file>]
+                                                  [mapping:=true] [map_file:=<map.yaml>] [maps_dir:=<dir>]
                                                   [strategy:=policy]
 
 Blocks, each built by its own function:
@@ -19,7 +20,11 @@ Blocks, each built by its own function:
                                                 forwarded to it, to the real coverage launch (real_coverage), to the
                                                 real stuck/escape launch (real_nodes) and to the supervisor's escape_timeout_s
   - map_tf.launch.py                         (map_tf, default false): static map -> my_robot_odom (dead reckoning only);
-                                                map_source:=slam is a placeholder that fails (slam_toolbox not integrated)
+                                                map_source:=slam fails and points to mapping:=true
+  - vacuum_mapping mapping.launch.py         (mapping, default false, spec 003): slam_toolbox (map_file empty) or
+                                                map_server on map_file; its nodes join lifecycle_manager_core before the
+                                                supervisor, so the map exists before the sequencer starts Nav2. It owns
+                                                map -> my_robot_odom, so it excludes map_tf
   - cloud_sync.launch.py + lifecycle_manager_optional (cloud, default false, 009b-R01): the optional cloud sync node
                                                 under its own manager (autostart true; with the sequencer autostart false and
                                                 the manager joins the sequencer's list); policy_path is resolved once to an
@@ -36,6 +41,7 @@ the live-graph tests run with `with_ia368ii:=false` or against the installed che
 import os
 from typing import List
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
@@ -97,14 +103,27 @@ def launch_arguments():
         DeclareLaunchArgument('map_tf', default_value='false',
                               description='Include map_tf.launch.py (map -> my_robot_odom, what nav needs)'),
         DeclareLaunchArgument('map_source', default_value='static', choices=['static', 'slam'],
-                              description='Source of map -> my_robot_odom when map_tf is true (slam: not integrated)'),
+                              description='Source of map -> my_robot_odom when map_tf is true (slam: use mapping:=true)'),
+        DeclareLaunchArgument('mapping', default_value='false', choices=['true', 'false'],
+                              description='Include vacuum_mapping mapping.launch.py: /map and map -> my_robot_odom '
+                                          '(spec 003); excludes map_tf'),
+        DeclareLaunchArgument('map_file', default_value='',
+                              description='With mapping:=true: saved map YAML (map_server); empty = SLAM'),
+        DeclareLaunchArgument('map_name', default_value='',
+                              description='With mapping:=true: name of the map files; empty = stem of map_file, else house'),
+        DeclareLaunchArgument('maps_dir', default_value='',
+                              description='With mapping:=true: directory of the map files; empty = that of map_file, '
+                                          'else ./maps'),
+        DeclareLaunchArgument('slam_params_file', default_value='',
+                              description='With mapping:=true: slam_toolbox parameters file; empty = the packaged '
+                                          'vacuum_mapping/config/slam_toolbox.yaml'),
         DeclareLaunchArgument('real_coverage', default_value='false',
                               description='Run the real coverage_server of vacuum_coverage instead of the stub'),
         DeclareLaunchArgument('real_nodes', default_value='false',
                               description='Run the real escape_server and stuck_detector of vacuum_coverage instead '
                                           'of the stubs (same node names); implies real_coverage'),
         DeclareLaunchArgument('sim_slowdown', default_value='1.0',
-                              description='Factor > 0 forwarded to nav and coverage launches: scales their '
+                              description='Factor > 0 forwarded to mapping, nav and coverage launches: scales their '
                                           'wall-clock timeouts for a slow simulator (1.0 = real time); also the '
                                           'real escape/stuck nodes and the supervisor escape_timeout_s'),
         DeclareLaunchArgument('cloud', default_value='false',
@@ -238,6 +257,48 @@ def _nav_node_names():
         return list(yaml.safe_load(handle)['lifecycle_manager_nav']['ros__parameters']['node_names'])
 
 
+class CoreNodeNames(Substitution):
+    """node_names of lifecycle_manager_core: config/lifecycle_core.yaml and, with mapping:=true, the mapping nodes of
+    the selected mode just before the supervisor (003-R26)."""
+
+    def describe(self):
+        return 'CoreNodeNames'
+
+    def names(self, context):
+        path = os.path.join(get_package_share_directory('vacuum_bringup'), 'config', 'lifecycle_core.yaml')
+        with open(path, encoding='utf-8') as handle:
+            names = yaml.safe_load(handle)['lifecycle_manager_core']['ros__parameters']['node_names']
+        if LaunchConfiguration('mapping').perform(context) == 'true':
+            from vacuum_mapping.core.mapping_plan import managed_nodes, mapping_mode
+            at = names.index('supervisor')
+            names[at:at] = managed_nodes(mapping_mode(LaunchConfiguration('map_file').perform(context)))
+        return names
+
+    def perform(self, context):
+        return yaml.safe_dump(self.names(context), default_flow_style=True)
+
+
+def check_mapping(context, *args, **kwargs):
+    """One broadcaster of map -> my_robot_odom, and no silently ignored map_file."""
+    mapping = LaunchConfiguration('mapping').perform(context) == 'true'
+    # the same evaluation as the condition of the map_tf include ('1' includes it too)
+    if mapping and IfCondition(LaunchConfiguration('map_tf')).evaluate(context):
+        raise RuntimeError('mapping:=true already publishes map -> my_robot_odom: drop map_tf:=true')
+    if not mapping and LaunchConfiguration('map_file').perform(context):
+        raise RuntimeError('map_file needs mapping:=true')
+    return []
+
+
+def mapping_include(condition):
+    """Spec 003: the nodes only; lifecycle_manager_core of this file starts them (CoreNodeNames)."""
+    arguments = {name: LaunchConfiguration(name) for name in ('map_file', 'map_name', 'maps_dir', 'sim_slowdown',
+                                                          'slam_params_file')}
+    return IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_mapping'), 'launch',
+                                                            'mapping.launch.py'])),
+        launch_arguments={**arguments, 'with_manager': 'false'}.items(), condition=condition)
+
+
 def core_nodes(stub_coverage, stub_nodes):
     """Our core nodes. Stubs of coverage_server (real_coverage or real_nodes) and of escape_server and
     stuck_detector (real_nodes) run only when their real replacement does not; the node names, and so
@@ -255,8 +316,9 @@ def core_nodes(stub_coverage, stub_nodes):
                     # the YAML says autostart true (stand-alone use); with the sequencer it must be false
                     {'autostart': ParameterValue(PythonExpression(
                         ["'", LaunchConfiguration('with_sequencer'), "' != 'true'"]), value_type=bool),
-                     # the names the dock strategy appends to the YAML list (012-R71, R23)
-                     'node_names': ParameterValue(dock_wiring.ManagerNames(_core_node_names(), 'core'),
+                     # the YAML list with the mapping nodes before the supervisor (003-R26), then the names the dock
+                     # strategy appends (012-R71, R23)
+                     'node_names': ParameterValue(dock_wiring.ManagerNames(CoreNodeNames().names, 'core'),
                                                   value_type=List[str])}]))
     return nodes
 
@@ -424,6 +486,7 @@ def generate_launch_description():
     return LaunchDescription([
         *launch_arguments(),
         OpaqueFunction(function=check_robot),
+        OpaqueFunction(function=check_mapping),
         OpaqueFunction(function=dock_wiring.strategy_actions),
         *ia368ii_nodes(with_ia368ii),
         *core_nodes(stub_coverage, stub_nodes),
@@ -433,6 +496,7 @@ def generate_launch_description():
                                           LaunchConfiguration('nav'), "' == 'true'"])),
             seq_when(True, False), seq_when(False, False), seq_when(True, True), seq_when(False, True)),
         *cloud_actions(with_cloud),
+        mapping_include(IfCondition(LaunchConfiguration('mapping'))),
         nav_include(with_nav),
         coverage_include(real_coverage),
         stuck_escape_include(real_nodes),

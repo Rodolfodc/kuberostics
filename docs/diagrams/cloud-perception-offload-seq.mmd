@@ -1,0 +1,34 @@
+%% Perception offload (spec 009a) as implemented in selector_core.py, image_throttle and projector. Healthy means age at most max_age_s (0.67 s). Fallback to the local detector is the OPEN state of the breaker.
+sequenceDiagram
+  autonumber
+  participant CAM as camera
+  participant THR as image_throttle
+  participant BR as bridge (robot, client)
+  participant DC as detector_cloud (Pod)
+  participant DL as detector_local (robot)
+  participant SEL as detection_selector
+  participant PRJ as projector
+  participant SEM as semantic node (2025S2)
+
+  CAM->>THR: /camera Image
+  THR->>BR: compressed RGB (JPEG), header copied, 2 Hz
+  Note over BR: allow-list: only this topic leaves, depth never leaves
+  BR->>DC: over Zenoh (NodePort 30448)
+  DC->>DC: YOLO inference
+  DC-->>BR: Detection2DArray, header = photo header, empty array if nothing seen
+  BR-->>SEL: detections/cloud
+  CAM->>DL: /camera (always processed)
+  DL->>SEL: detections/local
+
+  Note over SEL: per response, in this order
+  SEL->>SEL: 1 health and breaker transition (cloud only)
+  SEL->>SEL: 2 source gate: CLOSED wants cloud, else local (dropped_inactive)
+  SEL->>SEL: 3 age = robot now minus header.stamp, drop if above 0.67 s (dropped_stale)
+  SEL->>SEL: 4 watermark: stamp must be newer than the last forwarded (dropped_watermark)
+  SEL->>PRJ: /myRobot/perception/detections (only publisher)
+  PRJ->>PRJ: TF at the photo stamp + depth nearest that stamp
+  PRJ->>SEM: /detections_markers (republished every 2 s)
+
+  Note over SEL,DL: cloud silent for 1.5 s: CLOSED to OPEN, WARN CLOUD_DETECTOR_DOWN, local forwarded
+  Note over THR,DC: images keep going up while OPEN (probe)
+  Note over SEL: cloud back with age at most 0.5 s: HALF_OPEN, stable for 3 s: CLOSED, INFO CLOUD_DETECTOR_RECOVERED

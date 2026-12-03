@@ -61,15 +61,17 @@ def ia368ii_remaps(base: Dict[str, list]) -> Dict[str, list]:
 class ManagerNames(Substitution):
     """The `node_names` of a manager: the YAML list plus the names the strategy appends (012-R71)."""
 
-    def __init__(self, base: List[str], manager: str):
-        self._base, self._manager = list(base), manager
+    def __init__(self, base, manager: str):
+        """`base`: a list of names, or a function of the launch context that returns it (names known at launch)."""
+        self._base, self._manager = base, manager
 
     def describe(self):
         return f'ManagerNames({self._manager})'
 
     def perform(self, context):
         from vacuum_dock import launch_support
-        names = self._base + launch_support.manager_names(decision(context).strategy, self._manager)
+        base = self._base(context) if callable(self._base) else self._base
+        names = list(base) + launch_support.manager_names(decision(context).strategy, self._manager)
         return '[' + ', '.join(names) + ']'
 
 

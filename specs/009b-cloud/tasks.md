@@ -40,11 +40,21 @@ with `PolicyInference.load` directly.
 
 ## Tier C: integration
 
-- [ ] **T937** End-to-end on the local k3d cluster, `scripts/cloud-cycle-e2e.sh`, Jazzy and (if time) Lyrical robot
-  container: the scenario of 009b-R19 with the committed synthetic weights as candidate; first checks the MinIO 304
+- [~] **T937** Partial. End-to-end on the local k3d cluster, Jazzy and (if time) Lyrical robot container: the scenario of 009b-R19 with the committed synthetic weights as candidate; first checks the MinIO 304
   behaviour and the anonymous prefix (fallback in the plan). Result in `deploy/measurements/cloud-cycle-e2e.md`
   (outcomes and counts only, raw logs stay local). Owner: devops (robot launch by ros-dev on request). Depends on:
-  T931, T932, T933, T934, T935. (009b-R19)
+  T931, T932, T933, T934, T935. (009b-R19, 009b-R11b)
+  **Status (2026-12-03).** There is no `scripts/cloud-cycle-e2e.sh`; the driver that exists is `rl/scripts/cloud_cycle_robot.py` (PR #104, test `rl/tests/test_cloud_cycle_robot.py`), which runs the real `vacuum_cloud_sync` classes (spool, `SyncGate`, `run_attempt`, `WeightsFetcher`) at library level against the live broker and weights store. The live rehearsal itself is outside the repository (`demo/`); `deploy/measurements/cloud-cycle-e2e.md` is not tracked here.
+  | Item | State |
+  |---|---|
+  | Library-level run against the k3d cluster (spool, gate on CHARGED, publish, ingestion, approval, download, load) | done in the rehearsal (outside the repo) |
+  | Broker restart (scale to 0 and back) loses no acknowledged event | found in the rehearsal, fixed by PR #115 (PVC `mosquitto-data`), 009b-R11b |
+  | Approval of the candidate | by the override path with a reason: no candidate passed 008-R23 strictly |
+  | ROS `cloud_sync` node (lifecycle, `lifecycle_manager_optional`) in the loop | not done (library level only) |
+  | Docking (the real CHARGED transition) in the loop | not done (the gate was fed modes by the script) |
+  | Lyrical robot container | not done |
+  | Ungraceful broker crash | not tested (R11b limit) |
+  | Report tracked in `deploy/measurements/` | not done |
 
 ## Owner does personally (rl-trainer tasks; agents do not start them)
 
@@ -76,6 +86,7 @@ If spec 008 is cut on 2026-12-01, T938 to T940 are dropped and T937 with the syn
 | 009b-R04 | T930 (gate), T931 (node) |
 | 009b-R07, R08, R09, R10 | T931 |
 | 009b-R11 | T933, T937 |
+| 009b-R11b | T937 |
 | 009b-R12, R13 | T934, T938 |
 | 009b-R14 | T936, T939 |
 | 009b-R15 | T936, T940 |
