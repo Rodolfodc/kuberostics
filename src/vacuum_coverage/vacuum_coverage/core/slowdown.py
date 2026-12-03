@@ -19,7 +19,7 @@ WALL_CLOCK_PARAMS = ('coverage_timeout_s', 'waypoint_timeout_s', 'resume_window_
 # escape_server: every budget and freshness limit is measured on the wall clock (005-R12). The sum
 # primary + fallback stays below default_timeout_s because all scale together; the fallback worst case (a motion at
 # fixed speeds) fits better, not worse, for a factor >= 1. The freshness limits of the node are constants, not scaled.
-ESCAPE_WALL_CLOCK_PARAMS = ('primary_budget_s', 'fallback_budget_s', 'default_timeout_s')
+ESCAPE_WALL_CLOCK_PARAMS = ('primary_budget_s', 'fallback_budget_s', 'default_timeout_s', 'pocket_exit_budget_s')
 
 # stuck_detector: the sampling window and the gaps between samples are measured on the wall clock while the robot
 # moves at the simulator's speed. Not scaled on purpose: cmd_timeout_s (the command comes from wall-clock

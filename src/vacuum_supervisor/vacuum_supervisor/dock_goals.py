@@ -10,9 +10,14 @@ from typing import Optional
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import DockRobot, UndockRobot
 from rclpy.action import ActionClient
+from vacuum_interfaces.action import Escape
+from vacuum_interfaces.msg import StuckEvent
 
-from vacuum_supervisor.dock_rows import DOCK, UNDOCK, silence_expected, undock_server_limit
+from vacuum_supervisor.dock_rows import DOCK, EXIT, UNDOCK, silence_expected, undock_server_limit
 from vacuum_supervisor.feedback_watchdog import FeedbackWatchdog, SERVER_NOT_READY
+
+
+ACTION_PARAMS = {DOCK: 'dock_action', UNDOCK: 'undock_action', EXIT: 'escape_action'}
 
 
 class DockGoals:
@@ -39,6 +44,7 @@ class DockGoals:
         self._clients = {
             DOCK: ActionClient(self._node, DockRobot, p('dock_action').value),
             UNDOCK: ActionClient(self._node, UndockRobot, p('undock_action').value),
+            EXIT: ActionClient(self._node, Escape, p('escape_action').value),          # 012-R80
         }
 
     def cleanup(self) -> None:
@@ -58,6 +64,8 @@ class DockGoals:
                 self._request(DOCK)
             case 'send_undock':
                 self._request(UNDOCK)
+            case 'send_pocket_exit':
+                self._request(EXIT)
             case 'cancel_dock':
                 self.cancel()
             case 'start_dock_retry':
@@ -120,7 +128,7 @@ class DockGoals:
             if waited >= limit:
                 self._pending = None
                 self._counts['dock_server_absent'] += 1
-                action = self._node.get_parameter('dock_action' if kind == DOCK else 'undock_action').value
+                action = self._node.get_parameter(ACTION_PARAMS[kind]).value
                 self._log.error(f'DOCK_SERVER_ABSENT: action {action} not available within {limit:.1f} s '
                                 f'(expected docking_server active in lifecycle_manager_nav or core)')
                 self._node._apply(self._node._machine.on_dock_unavailable(
@@ -133,6 +141,9 @@ class DockGoals:
         if kind == DOCK:
             goal = DockRobot.Goal(use_dock_id=True, dock_id=str(self._node.get_parameter('dock_id').value),
                                   navigate_to_staging_pose=self._navigate)
+        elif kind == EXIT:
+            goal = Escape.Goal(event=StuckEvent(cause=StuckEvent.POCKET_EXIT),
+                               timeout_s=float(self._node.get_parameter('pocket_exit_timeout_s').value))
         else:
             limit = float(self._node.get_parameter('undock_timeout_s').value)
             goal = UndockRobot.Goal(max_undocking_time=undock_server_limit(limit))    # default: 30 s wall
@@ -150,8 +161,7 @@ class DockGoals:
         if not handle.accepted:
             self._log.error(f'{kind} goal rejected by the server')
             self._end_bounds()
-            self._node._apply(self._node._machine.on_dock_result(False, 1, 'goal rejected') if kind == DOCK
-                              else self._node._machine.on_undock_result(False, 1, 'goal rejected'))
+            self._node._apply(self._result_effects(kind, False, 1, 'goal rejected'))
             return
         self._handle = handle
         self._watchdog.feed(time.monotonic())          # the acceptance counts as a sign of life
@@ -171,13 +181,27 @@ class DockGoals:
         self._end_bounds()
         result = wrapped.result
         ok = wrapped.status == GoalStatus.STATUS_SUCCEEDED and bool(result.success)
+        if kind == EXIT:
+            message = str(getattr(result, 'strategy', ''))
+            self._log.info(f'{kind} finished: status {wrapped.status}, success {ok}, '
+                           f'duration {float(result.duration_s):.1f} s')
+            self._node._apply(self._result_effects(kind, ok, 0, message))
+            return
         message = str(getattr(result, 'error_msg', ''))
         code = int(result.error_code)
         self._log.info(f'{kind} finished: status {wrapped.status}, success {ok}, error '
                        f'{code} {dock_error_label(code)} {message!r}')
+        self._node._apply(self._result_effects(kind, ok, code, message))
+
+    def _result_effects(self, kind: str, ok: bool, code: int, message: str):
         machine = self._node._machine
-        self._node._apply(machine.on_dock_result(ok, code, message) if kind == DOCK
-                          else machine.on_undock_result(ok, code, message))
+        match kind:
+            case 'dock':
+                return machine.on_dock_result(ok, code, message)
+            case 'exit':
+                return machine.on_exit_result(ok, message)
+            case _:
+                return machine.on_undock_result(ok, code, message)
 
     # ---------------------------------------------------------------- bounds
     def watch(self, now: float) -> None:

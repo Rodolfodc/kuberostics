@@ -38,9 +38,10 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 from vacuum_interfaces.action import Escape
+from vacuum_interfaces.msg import StuckEvent
 
 from vacuum_coverage.core.escape_script import Command, EscapeConfig
-from vacuum_coverage.core.escape_session import OUTCOMES, EscapeSession, Final, OutcomeStub
+from vacuum_coverage.core.escape_session import OUTCOMES, EscapeSession, Final, OutcomeStub, PocketExitSession
 from vacuum_coverage.core.policy_loader import PolicyHolder
 from vacuum_coverage.core.policy_session import PolicyEscapeSession, policy_config_problems
 from vacuum_coverage.core.policy_stats import PolicyStats
@@ -60,7 +61,7 @@ CONFIG_PARAMS = ('reverse_m', 'rear_clearance_m', 'turn_deg_base', 'turn_deg_ste
                  'max_attempts', 'fallback_forward_m', 'reverse_speed_m_s', 'turn_speed_rad_s',
                  'primary_budget_s', 'fallback_budget_s', 'default_timeout_s', 'front_stop_m',
                  'angle_tolerance_rad', 'distance_tolerance_m', 'range_cap_m', 'max_linear_speed_m_s',
-                 'max_angular_speed_rad_s')
+                 'max_angular_speed_rad_s', 'pocket_exit_m', 'pocket_exit_budget_s')
 DEFAULTS = {f: getattr(EscapeConfig, f) for f in CONFIG_PARAMS}
 STRATEGIES = ('scripted', 'policy')
 
@@ -162,10 +163,12 @@ class EscapeServerNode(LifecycleNode):
     def _new_session(self) -> EscapeSession:
         return EscapeSession(self._config(), self.get_parameter('outcome').value, self._stub(), logger=self._log)
 
-    def _goal_session(self) -> EscapeSession:
+    def _goal_session(self, cause: str = '') -> EscapeSession:
         """The session of one goal: the policy phase when strategy is `policy`, outcome `auto` and valid weights are
         loaded (008-R14), else the scripted escape, with one WARN when the policy was wanted (008-R15). The policy
         object is read once here: a reload never changes the weights under a running goal (`_busy` blocks it)."""
+        if cause == StuckEvent.POCKET_EXIT and self.get_parameter('outcome').value == 'auto':
+            return PocketExitSession(self._config(), 'auto', self._stub(), logger=self._log)     # 012-R81
         if self.get_parameter('outcome').value != 'auto' or self.get_parameter('strategy').value != 'policy':
             return self._new_session()
         with self._lock:
@@ -354,7 +357,7 @@ class EscapeServerNode(LifecycleNode):
         moved = False
         self._braked = True          # nothing commanded yet: no brake owed
         try:
-            session = self._goal_session()
+            session = self._goal_session(goal.event.cause)
             pose, _, _ = self._sense(start)
             grace_end = start + ODOM_GRACE_S
             while pose is None and self._now_s() < grace_end and self.context.ok() and self._active \

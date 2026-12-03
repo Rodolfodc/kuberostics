@@ -92,6 +92,8 @@ class SupervisorNode(LifecycleNode):
         self.declare_parameter('undock_max_attempts', 2)
         self.declare_parameter('undock_retry_delay_s', 3.0)
         self.declare_parameter('undock_timeout_s', 60.0)
+        self.declare_parameter('exit_pocket_enabled', True)        # 012-R80
+        self.declare_parameter('pocket_exit_timeout_s', 30.0)      # 012-R80, scaled by sim_slowdown
         self._dock_requester = dock_requester if dock_requester is not None else self._request_dock_default
         self._dock_client = None
         self._dock_timer = None
@@ -107,7 +109,8 @@ class SupervisorNode(LifecycleNode):
             dock_max_attempts=int(self.get_parameter('dock_max_attempts').value),
             dock_retry_delay_s=float(self.get_parameter('dock_retry_delay_s').value),
             undock_max_attempts=int(self.get_parameter('undock_max_attempts').value),
-            undock_retry_delay_s=float(self.get_parameter('undock_retry_delay_s').value))
+            undock_retry_delay_s=float(self.get_parameter('undock_retry_delay_s').value),
+            exit_pocket=bool(self.get_parameter('exit_pocket_enabled').value))
         self._dock_goals = DockGoals(self)
         self._last_stuck: Optional[StuckEvent] = None
         self._cover_handle = None
@@ -242,7 +245,7 @@ class SupervisorNode(LifecycleNode):
         elif effect.kind == 'send_explore':
             self._pending_explore = True
             self._try_send_explore()
-        elif effect.kind in ('send_dock', 'send_undock', 'cancel_dock', 'start_dock_retry'):
+        elif effect.kind in ('send_dock', 'send_undock', 'send_pocket_exit', 'cancel_dock', 'start_dock_retry'):
             self._dock_goals.execute(effect)
         elif effect.kind == 'send_escape':
             self._send_escape()

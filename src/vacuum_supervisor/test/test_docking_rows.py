@@ -596,3 +596,63 @@ def test_012_R63_an_undock_cancelled_before_any_motion_keeps_the_robot_docked(ho
     assert m.docked
     m.on_mode('IDLE')
     assert kinds(m.on_mode('CLEANING')) == ['send_undock']
+
+
+# ---------------------------------------------------------------- 012-R80: leaving the pocket after the undock
+def exiting(**kw):
+    kw.setdefault('exit_pocket', True)
+    m = docked(**kw)
+    m.on_mode('CHARGED')
+    assert kinds(m.on_mode('CLEANING')) == ['send_undock']
+    return m
+
+
+def test_012_R80_a_successful_undock_sends_the_pocket_exit_before_any_coverage_goal():
+    m = exiting()
+    assert kinds(m.on_undock_result(True, 0, '')) == ['send_pocket_exit']
+    assert m.submode == DOCKING and not m.docked
+    assert m.on_mode('CLEANING') == []                          # republished at 5 Hz: no second goal, no coverage yet
+
+
+@pytest.mark.parametrize('success', [True, False])
+def test_012_R80_the_exit_result_starts_coverage_whatever_its_outcome(success):
+    m = exiting()
+    m.on_undock_result(True, 0, '')
+    assert kinds(m.on_exit_result(success, 'x')) == ['send_cover_room']
+    assert m.submode == COVERING
+    assert m.snapshot()['exit_goals'] == 1 and m.snapshot()['exit_failures'] == (0 if success else 1)
+
+
+def test_012_R80_a_lost_exit_goal_is_cancelled_and_coverage_starts():
+    m = exiting()
+    m.on_undock_result(True, 0, '')
+    assert kinds(m.on_dock_unavailable('FEEDBACK_STALE', 'silent')) == ['cancel_dock', 'send_cover_room']
+    assert m.submode == COVERING
+
+
+def test_012_R80_a_late_exit_result_after_a_cancel_is_ignored():
+    m = exiting()
+    m.on_undock_result(True, 0, '')
+    assert 'cancel_dock' in kinds(m.on_mode('IDLE'))
+    assert m.submode == NONE
+    assert m.on_exit_result(True, '') == []
+
+
+def test_012_R80_a_stuck_event_during_the_exit_starts_no_escape():
+    m = exiting()
+    m.on_undock_result(True, 0, '')
+    assert m.on_stuck() == [] and m.submode == DOCKING
+
+
+def test_012_R80_leaving_cleaning_during_the_exit_cancels_it_and_a_dock_request_is_served():
+    m = exiting()
+    m.on_undock_result(True, 0, '')
+    fx = m.on_mode('AUTODOCKING')
+    assert kinds(fx) == ['cancel_dock', 'send_dock'] and m.submode == DOCKING
+
+
+def test_012_R80_without_the_exit_the_undock_result_starts_coverage_as_before():
+    m = docked()
+    m.on_mode('CHARGED')
+    m.on_mode('CLEANING')
+    assert kinds(m.on_undock_result(True, 0, '')) == ['send_cover_room']
