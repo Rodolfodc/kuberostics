@@ -66,7 +66,7 @@ Two things that surprise people coming from notebooks:
 
 ### 3.1 What one episode looks like
 
-![One episode of EscapeEnv2D](../diagrams/rl-episode.svg)
+![One episode of EscapeEnv2D](../diagrams/render/rl-episode.svg)
 
 Source: `docs/diagrams/rl-episode.mmd`.
 
@@ -147,7 +147,7 @@ Details and the list of what is not modelled: `rl/README.md`.
 
 ## 4. The training algorithm, step by step
 
-![Two-stage training](../diagrams/rl-training-loop.svg)
+![Two-stage training](../diagrams/render/rl-training-loop.svg)
 
 Source: `docs/diagrams/rl-training-loop.mmd`.
 
@@ -267,7 +267,7 @@ With the disc centred on the axle (optimistic footprint) the scripted full seque
 
 ## 6. Export and safe deployment
 
-![Approval, loading and fallback](../diagrams/rl-deploy-gate.svg)
+![Approval, loading and fallback](../diagrams/render/rl-deploy-gate.svg)
 
 Source: `docs/diagrams/rl-deploy-gate.mmd`.
 
@@ -277,7 +277,7 @@ Source: `docs/diagrams/rl-deploy-gate.mmd`.
 |---|---|---|
 | `weights.json` | format `vacuum-escape-policy/1`, obs/action versions, the three layers (`W` rows, `b`, activation), `range_cap_m`, run id, git sha, config hash | `export.py:export_weights` (line 59) |
 | `weights.json.sha256` | `<hex>  weights.json` | `export.py:write_with_sidecar` (line 50) |
-| `golden.json` | 300 observations (half from random-action episodes) with the SB3 logits and argmax | `export.py:write_golden` (line 85) |
+| `golden.json` | 300 observations (every second episode uses random actions) with the SB3 logits and argmax | `export.py:write_golden` (line 85) |
 
 Parity check (`export.py:parity`, line 96): reload with `PolicyInference`, require max logit error at most 1e-4 and the
 same argmax on every row whose top-2 margin is at least 1e-4. In the demo runs the error was about 4e-7 on 300 of 300 rows.
