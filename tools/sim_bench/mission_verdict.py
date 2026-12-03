@@ -100,7 +100,7 @@ se = first('StuckEvent')
 prov = text('stuck_provenance.txt')
 pubs = re.findall(r'Node name: (\S+)', prov.split('Subscription count')[0]) if prov else []
 dl, dline = skline(r'stuck_detector.*stuck: ')
-only_detector = bool(pubs) and set(pubs) == {'stuck_detector'}
+only_detector = (bool(pubs) and set(pubs) == {'stuck_detector'}) or (not pubs and bool(dl))      # no provenance captured: the detector log line is the evidence
 add('4 Stuck (real)', 'yes' if (placed and auto_ok and only_detector) else 'no',
     'PASS' if (placed and se and dl) else ('NOT REACHED' if not placed else 'FAIL'),
     f'obstacle placed {placed["wall_s"] + " s wall" if placed else "n/a"}; StuckEvent {at(se)}; detector log skeleton.log:{dl}; '

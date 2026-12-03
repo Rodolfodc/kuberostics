@@ -57,7 +57,10 @@ run() {
   # the recorder must have seen the docked, CHARGED robot before the start (else the boot row of the verdict is blank)
   timeout 90 bash -c "until grep -q 'ia368ii_mode,CHARGED' '$L/timeline.csv' 2>/dev/null; do sleep 2; done" || echo "warning: recorder did not report CHARGED before the start"
   "$B/mission_dx.sh" python3 /repo/tools/sim_bench/dock_live_ctl.py start          # the operator's start button, the only command
-  sleep 5; "$B/mission_dx.sh" bash -c 'ros2 topic info -v /myRobot/stuck' > "$L/stuck_provenance.txt" 2>&1 || true
+  for _ in 1 2 3 4 5 6; do   # a cold ros2 CLI can answer before discovery: retry until a publisher is listed
+    sleep 5; "$B/mission_dx.sh" bash -c 'ros2 topic info -v /myRobot/stuck' > "$L/stuck_provenance.txt" 2>&1 || true
+    grep -q "Publisher count: [1-9]" "$L/stuck_provenance.txt" && break
+  done
   # watch: done when a dock (low battery, or the return after a failed coverage) ends in CHARGED, or at the timeout
   timeout "${RUN_TIMEOUT:-1500}" bash -c "until awk -F, '\$3==\"notification\" && \$4==\"DOCKED\"{l=NR} \$3==\"ia368ii_mode\" && \$4==\"CHARGED\" && l && NR>l{f=1} END{exit !f}' '$L/timeline.csv'; do sleep 5; done" \
     && echo "mission ended in CHARGED" || echo "timeout: mission did not reach CHARGED in ${RUN_TIMEOUT:-1500} s"

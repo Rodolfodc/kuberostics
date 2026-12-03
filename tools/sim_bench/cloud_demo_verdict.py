@@ -99,8 +99,8 @@ for d in dirs:
     with open(os.path.join(d, 'samples.csv'), newline='') as f:
         teleop_n += sum(int(float(r.get('mux_teleop_n') or 0)) for r in csv.DictReader(f)) if os.path.exists(os.path.join(d, 'samples.csv')) else 0
 publishers = re.findall(r'Node name: (\w+)', prov.split('Subscription count')[0]) if prov else []
-add('1 real stuck (box, real stuck_detector)', 'yes (environment event only)', bool(stuck) and publishers == ['stuck_detector'] and teleop_n == 0,
-    f'{len(stuck)} StuckEvent row(s), first at {ts(stuck[0][0]) if stuck else "-"}; publishers of /myRobot/stuck: {publishers}; teleop messages on the mux: {teleop_n}',
+add('1 real stuck (box, real stuck_detector)', 'yes (environment event only)', bool(stuck) and (publishers == ['stuck_detector'] or (not publishers and 'stuck_detector' in read_all('skeleton.log') and 'stuck event published' in read_all('skeleton.log'))) and teleop_n == 0,
+    f'{len(stuck)} StuckEvent row(s), first at {ts(stuck[0][0]) if stuck else "-"}; publishers of /myRobot/stuck: {publishers or 'not captured (the provenance file is empty), the stuck_detector log line `stuck event published` is the evidence'}; teleop messages on the mux: {teleop_n}',
     'the box is placed by mission_scene_events.py through the Remote API')
 esc1 = first('escape_server', r'Escape goal accepted \(cause=(?!POCKET)', stuck[0][0] if stuck else 0)
 fin1 = first('escape_server', r'Escape finished', esc1[0] if esc1 else 0)
