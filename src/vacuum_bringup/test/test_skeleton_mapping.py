@@ -24,7 +24,7 @@ def context_with(**arguments):
     context = LaunchContext()
     context.launch_configurations.update({'mapping': 'false', 'map_file': '', 'map_tf': 'false',
                                         'dock_strategy': 'ia368ii', 'beacon': 'ia368ii', 'nav': 'false',
-                                        'with_sequencer': 'false', **arguments})
+                                        'with_sequencer': 'false', 'slam_params_file': '', **arguments})
     return context
 
 
@@ -53,6 +53,16 @@ def test_003_R26_the_include_leaves_the_manager_to_the_skeleton(skeleton):
     assert include.condition.evaluate(context) is True
     arguments = {text(k, context): text(v, context) for k, v in include.launch_arguments}
     assert arguments['with_manager'] == 'false' and arguments['sim_slowdown'] == '5.0'
+
+
+def test_003_R05_slam_params_file_is_declared_empty_and_forwarded(skeleton):
+    declared = {e.name: e for e in skeleton.generate_launch_description().entities
+                if isinstance(e, DeclareLaunchArgument)}
+    assert text(declared['slam_params_file'].default_value, LaunchContext()) == ''
+    context = context_with(mapping='true', map_name='', maps_dir='', sim_slowdown='5.0', slam_params_file='/p/x.yaml')
+    include = mapping_include(skeleton, context)
+    arguments = {text(k, context): text(v, context) for k, v in include.launch_arguments}
+    assert arguments['slam_params_file'] == '/p/x.yaml'
 
 
 @pytest.mark.parametrize('mapping,map_file,added', [

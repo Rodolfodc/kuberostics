@@ -80,10 +80,20 @@ def _params():
         return yaml.safe_load(f)['slam_toolbox']['ros__parameters']
 
 
-def test_003_R05_a_scan_is_processed_during_an_in_place_turn():
-    # measured in the simulator: with 0.2 m no scan is processed while the robot turns, and the first one after the
-    # turn faces away from the graph and the matcher returns the edge of its window (map -> odom yaw 0.366)
-    assert _params()['minimum_travel_distance'] <= 0.02
+def test_003_R05_scans_are_added_every_5_cm_of_travel():
+    # simulator, 3 routes: 0.2 m gives a yaw jump of 0.366 at the first turn (no scan during the turn); 0.02 m and
+    # 0.05 m both pass, 0.05 m with the smaller yaw range (0.059 against 0.097) and a closed loop on
+    assert _params()['minimum_travel_distance'] == 0.05
+
+
+def test_003_R05_loop_closing_is_off_until_it_is_validated():
+    # the only diverging long run (3.07 m step at t+665 s) had it on
+    assert _params()['do_loop_closing'] is False
+
+
+def test_003_R05_the_correlation_window_exceeds_the_0_25_m_step_seen_in_every_long_run():
+    # the step is half of the 0.5 m window: the matcher hit its edge
+    assert _params()['correlation_search_space_dimension'] >= 1.0
 
 
 def test_003_R05_scan_buffer_and_loop_chain_cover_the_same_distance_as_at_a_spacing_of_0_2_m():

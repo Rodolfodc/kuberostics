@@ -427,7 +427,7 @@ parameters:
     map_file: {type: string, default: "", requirement: 003-R06, note: "empty = SLAM mode (slam_toolbox + map_saver); a map YAML = map_server"}
     map_name: {type: string, default: "", requirement: 003-R07, note: "empty = stem of map_file, else house"}
     maps_dir: {type: string, default: "", requirement: 003-R07, note: "empty = directory of map_file, else ./maps; resolved to an absolute path"}
-    sim_slowdown: {type: double, default: 1.0, requirement: 003-R05, note: "> 0; slam_toolbox transform_timeout = max(1.0, 0.2 f) s, minimum_time_interval = 0.5 f s, map_update_interval = 2 f s (wall time)"}
+    sim_slowdown: {type: double, default: 1.0, requirement: 003-R05, note: "> 0; slam_toolbox transform_timeout = max(1.0, 0.2 f) s, minimum_time_interval = 0.1 f s, map_update_interval = 2 f s (wall time)"}
     use_sim_time: {type: bool, default: false, requirement: 003-R05, note: "the bridges publish no /clock"}
     slam_params_file: {type: string, default: "", note: "empty = vacuum_mapping/config/slam_toolbox.yaml (odom_frame my_robot_odom, base_frame base_footprint so that map -> odom stays planar)"}
     with_manager: {type: bool, default: true, requirement: 003-R26, note: "stand-alone lifecycle_manager_core for the mapping nodes; the skeleton passes false"}
@@ -656,6 +656,7 @@ parameters:
     map_file: {type: string, default: "", requirement: 003-R06, note: "forwarded to mapping_launch; refused without mapping:=true"}
     map_name: {type: string, default: "", requirement: 003-R07, note: "forwarded to mapping_launch"}
     maps_dir: {type: string, default: "", requirement: 003-R07, note: "forwarded to mapping_launch"}
+    slam_params_file: {type: string, default: "", requirement: 003-R05, note: "forwarded to mapping_launch; empty = the packaged slam_toolbox.yaml"}
     real_coverage: {type: bool, default: false, requirement: 005-R26, note: "real coverage_server of vacuum_coverage (coverage_launch with autostart false, same node name under lifecycle_manager_core) instead of the stub"}
     sim_slowdown: {type: double, default: 1.0, note: "must be >= 1.0 in this launch (the supervisor escape_timeout_s is always computed from it and refuses a smaller factor; the launch fails otherwise); forwarded to mapping_launch (with mapping), nav_launch (with nav), coverage_launch (with real_coverage or real_nodes) and stuck_escape_launch (with real_nodes), and scales the supervisor escape_timeout_s; also scales the dock bounds of the supervisor and strategy and the beam_hold_s of my_robot_charging_base_node (012-R24, R34); NOT scaled: the sequencer timeouts, the twist_mux input timeouts, the wheel bridge cmd_timeout, the supervisor feedback_stale_s, nav_cancel_s, escape_server_wait_s and dock_request_timeout_s, the stub nodes and the detection selector thresholds"}
     real_nodes: {type: bool, default: false, requirement: 005-R26, note: "real escape_server and stuck_detector of vacuum_coverage (stuck_escape_launch with autostart false, same node names under lifecycle_manager_core) instead of the stubs; implies real_coverage"}
