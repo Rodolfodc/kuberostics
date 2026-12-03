@@ -188,7 +188,7 @@ flowchart LR
 
 ## 4. Cloud and asynchronous cycle (spec 009b)
 
-Code for `cloud_sync`, the ingestion, trap generator and approval services, the training and twin jobs and the `escape_server` policy loader is on `main`; no end-to-end run of this cycle is recorded here (T937). The default escape strategy stays `scripted`; `strategy: policy` is opt-in. The approval dashboard binds `eval.json` to the weights by sha256, issues single-use expiring form tokens and needs a reason for a manual override (PR #105, #106).
+Code for `cloud_sync`, the ingestion, trap generator and approval services, the training and twin jobs and the `escape_server` policy loader is on `main`; a library-level rehearsal of the cycle against the local cluster was run (driver `rl/scripts/cloud_cycle_robot.py`, PR #104; the report is not tracked here), without the ROS `cloud_sync` node and without docking (T937 is partial, see `specs/009b-cloud/tasks.md`). The default escape strategy stays `scripted`; `strategy: policy` is opt-in. The approval dashboard binds `eval.json` to the weights by sha256, issues single-use expiring form tokens and needs a reason for a manual override (PR #105, #106).
 
 Stuck events are spooled on the robot and go up only at the dock (CHARGED), ingestion stores and indexes them, the trap generator (and the optional LLM agent, spec 009c) fill the trap pool, the owner's training Job produces a candidate, the 2D digital twin evaluates it on held-out traps (D-33), the dashboard approves a passing candidate, and `cloud_sync` downloads the weights with a conditional request and drops them as a file that `escape_server` loads under its own CHARGED gate (D-32). Source: `docs/diagrams/a4-cloud-async-cycle.mmd`.
 
@@ -470,7 +470,7 @@ Deployment view and the main sequences as built, with planned parts in grey. Sou
 | End of cleaning, docking, sync (sync planned) | `docs/diagrams/built-so-far-seq4-dock-sync.mmd` | `docs/diagrams/render/built-so-far-seq4-dock-sync.svg` |
 | Ordered shutdown | `docs/diagrams/built-so-far-seq5-shutdown.mmd` | `docs/diagrams/render/built-so-far-seq5-shutdown.svg` |
 
-Refreshed 2026-12-03 for docking, the escape policy and `cloud_sync`; `built-so-far-tooling.mmd` is a snapshot of 2026-11-24 and was not refreshed. SLAM stays planned (PR #95 is open).
+Refreshed 2026-12-03 for docking, the escape policy and `cloud_sync`; `built-so-far-tooling.mmd` is a snapshot of 2026-11-24 and was not refreshed. SLAM (PR #95) is merged but the diagrams still draw it as planned; they were not redrawn.
 
 ## 12. Docking sequence (spec 012)
 
