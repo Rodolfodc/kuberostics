@@ -64,8 +64,9 @@ def add(stage, autonomous, verdict, evidence, defect='-'):
 ln, _ = skline('ALL_ACTIVE')
 sm0 = sm[0] if sm else {}
 m0 = first('ia368ii_mode')
-add('1 Boot', 'yes' if ln else 'no', 'PASS' if ln and m0 and m0['value'] == 'CHARGED' else 'FAIL',
-    f'ALL_ACTIVE skeleton.log:{ln}; first IA368II mode {m0["value"] if m0 else "n/a"}, battery {sm0.get("battery")}', '-')
+b0 = next((r['battery'] for r in sm if float(r['battery']) >= 0), 'n/a')
+add('1 Boot', 'yes' if ln else 'no', 'PASS' if ln and ((m0 and m0['value'] == 'CHARGED') or (sm0 and float(sm0.get('battery', -1)) >= 0.99 and sm0.get('submode', '').startswith('CHARGED'))) else 'FAIL',
+    f'ALL_ACTIVE skeleton.log:{ln}; first IA368II mode {m0["value"] if m0 else "n/a"}, battery {b0}', '-')
 
 # 2 undock
 ud = [r for r in tl if r['kind'] == 'undock_status']
@@ -82,9 +83,10 @@ dist = 0.0
 for a, b in zip(sm, sm[1:]):
     dist += ((float(b['world_x']) - float(a['world_x'])) ** 2 + (float(b['world_y']) - float(a['world_y'])) ** 2) ** 0.5
 coverfail = first('cover_status', lambda r: 'ABORTED' in r['value'])
-add('3 Coverage', 'yes' if auto_ok else 'no (teleop seen)', 'PASS' if cov and len(wp) >= 2 else 'FAIL',
+cov_ok = bool(cov) and not coverfail and len(wp) >= 1
+add('3 Coverage', 'yes' if auto_ok else 'no (teleop seen)', 'PASS' if cov_ok else 'FAIL',
     f'COVERING from {at(cov)}; {len(wp)} nav goals sent; {dist:.1f} m driven in total' +
-    (f'; goal ABORTED at {at(coverfail)}' if coverfail else ''), 'D3' if not (cov and len(wp) >= 2) else '-')
+    (f'; goal ABORTED at {at(coverfail)}' if coverfail else ''), '-' if cov_ok else 'D3 (first waypoint fails in the pocket)')
 
 # 4 real stuck
 placed = next((r for r in sc if r['event'] == 'obstacle_placed'), None)
@@ -118,7 +120,7 @@ add('6 Low battery -> return to dock', 'yes' if (low and auto_ok) else 'no',
 
 # 7 charging
 chg = first('charging', lambda r: r['value'] == 'True')
-full = first('ia368ii_mode', lambda r: r['value'] == 'CHARGED' and low is not None and float(r['wall_s']) > float(low['wall_s']))
+full = first('ia368ii_mode', lambda r: r['value'] == 'CHARGED' and docked is not None and float(r['wall_s']) > float(docked['wall_s']))
 add('7 CHARGING -> CHARGED', 'yes' if (chg and auto_ok) else 'no', 'PASS' if (chg and full) else ('NOT REACHED' if not chg else 'FAIL'),
     f'charging flag {at(chg)}; CHARGED {at(full)}', '-')
 

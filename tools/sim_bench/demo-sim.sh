@@ -10,7 +10,7 @@
 #   demo-sim.sh up         sim start, scene, map, container (builds it once, ~6 min); ends with the simulation paused
 #   demo-sim.sh stack      (re)start the ROS stack on the docked robot, resume the simulation, recorder on (env RUN, default demo)
 #   demo-sim.sh run        `start`, timed scene events (env OBSTACLE=0 skips the box), wait for CHARGED after the low-battery dock
-#                          (env RUN_TIMEOUT wall seconds, default 1500), then the verdict table (logs_$RUN/verdict.md)
+#                          or after any dock (env RUN_TIMEOUT wall seconds, default 1500), then the verdict table (logs_$RUN/verdict.md)
 #   demo-sim.sh verdict    verdict table of the last run again
 #   demo-sim.sh status     timeline tail
 #   demo-sim.sh stop       stop the container and the simulator started by tools/sim.sh (own PID only)
@@ -45,10 +45,12 @@ stack() {
 verdict() { python3 "$B/mission_verdict.py" "$L"; }
 run() {
   [[ "${OBSTACLE:-1}" == "0" ]] || { python3 "$B/mission_scene_events.py" "$L" > "$L/scene_events.log" 2>&1 & }
+  # the recorder must have seen the docked, CHARGED robot before the start (else the boot row of the verdict is blank)
+  timeout 90 bash -c "until grep -q 'ia368ii_mode,CHARGED' '$L/timeline.csv' 2>/dev/null; do sleep 2; done" || echo "warning: recorder did not report CHARGED before the start"
   "$B/mission_dx.sh" python3 /repo/tools/sim_bench/dock_live_ctl.py start          # the operator's start button, the only command
   sleep 5; "$B/mission_dx.sh" bash -c 'ros2 topic info -v /myRobot/stuck' > "$L/stuck_provenance.txt" 2>&1 || true
-  # watch: done when the low-battery dock ends in CHARGED, or at the timeout
-  timeout "${RUN_TIMEOUT:-1500}" bash -c "until awk -F, '\$3==\"notification\" && \$4==\"BATTERY_LOW_DOCK\"{l=NR} \$3==\"ia368ii_mode\" && \$4==\"CHARGED\" && l && NR>l{f=1} END{exit !f}' '$L/timeline.csv'; do sleep 5; done" \
+  # watch: done when a dock (low battery, or the return after a failed coverage) ends in CHARGED, or at the timeout
+  timeout "${RUN_TIMEOUT:-1500}" bash -c "until awk -F, '\$3==\"notification\" && \$4==\"DOCKED\"{l=NR} \$3==\"ia368ii_mode\" && \$4==\"CHARGED\" && l && NR>l{f=1} END{exit !f}' '$L/timeline.csv'; do sleep 5; done" \
     && echo "mission ended in CHARGED" || echo "timeout: mission did not reach CHARGED in ${RUN_TIMEOUT:-1500} s"
   jobs -p | xargs -r kill 2>/dev/null || true          # only the scene-events job this shell started
   verdict
