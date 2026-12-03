@@ -1,7 +1,7 @@
 %% Perception and offload (spec 009a). Robot side as built: detection.launch.py (offload, with_projector, autostart), its own lifecycle_manager_optional. Transport: zenoh-bridge-ros2dds with the R19 allow-list is an assumption (Q-06 awaits the project owner). SLAM is not integrated yet (map_tf.launch.py static fallback).
 flowchart LR
   subgraph CLOUD["K3s (local k3d)"]
-    DC["detector_cloud<br/>yolo11x planned, yolo11n measured on CPU<br/>Deployment + livenessProbe (no readinessProbe)"]
+    DC["detector_cloud<br/>yolo11x planned, yolo11n measured on CPU<br/>Deployment + livenessProbe + readinessProbe (marker file after activate)"]
   end
 
   subgraph ROBOT["Robot"]

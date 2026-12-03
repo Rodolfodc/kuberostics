@@ -142,7 +142,7 @@ Only the compressed RGB image goes up to the cloud. Depth and TF stay on the rob
 ```mermaid
 flowchart LR
   subgraph CLOUD["K3s (local k3d)"]
-    DC["detector_cloud<br/>yolo11x planned, yolo11n measured on CPU<br/>Deployment + livenessProbe (no readinessProbe)"]
+    DC["detector_cloud<br/>yolo11x planned, yolo11n measured on CPU<br/>Deployment + livenessProbe + readinessProbe (marker file after activate)"]
   end
 
   subgraph ROBOT["Robot"]
@@ -283,7 +283,7 @@ Hysteresis: opening threshold (1.5 s) different from the closing one (0.5 s held
 stateDiagram-v2
   direction LR
   [*] --> CLOSED: offload on
-  CLOSED --> OPEN: no cloud response<br/>with age ≤ 1.5 s for 1.5 s<br/>(Notification WARN)
+  CLOSED --> OPEN: no cloud response<br/>with age ≤ 0.67 s for 1.5 s<br/>(Notification WARN)
   OPEN --> HALF_OPEN: cloud response<br/>with age ≤ 0.5 s
   HALF_OPEN --> OPEN: cloud response<br/>with age > 0.5 s
   HALF_OPEN --> CLOSED: 3 s in a row with<br/>responses ≤ 0.5 s<br/>(Notification INFO)
@@ -312,14 +312,14 @@ flowchart TB
   MARK -->|yes| PUB["Publish on<br/>/myRobot/perception/detections"]
   PUB --> UPD(["watermark = header.stamp"])
 
-  TICK(["10 Hz timer"]) --> SIL{"CLOSED and no cloud response<br/>with age ≤ 1.5 s for 1.5 s?"}
+  TICK(["10 Hz timer"]) --> SIL{"CLOSED and no cloud response<br/>with age ≤ 0.67 s for 1.5 s?"}
   SIL -->|yes| OPENS(["Change to OPEN<br/>Notification WARN"])
   SIL -->|no| STAT(["Publish OffloadStatus at 1 Hz"])
 ```
 
 ## 8. Flow: failure and recovery
 
-The test that kills the Pod (`tools/chaos/kill_detector.sh`): circuit opening, fallback to the local detector, late responses dropped by age and duplicates dropped by the watermark. There is no Kubernetes `readinessProbe`; the selector decides when the cloud is healthy again (HALF_OPEN, then CLOSED after `stable_window_s`). Measured once locally on Jazzy (`deploy/measurements/local-offload-chaos.md`): time to OPEN 1.47 to 2.52 s, so 009a-R15 (2.0 s) is not met in one of five kills.
+The test that kills the Pod (`tools/chaos/kill_detector.sh`): circuit opening, fallback to the local detector, late responses dropped by age and duplicates dropped by the watermark. The manifest has a `readinessProbe` (marker file written after configure and activate; the Jazzy run predates it), and the selector still decides when the cloud is healthy again (HALF_OPEN, then CLOSED after `stable_window_s`). Measured once locally on Jazzy (`deploy/measurements/local-offload-chaos.md`): time to OPEN 1.47 to 2.52 s, so 009a-R15 (2.0 s) is not met in one of five kills.
 
 ```mermaid
 sequenceDiagram
@@ -338,7 +338,7 @@ sequenceDiagram
   SEL->>HMI: Notification WARN CLOUD_DETECTOR_DOWN
   DL->>SEL: detections/local (hot standby, forwarded from OPEN on)
   Note over SEL: the robot keeps cleaning<br/>orchestrator mode must not change (not verified in the local run)
-  K8S->>DC: Deployment recreates the Pod (about 32 s, livenessProbe only, no readinessProbe)
+  K8S->>DC: Deployment recreates the Pod (about 32 s, the manifest has a readinessProbe and the Jazzy run had none)
   DC->>SEL: late responses about old photos
   Note over SEL: age > max_age_s → dropped_stale
   DC->>SEL: response with age ≤ close_threshold_s 0.5 s

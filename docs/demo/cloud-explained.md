@@ -100,7 +100,7 @@ Source: `docs/diagrams/cloud-cycle-seq.mmd`.
 | Download | on the next `CHARGED` attempt: `GET` with `If-None-Match: <stored ETag>`. `304` changes nothing. `200`: also fetch `<url>.sha256`, check hash and `format` = `vacuum-escape-policy/1`, write temp files, fsync, rename weights then sidecar, ETag file last | `vacuum_cloud_sync/weights.py` | unit-tested; rehearsal: first download, then `not_modified` (304) |
 | Hand-off | the file at `policy_path` is all there is (D-32): no service, no topic. `escape_server` reads it only with `strategy:=policy`, only while the mode is `CHARGED` and no goal is running, and keeps old weights if a file is rejected | `escape_server_node.py` (`PolicyHolder`) | unit-tested; the live load on a robot was **not** run in the rehearsal |
 
-Default `strategy` is `scripted`, so on a default launch no weights file is ever read.
+Default `strategy` is `scripted`, so on a default launch no weights file is ever read. The checks along this path are in section 13.
 
 ## 5. Components
 
@@ -297,6 +297,83 @@ inference-time measurements were never made.
 | k3d, K3s | local Kubernetes in Docker, cluster `kuberostics` |
 | NodePort | Service type that exposes a port on the cluster node (31883, 30900, 30448) |
 | Terraform `local` module | `infra/`, declares the cluster resources; `aws` module is not built |
+
+## 13. How the data from the cloud is verified against the robot (and the reverse)
+
+![Weights verification chain](../diagrams/render/cloud-weights-verification.png)
+
+Source: `docs/diagrams/cloud-weights-verification.mmd`. Evidence label for the whole section: read from the code and its
+pytest files; not run live by the author (not verified here), except what section 8 lists from the rehearsal.
+
+**The one sentence to remember:** the robot does **not** rerun parity or performance. It checks format, integrity and
+consistency of a file. Quality is judged by the twin Job and by the human.
+
+### 13.1 Cloud to robot: four checks, in order
+
+| # | Check | Who and where (open this) | What exactly is checked | If it fails |
+|---|---|---|---|---|
+| a | Twin Job: parity and performance | `rl/scripts/twin_job.py`: `evaluate_candidate`, `check_parity`; `rl/escape_rl/export.py`: `parity`; `rl/escape_rl/cloud.py`: `require_golden_rows`, `verdict`, constant `MIN_GOLDEN_ROWS` = 200 | `parity` reloads the weights with the robot's pure-numpy `PolicyInference` and compares its logits with `golden.json`, the logits the torch (SB3) network produced at export (`write_golden`): max error at most 1e-4 and the same argmax on every row that is not a near tie. `require_golden_rows` makes parity not ok with fewer than 200 rows. `verdict` then applies 008-R23 on the held-out traps: policy `success_rate` and `free_after_rate` not below `script_primary` on the same episodes, and parity ok. No `golden.json` gives parity `None`, reported as "parity was not checked", which fails | `eval.json` has `pass: false` with the reasons; a candidate whose weights the robot code would reject stops the Job (`_policy` raises `JobError`) |
+| b | Approval dashboard: integrity and binding | `deploy/cloud/approval/approval_core.py`: `load_candidate`, `_check_pair`, `_check_eval`, `approve`, `approve_override`; `web.py`: `Dashboard.token`, `_checked` | `_check_pair` repeats the robot's own test: sha256 of the weights equals the sidecar, JSON object, `format` = `vacuum-escape-policy/1`. `_check_eval` needs a boolean `pass` and a well-formed `sha256`. `Candidate.mismatch`: `eval.json` must name exactly these weights. `approve` only when `pass` is true and no mismatch; otherwise `approve_override` with a non-empty reason (at most 500 characters), a WARN, and `approved/escape_policy.json.override.json`. The form token is single use, expires after 15 minutes and is an HMAC over run id, weights sha256 and eval sha256, so the form cannot be pointed at other content | refused with HTTP 409 and a message; nothing is copied. A candidate with no readable `eval.json` cannot be approved at all |
+| c | Robot `cloud_sync`: transfer integrity | `src/vacuum_cloud_sync/vacuum_cloud_sync/weights.py`: `WeightsFetcher.fetch`, `_check`, `_write`, `_stored_etag` | conditional `GET` with `If-None-Match` (`304` changes nothing); on `200` also `GET <url>.sha256`; `_check`: sha256 of the body equals the first token of the sidecar, body is JSON, `format` = `vacuum-escape-policy/1`. `_write`: temporary files in the same directory, fsync, `os.replace` weights, then sidecar, then the ETag file last (without an ETag it deletes the old one, so a stale ETag can never answer `304` for different content). It never loads or interprets the weights | `rejected` or `failed`: nothing written, stored ETag kept, counted in telemetry (`weights_rejected`) |
+| d | Robot `escape_server`: gate, parse, swap, run | `src/vacuum_coverage/vacuum_coverage/core/policy_loader.py`: `PolicyHolder.poll`; `core/escape_policy.py`: `LoadGate.decide`, `PolicyInference.load`, `_parse`, `_check_matrix`, `logits`; `core/policy_session.py`: `PolicyEscapeSession` | see 13.2 | keeps the weights already loaded; a policy error during a goal falls back to the scripted sweep |
+
+### 13.2 Step d in detail (what the robot code itself enforces)
+
+| Order | Rule | Function |
+|---|---|---|
+| 1 | no `policy_path`, or last mode is not `CHARGED`: skip | `PolicyHolder.poll`, `LoadGate.decide` |
+| 2 | check is due only on entering `CHARGED` and then every `policy_check_period_s` | `PolicyHolder.on_mode`, `poll` |
+| 3 | a goal is running: skip **without even hashing the file**; stays due and retries after the goal | `PolicyHolder.poll` |
+| 4 | file missing or unreadable: reject (logged once) | `LoadGate.decide` (`reject`) |
+| 5 | file sha256 equals the loaded one: skip ("weights unchanged") | `LoadGate.decide` |
+| 6 | otherwise load into a **fresh** `PolicyInference` (the held one is never mutated) | `PolicyHolder.poll` with `factory` |
+| 7 | sidecar `<path>.sha256` required (a missing one rejects), exactly 64 lowercase hex, must equal the file's sha256 | `PolicyInference.load` |
+| 8 | valid JSON object, `format` = `vacuum-escape-policy/1`, `obs_version`, `n_obs`, `n_actions`, `action_table_version` equal to the robot's constants | `PolicyInference._parse` (`_REQUIRED_INT_FIELDS`) |
+| 9 | `range_cap_m` positive, finite and equal to what the robot expects (`RANGE_CAP_M` = 2.0, passed as `expected_range_cap_m`); `n_sectors` = 30 | `_parse` |
+| 10 | layers: each with `W`, `b`, `activation`; `W` 2-D, `b` 1-D, first layer takes 43 inputs (`N_OBS`), each layer's input width equals the previous output width, the last layer has 8 outputs (`N_ACTIONS`); every value finite (`_check_matrix`) | `_parse`, `_check_matrix` |
+| 11 | swap only on success, under the lock, asking `goal_running()` **again** right before the swap; a goal that slipped in during the read discards the load and stays due | `PolicyHolder.poll` |
+| 12 | on rejection: WARN, `rejects` counted, loaded weights kept; the same bad file is counted and logged once | `PolicyHolder._reject` |
+| 13 | at run time `logits()` raises `PolicyError` for a wrong observation size or a non-finite output | `PolicyInference.logits` |
+| 14 | any exception in the observation builder or the policy, a missing scan, or a used-up primary budget abandons the policy phase and starts the fallback sweep on the same step | `PolicyEscapeSession._auto_step`, `_abandon` |
+
+The weights are read only with `strategy:=policy`; with the default `scripted` no file is read and no mode subscription
+exists (`escape_server_node.py`). The speed limits still apply: `PolicyEscapeSession` clips every command to
+`max_linear_speed_m_s` and `max_angular_speed_rad_s`, and `policy_config_problems` fails configure if the action table
+exceeds them.
+
+### 13.3 Robot to cloud: what is checked on the way up
+
+| Where | Check | Function |
+|---|---|---|
+| Robot, before the spool | each record gets a fresh `uuid4` hex `event_id`; non-finite or non-positive scan ranges are written as JSON `null` (JSON has no `inf` or NaN); `robot_id` and `robot` must match their patterns; input the schema would reject raises `ValueError` | `vacuum_cloud_sync/payload.py`: `event_record`, `encode_ranges`, `valid_robot_id`, `valid_robot` |
+| Robot spool | bounded to 500 records (oldest dropped and counted); a record leaves only after its PUBACK; a torn last line after a crash is skipped | `vacuum_cloud_sync/spool.py`: `Spool.append`, `ack`; `sync_job.run_attempt` |
+| Broker | ACL: publish only under `vacuum/<username>/` | `deploy/cloud/init/mosquitto-acl.conf` |
+| Ingestion | payload at most 256 KiB, UTF-8 JSON, valid against `stuck_event.v1.schema.json`, topic robot id equals payload `robot_id`; failures go to `stuck-rejected/<uuid>.json` with the errors; a duplicate `event_id` is counted as `duplicates` and changes nothing | `deploy/cloud/ingestion/ingest_core.py`: `handle`; `ingest.py` (`jsonschema.Draft202012Validator`) |
+| Trap generator | skips and counts: `unknown_robot` (no laser offset), `no_scan_meta` (null angle metadata), `few_beams` (fewer than `MIN_BEAMS` = 5 usable beams after the radius and range filters), `invalid` (fails the trap schema); idempotent by `trap_id` | `deploy/cloud/trap_generator/traps_core.py`: `event_to_trap`, `run` |
+
+### 13.4 Impact on the robot
+
+| Situation | Effect on the robot |
+|---|---|
+| Weights truncated or corrupted in transfer | `WeightsFetcher._check` rejects (sha256 mismatch); nothing written; old file and ETag kept |
+| Approved pair is fine but the sidecar is missing or not 64 hex | `cloud_sync` rejects it (sidecar HTTP status or mismatch); if a file reached `policy_path` anyway, `PolicyInference.load` rejects it |
+| Weights are valid JSON but a different network shape (for example 42 inputs) | `_parse` rejects; loaded weights kept; WARN, `rejects` counted |
+| `range_cap_m` differs from the robot's | `_parse` rejects ("the caller expects 2.0") |
+| Weights contain NaN or Infinity | `_check_matrix` rejects at load; a non-finite output at run time raises in `logits` and the goal falls back to the sweep |
+| New valid weights arrive while a goal is running | not read until the goal ends; a goal never sees the weights change under it |
+| New weights arrive while cleaning (mode CLEANING) | not read; loaded only after the mode is `CHARGED` (Art. VII) |
+| Valid, well-formed weights that behave badly | **not caught by the robot.** Only the twin Job (008-R23) and the human gate stand before this; at run time the budget and the fallback sweep bound the damage |
+| Network or cloud down | no download; the last file stays in use; scripted escape if none |
+| Event with all scan beams invalid | uploaded with `null` ranges, then skipped by the trap generator as `few_beams`; the robot is not affected |
+
+### 13.5 Honest limit
+
+The sha256 **binds** an evaluation to weights (`eval.json` names the weights it evaluated, the dashboard refuses a
+mismatch) and detects corruption. It does **not authenticate** them: the sidecar travels beside the weights, so anyone
+who can write to `candidates/` or `approved/` can write a consistent weights, sidecar and `eval.json`. Parity and
+quality are also only as good as the 2D model (`eval.json` carries the limit text: "2D model not calibrated"). What
+stands between a forged file and the robot is the access control of the bucket and the human approver, not a signature.
+Signing the weights is not implemented.
 
 ## Related
 
