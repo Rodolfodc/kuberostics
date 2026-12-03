@@ -10,6 +10,8 @@ Spec-driven project (final project of IA368II, FEEC/UNICAMP: autonomous vacuum r
 - **Modules:** `vacuum_coverage` (coverage, stuck detection, scripted escape, escape-policy toolbox), `vacuum_stubs` (still the skeleton default), `vacuum_mapping` (cores, `room_segmenter`, `exploration_server`; `mapping.launch.py`, `skeleton.launch.py mapping:=true`: SLAM via `slam_toolbox` with loop closing off, or a saved map via `map_file`; limits in `vacuum_mapping/README.md`), `vacuum_grid`, `vacuum_detection` (`detector`, `detection_selector`, `image_throttle`, `projector`), `vacuum_dock` (spec 012: pluggable dock strategy behind the Nav2 `dock`/`undock` actions), `vacuum_sim_bridge` (D-27, plus the simulated charging-base beacon `my_robot_charging_base_node` and the `dock.*` robot profile block of spec 012), `vacuum_cloud_sync` (spec 009b, robot side).
 - **Outside `src/`:** `rl/` (2D escape training, evaluation, cloud Jobs; not checked in CoppeliaSim, see `rl/README.md`), `docker/` (jazzy, lyrical, detector), `deploy/` (K3s templates, ingestion, trap generator and approval services, bridge, measurements), `infra/` (Terraform for the local k3d cluster), `tools/` (chaos, probes, `sim_bench`, wrappers), `scripts/` (setup, Docker tests, local CI, cloud checks).
 - **Not on `main`:** the LLM agent (spec 009c).
+- **On `main` but opt-in:** the learned policy in `escape_server` (`strategy: policy`, weights loaded only in CHARGED; the default is `scripted`; not checked in CoppeliaSim).
+- **Not on `main`:** SLAM (`map_source:=slam` is a placeholder; PR #95 is open), the LLM agent (spec 009c).
 
 Raw logs and CSVs of the measurements are gitignored; only the written results are tracked.
 
@@ -73,7 +75,10 @@ Subagents live in `.claude/agents/`. The main session is the orchestrator: it re
 | devops | `docker/`, `.github/`, `deps.repos`, `compose.yaml`, `scripts/`, `deploy/`, `infra/`, `tools/chaos/`, `tools/k3s.sh`, `tools/tf.sh` |
 | sim-operator | `tools/sim_bench/`, `tools/sim.sh`, `.sim/` |
 | rl-trainer | `rl/` (starts only after D-11 and spec 008 exist) |
+| documenter-architect | `README.md` in any folder, `docs/diagrams/`, `docs/` prose with the architect |
 | reviewer | nothing (read-only) |
+
+documenter-architect owns `README.md` files everywhere plus `docs/diagrams/`; architect keeps `specs/`, `.specify/` and the architecture prose in `docs/`; other agents keep their code.
 
 **Review gate:** the reviewer runs only on a *completed* deliverable (a finished task group, spec or artifact), not on each iteration. It returns `APPROVED` or `CHANGES_REQUESTED` with findings (`file:line`, article/requirement, owner). On `CHANGES_REQUESTED` the orchestrator sends the findings back to the owning agent, and the re-review checks the previous findings plus the delta. After 3 rounds without approval, escalate to the user. Nothing is merged without `APPROVED`.
 

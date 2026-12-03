@@ -78,6 +78,10 @@ rl/run.sh python scripts/evaluate.py --run <part of run id>                # hel
 rl/run.sh python scripts/export.py --run <part of run id>                  # weights JSON + sha256 + golden.json (train.py already does it)
 rl/run.sh python scripts/train_es.py --config configs/es_base_link.yaml --init <ppo run>   # tune the argmax of a PPO actor
 rl/run.sh python scripts/action_histogram.py --run <part of run id>        # argmax vs sampled vs random actions on validation seeds
+rl/run.sh python scripts/weights_check.py --run <run id> [--tamper]         # what the robot does with a weights file: sha256 check, CHARGED gate
+rl/run.sh python scripts/es_step_demo.py [--sigma S]                       # one evolution-strategy generation on a toy, printed step by step
+rl/run.sh python scripts/episode_frames.py --run <run id> --seed 20001     # PNGs of one test episode, policy and script, no display needed
+rl/run.sh python scripts/train_es.py --config configs/es_demo.yaml --init <ppo run id> --generations 5   # small ES run (30 s), for demos
 ```
 
 **Every run is recorded** under `rl/runs/<run_id>/` (gitignored, local). `run_id` is `date-time_name_seed_confighash`.
@@ -173,15 +177,19 @@ docker build -f rl/cloud.Dockerfile -t vacuum-cloud-rl:local .      # then k3d i
 
 ## Layout
 
-```
-Dockerfile, requirements.txt, requirements.lock.txt, run.sh   the training image and how to run in it
-configs/robot.yaml                                            the robot (this file's section above)
-envs/                                                         trap starts and the train / held-out split (009b)
-escape_rl/                                                    the 2D environment (importable package; render.py and viewer.py are the optional window)
-scripts/                                                      train, evaluate, export, list_runs, tensorboard
-tests/                                                        pytest, run with rl/run.sh python -m pytest
-runs/                                                         gitignored: every training run and the registry
-```
+| Path | What | README |
+|---|---|---|
+| `Dockerfile`, `requirements.txt`, `requirements.lock.txt`, `run.sh` | the training image and how to run in it | this file |
+| `cloud.Dockerfile`, `requirements.cloud.txt`, `cloud.Dockerfile.dockerignore` | image of the cloud Jobs (carries the code) | "Cloud Jobs" above |
+| `configs/` | robot, environment, PPO, evolution strategy, Job budget | [configs](configs/README.md) |
+| `envs/` | trap starts and the train / held-out split (009b) | [envs](envs/README.md) |
+| `escape_rl/` | the 2D environment package | [escape_rl](escape_rl/README.md) |
+| `scripts/` | train, evaluate, export, list_runs, tensorboard, Job entry points | [scripts](scripts/README.md) |
+| `tests/` | pytest, `rl/run.sh python -m pytest` | [tests](tests/README.md) |
+| `runs/` | gitignored: every training run and the registry | |
+
+Related: spec `008-rl-escape`; the robot side that loads the weights is `escape_server` with `strategy: policy`
+([`vacuum_coverage`](../src/vacuum_coverage/README.md)); the cloud cycle is `docs/architecture.md` section 4.
 
 ## Results (2026-11-30, preliminary: the 2D environment is not calibrated)
 

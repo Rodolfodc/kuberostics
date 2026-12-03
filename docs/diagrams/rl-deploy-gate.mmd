@@ -1,0 +1,19 @@
+flowchart TD
+  C["candidate in the cloud<br/>escape_policy.json + .sha256 + eval.json"] --> V{"eval.json pass = true<br/>and its sha256 = weights sha256?"}
+  V -->|no| N["cannot be approved normally<br/>manual override needs a reason, is recorded"]
+  V -->|yes| TK["approver submits the form with a token<br/>HMAC + random nonce, single use, 15 min"]
+  TK --> PUB["publish sidecar first, then weights<br/>to policies/approved/"]
+  N -->|"override"| PUB
+  PUB --> SY["cloud_sync: conditional GET (ETag),<br/>atomic write at policy_path (only in CHARGED)"]
+  SY --> M{"last mode = CHARGED<br/>and no goal running?"}
+  M -->|no| SK["skip: file not even hashed"]
+  M -->|yes| H{"file sha256 changed?"}
+  H -->|no| SK2["skip: weights unchanged"]
+  H -->|yes| LD["PolicyInference.load: sidecar sha256,<br/>format, shapes, finite values, range cap"]
+  LD -->|rejected| KEEP["WARN, keep the weights already loaded"]
+  LD -->|ok| USE["swap in the new policy"]
+  USE --> G["Escape goal: policy phase 5 s"]
+  G -->|"front clear"| OK["success, strategy rl"]
+  G -->|"budget used up, no scan,<br/>error or non-finite logit"| FB["EscapeScript fallback sweep"]
+  KEEP --> G
+  NOW["no weights loaded"] --> SC["scripted escape, WARN once per goal"]

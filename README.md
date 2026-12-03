@@ -21,7 +21,7 @@ Using Spec Kit is optional.
 
 ## Diagrams
 
-`docs/architecture.md` gathers the architecture diagrams and the communication flows in Mermaid, which GitHub renders directly. The sources live in `docs/diagrams/*.mmd` and the generated SVG images in `docs/diagrams/render/`.
+`docs/architecture.md` gathers the architecture diagrams and the communication flows in Mermaid, which GitHub renders directly (overview, motion, offload, cloud cycle, docking, folder map). The sources live in `docs/diagrams/*.mmd` and the generated images in `docs/diagrams/render/`; see [docs/diagrams](docs/diagrams/README.md).
 
 ## Status
 
@@ -30,9 +30,27 @@ All specs in `specs/` are drafts for review; task progress is in each `tasks.md`
 | Area | On `main` |
 |---|---|
 | Robot (`src/`) | supervisor, safety, bringup with a stub skeleton, coverage with scripted escape, mapping and room nodes, detection, simulator bridges, docking (spec 012, `vacuum_dock`), cloud sync, contract tests |
-| Learned escape (`rl/`) | 2D training and evaluation; not wired into the robot, not checked in CoppeliaSim |
-| Cloud (`deploy/`, `infra/`) | detector offload and cloud-cycle services for a local k3d cluster |
-| Not yet | SLAM, LLM agent |
+| Learned escape (`rl/`, `escape_server`) | 2D training and evaluation; `escape_server` takes `strategy: policy` (opt-in, default `scripted`, weights loaded only in CHARGED); not checked in CoppeliaSim |
+| Cloud (`deploy/`, `infra/`) | detector offload and cloud-cycle services (ingestion, trap generator, approval dashboard, training and twin Jobs) for a local k3d cluster; no end-to-end cycle recorded |
+| Not yet | SLAM (PR #95 open), LLM agent |
+
+## Folder map
+
+| Folder | What it holds | README |
+|---|---|---|
+| `src/` | the 13 `vacuum_*` ROS 2 packages | [src](src/README.md) |
+| `specs/` | specification, plan and tasks per feature, and the executable contract | [specs](specs/README.md) |
+| `docs/` | architecture diagrams, status page, design notes | [docs](docs/README.md) |
+| `rl/` | 2D escape training, evaluation and cloud Jobs | [rl](rl/README.md) |
+| `deploy/` | cloud services, Kubernetes templates, bridge config, measurements | [deploy](deploy/README.md) |
+| `infra/` | Terraform for the local k3d cluster | [infra](infra/README.md) |
+| `docker/` | test and detector images | [docker](docker/README.md) |
+| `scripts/` | setup, test, CI, render and cloud-check helpers | [scripts](scripts/README.md) |
+| `tools/` | wrappers (`sim.sh`, `k3s.sh`, `tf.sh`), probes, chaos, simulator helpers | [tools](tools/README.md) |
+| `models/` | how the CoppeliaSim robot models are built (not versioned) | [models](models/README.md) |
+| `.github/` | manual CI and cloud validation workflows | [.github](.github/README.md) |
+
+Also at the root: `compose.yaml` (robot-side Zenoh bridge, profile `offload`), `deps.repos` (pinned IA368II), `requirements.txt` (`.venv`), `CLAUDE.md`, `LICENSE`, `NOTICE`. The same map as a diagram: `docs/diagrams/repo-folders.mmd`.
 
 ## Working with Claude Code
 
