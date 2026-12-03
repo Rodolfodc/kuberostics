@@ -233,8 +233,9 @@ tf:
 
 lifecycle:
   ia368ii_manager: [myrobot, behaviour_server, cleaning_server, autodocking_server, charging_server, charged_server]
-  # odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF); exploration_server is in
-  # no manager config yet (exploration.launch.py autostarts it)
+  # odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF); exploration_server is not in
+  # config/lifecycle_core.yaml: skeleton.launch.py with mapping:=true starts it (mapping.launch.py with_exploration:=true,
+  # 003-R35) and inserts it into this list after the map owner; exploration.launch.py runs it alone (autostart)
   lifecycle_manager_core: [supervisor, stop_guard, stuck_detector, escape_server, coverage_server]   # 012: the launch appends dock_monitor, dock_pose_estimator (opennav) and docking_server (a strategy whose manifest says core, such as the stub)
   # spec 003: with skeleton mapping:=true the core manager also lists, just before supervisor, [slam_toolbox, map_saver,
   # room_segmenter] (SLAM) or [map_server, room_segmenter] (map_file); alone, mapping.launch.py with_manager:=true does it
@@ -274,7 +275,7 @@ parameters:
     feedback_stale_s: {type: double, default: 2.5, requirement: 005-R34}
     nav_cancel_s: {type: double, default: 1.0, requirement: 005-R34}
     nav_action: {type: string, default: /navigate_to_pose, requirement: 005-R34, note: "the watchdog sends a CancelGoal request (zero goal id and stamp: cancel all) to <nav_action>/_action/cancel_goal (action_msgs/srv/CancelGoal, Nav2 interface, client of the supervisor)"}
-    explore_on_start: {type: bool, default: false, requirement: 003-R14, note: "true enables the EXPLORING rows (Explore goal on explore_action at the first CLEANING while the map is not explored); needs amendment A1 of spec 001; exploration_server exists (vacuum_mapping) but skeleton.launch.py starts neither it nor this parameter, so it stays false in every launch of this repo"}
+    explore_on_start: {type: bool, default: false, requirement: 003-R14, note: "true enables the EXPLORING rows (Explore goal on explore_action at the first CLEANING while the map is not explored); needs amendment A1 of spec 001; skeleton.launch.py exposes it as the launch argument explore_on_start (default false, 003-R35) and, with mapping:=true, always starts exploration_server (with_exploration:=true of mapping.launch.py; it then publishes the latched /myRobot/map/explored even when this parameter is false, and the supervisor ignores that value then); explore_on_start:=true needs mapping:=true and nav:=true"}
     explore_action: {type: string, default: /myRobot/explore}
     dock_goal_enabled: {type: bool, default: false, requirement: 012-R57, note: "true makes the supervisor send DockRobot / UndockRobot goals (submode DOCKING, undock before coverage); the launch sets it from the strategy manifest (false for ia368ii); false keeps every row as before spec 012"}
     dock_action: {type: string, default: /myRobot/dock, requirement: 012-R50}
