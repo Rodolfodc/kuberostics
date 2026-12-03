@@ -1,0 +1,11 @@
+flowchart TD
+  R["reset(episode_seed)<br/>class = classes[seed mod 4]<br/>draw layout, wheel lag, noise, delay"] --> O["observe: 43 numbers<br/>30 sectors, prev action, time, odometry"]
+  O --> A["policy picks 1 of 8 actions<br/>(v, w) held for 0.1 s"]
+  A --> K["kinematics: 10 sub-steps of 0.01 s<br/>a move into an obstacle is refused"]
+  K --> L["laser scan from base_link<br/>452 beams"]
+  L --> Rw["reward = time + contact + shaping"]
+  Rw --> S{"front clearance<br/>at least 0.40 m?"}
+  S -->|yes| W["terminated: success<br/>reward + 10"]
+  S -->|no| T{"step 50 reached<br/>(5.0 s)?"}
+  T -->|yes| X["truncated<br/>reward - 5"]
+  T -->|no| O

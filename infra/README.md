@@ -48,6 +48,9 @@ The robot side of the bridge is `compose.yaml` (service `bridge`, profile `offlo
 scripts/check-cloud.sh                       # Docker only: fmt, validate, render, policy checks, kubeconform (no cluster)
 tools/tf.sh init -backend=false && tools/tf.sh validate     # offline verbs, no cluster needed
 tools/k3s.sh up                              # creates the local cluster (state change: asks for confirmation)
+tools/k3s.sh stop | start                    # stop / start it without deleting images or data (`up` also starts a stopped cluster)
+tools/k3s.sh import <image>...               # local image -> node (k3d image import, ctr fallback)
+tools/k3s.sh has-image <ref> | pull-image <ref>   # check / pull an image ref (digest included) inside the node
 docker build -f docker/detector/Dockerfile --build-arg ROS_DISTRO=jazzy -t vacuum-detector:jazzy .
 # If `k3d image import` errors (seen with eclipse-mosquitto:2.0.20), pull inside the node instead:
 #   docker exec k3d-kuberostics-server-0 crictl pull docker.io/library/eclipse-mosquitto:2.0.20

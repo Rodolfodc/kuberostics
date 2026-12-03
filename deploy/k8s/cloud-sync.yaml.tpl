@@ -1,6 +1,17 @@
 # MQTT broker and policy-weights store (docs/architecture.md section 4, cloud cycle). Scaffold only: ingestion, training Job,
 # digital twin and dashboard are not here (blocked on spec 008 / D-11). Disabled unless enable_cloud_sync = true.
 # Credentials come from Secrets created out of band (never in git, never in Terraform state); see infra/README.md.
+# Persistent sessions (ingestion subscribes with clean_session false) only help if the broker keeps them: with an emptyDir a
+# restarted broker forgot the subscription, and a robot publish acknowledged before ingestion reconnected was lost for good.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mosquitto-data
+  namespace: ${namespace}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 100Mi}}
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -71,7 +82,7 @@ spec:
         - {name: broker-bin, emptyDir: {}}
         - {name: config, configMap: {name: mosquitto-config}}
         - {name: secret, secret: {secretName: ${mosquitto_secret_name}, defaultMode: 288}}   # 288 = 0440; key: passwd (mosquitto_passwd file)
-        - {name: data, emptyDir: {}}
+        - {name: data, persistentVolumeClaim: {claimName: mosquitto-data}}   # sessions and queued messages survive a Pod restart
 ---
 apiVersion: v1
 kind: Service

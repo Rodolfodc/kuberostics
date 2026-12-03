@@ -38,6 +38,8 @@ graph test uses 130 to 159) and localhost discovery (Art. X). Waits are conditio
 | `test_graph_scenarios.py` | skeleton live: nodes active, single `cmd_vel` publisher, stuck, stop lock | 001-R02, R03, R06 to R08, R10, R11; Art. VI |
 | `test_graph_escape_fail.py`, `test_graph_escape_hang.py` | escape `fail` and `hang` (timeout shortened to 3 s), stop lock vs teleop | 001-R06, R07, R09 to R11, R16, R22 (fail); 001-R09, R10, R16 (hang) |
 | `test_graph_ia368ii.py` | with IA368II nodes; skips when `myrobot_bringup` is not installed | 001-R01 to R03, R12; D-04; Art. II |
+| `test_skeleton_mapping.py` | structure of `skeleton.launch.py` with `mapping:=true`: node order in `lifecycle_manager_core` (mapping before supervisor, then dock additions), `map_tf` conflict, `map_file` without `mapping` | 003-R05, R26 |
+| `test_graph_mapping.py` | skeleton live with `mapping:=true` (SLAM mode): `lifecycle_manager_core` brings up `slam_toolbox`, `map_saver`, `room_segmenter`; `slam_toolbox` alone publishes `/map` | 003-R05, R26 |
 | `test_graph_map_tf.py` | TF chain `map -> my_robot_odom -> base_footprint` | 003-R05 |
 | `test_graph_nav_sequenced.py`, `test_graph_nav_sequenced_off.py` | sequencer with and without `nav:=true` | 005-R19, R34, R35 |
 | `test_graph_real_nodes.py` | `real_nodes:=true`, one publisher on `mux/escape` | 001-R01; 005-R28, R33, R38; Art. VI |
