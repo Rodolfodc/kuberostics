@@ -12,3 +12,12 @@ import random
 os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
 os.environ.pop('ROS_LOCALHOST_ONLY', None)
 os.environ['ROS_DOMAIN_ID'] = str(random.SystemRandom().randrange(1, 6))
+
+# Jazzy: the test process runs MultiThreadedExecutors too (fakes, probes) and their main thread busy-spins while a
+# ready entity waits for a busy mutually exclusive group, so with the default 5 ms GIL switch interval the fake world
+# and the probes starve (measured: 'odometry lost', a 0.2 m reverse taking 4 s, first service answer after 100+ s).
+# The same tuning the real nodes apply in main() (vacuum_coverage.node_support.tune_gil_switch_interval).
+import sys  # noqa: E402
+
+if sys.getswitchinterval() > 0.0002:
+    sys.setswitchinterval(0.0002)
