@@ -123,7 +123,7 @@ def test_003_R10_exploration_budgets_default_to_those_of_the_session_config():
                                              'explore_timeout_s': config.explore_timeout_s}
 
 
-def test_003_R10_exploration_budgets_grow_with_the_slowdown():
+def test_003_R35_exploration_budgets_grow_with_the_slowdown():
     # bench evidence 2026-12-03: at sim_slowdown 11 (real-time factor 0.17) 60 s is shorter than one frontier trip
     assert exploration_timeouts(1.0) == {'frontier_timeout_s': 60.0, 'explore_timeout_s': 900.0}
     assert exploration_timeouts(11.0) == {'frontier_timeout_s': 660.0, 'explore_timeout_s': 9900.0}

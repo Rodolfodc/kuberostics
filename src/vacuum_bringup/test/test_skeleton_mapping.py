@@ -92,7 +92,7 @@ def test_003_R06_map_file_without_mapping_is_refused(skeleton):
         skeleton.check_mapping(context_with(map_file='/m/house.yaml'))
 
 
-def test_003_R14_explore_on_start_is_a_launch_argument_off_by_default(skeleton):
+def test_003_R35_explore_on_start_is_a_launch_argument_off_by_default(skeleton):
     declared = {e.name: e for e in skeleton.generate_launch_description().entities
                 if isinstance(e, DeclareLaunchArgument)}
     assert text(declared['explore_on_start'].default_value, LaunchContext()) == 'false'
@@ -108,7 +108,7 @@ def test_003_R14_the_argument_reaches_the_supervisor_as_a_bool_parameter(skeleto
     assert text(entry.value, context) == value
 
 
-def test_003_R14_explore_on_start_needs_the_mapping_and_nav2(skeleton):
+def test_003_R35_explore_on_start_needs_the_mapping_and_nav2(skeleton):
     with pytest.raises(RuntimeError, match='needs mapping'):
         skeleton.check_mapping(context_with(explore_on_start='true', nav='true'))
     with pytest.raises(RuntimeError, match='needs nav'):

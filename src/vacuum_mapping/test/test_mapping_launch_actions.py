@@ -54,7 +54,7 @@ def test_003_R01_laser_odometry_is_refused(mapping):
         names(mapping, odom_source='laser')
 
 
-def test_003_R10_exploration_server_runs_only_with_the_flag(mapping, tmp_path):
+def test_003_R35_exploration_server_runs_only_with_the_flag(mapping, tmp_path):
     assert 'exploration_server' not in names(mapping)
     assert names(mapping, with_exploration='true') == {
         'slam_toolbox', 'map_saver', 'room_segmenter', 'exploration_server', 'lifecycle_manager_core'}
