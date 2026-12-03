@@ -33,3 +33,12 @@ def test_R28_spin_tuning_never_lengthens_an_already_shorter_interval():
         assert sys.getswitchinterval() == pytest.approx(0.00005)
     finally:
         sys.setswitchinterval(saved)
+
+
+@pytest.mark.parametrize('module_name', ['coverage_server_node', 'stuck_detector_node', 'escape_server_node'])
+def test_R29_every_multithreaded_node_main_calls_the_spin_tuning(module_name):
+    """Guard (005-R29): a main() that stops calling the tuning brings back the Jazzy slow start."""
+    import importlib
+    import inspect
+    module = importlib.import_module(f'vacuum_coverage.{module_name}')
+    assert 'tune_gil_switch_interval()' in inspect.getsource(module.main)
