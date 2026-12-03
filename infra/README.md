@@ -4,6 +4,12 @@ Terraform for the local k3d cluster `kuberostics`. Specs: 009a (offload, R17, R1
 section 4. Run only through the wrappers: `tools/k3s.sh` (cluster) and `tools/tf.sh` (fixed to this directory and to the
 project's own kubeconfig). `apply`, `destroy` and `delete` need the user's confirmation.
 
+## Subfolders
+
+| Folder | What | README |
+|---|---|---|
+| `modules/workloads/` | the only module: namespace `vacuum-cloud`, detector, optional cloud-cycle scaffold | [workloads](modules/workloads/README.md) |
+
 ## Layout
 
 | Path | What |
@@ -121,3 +127,12 @@ tools/k3s.sh -n vacuum-cloud port-forward deployment/approval 8080:8080      # h
 The LLM agent and the `aws` module are not scaffolded. The training and twin Job templates exist (`scripts/render-job.sh`) and so do
 their entry points `rl/scripts/train_job.py` and `rl/scripts/twin_job.py` and the image recipe `rl/cloud.Dockerfile` (spec 009b
 T939, T940 are still unchecked in `tasks.md`; no Job run is recorded in the repository).
+
+## Related
+
+| What | Where |
+|---|---|
+| Services and templates deployed | [`deploy/`](../deploy/README.md), [`deploy/k8s`](../deploy/k8s/README.md) |
+| Wrappers | `tools/k3s.sh`, `tools/tf.sh` ([tools](../tools/README.md)) |
+| Offline validation | `scripts/check-cloud.sh` ([scripts](../scripts/README.md)) |
+| Diagram | `docs/architecture.md` section 4 |

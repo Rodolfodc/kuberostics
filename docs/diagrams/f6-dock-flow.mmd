@@ -9,7 +9,7 @@ sequenceDiagram
   participant BCN as my_robot_charging_base_node
   participant SIM as dock object in the scene copy
 
-  Note over SUP,DS: spec 012, proposed. ONE argument dock_strategy:=opennav (manifest dock_strategy.yaml, D-44), beacon:=sim
+  Note over SUP,DS: spec 012, on main (PR #89), D-45 acceptance run in the simulator: tools/sim_bench/DOCKING_SIM_VALIDATION.md. ONE argument dock_strategy:=opennav (manifest dock_strategy.yaml, D-44), beacon:=sim
   Note over DS: any strategy that serves /myRobot/dock and /myRobot/undock replaces opennav here
   SUP->>BEH: start_stop "stop" (dock when idle, 005-R30)
   BEH-->>SUP: mode = AUTODOCKING

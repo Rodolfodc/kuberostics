@@ -1,4 +1,4 @@
-%% Deployment view: what runs where, by component. Reflects the integration branch main_local at 14e05f7 (2026-11-29; several PRs are merged there but still open on GitHub). Details per package: docs/STATUS.md.
+%% Deployment view: what runs where, by component. Reflects main at e9eb95d (2026-12-03): docking (spec 012, PR #89), escape policy wiring (PR #77) and cloud hardening (PR #105, #106) are merged; SLAM (PR #95) is not. Details per package: docs/STATUS.md.
 %% Colour: green = built (code + tests on Jazzy and Lyrical); light green dashed = partial (opt-in, or core only, or not run in the simulator); grey = planned only.
 %% Shape: rectangle = lifecycle node; hexagon = plain node (D-26); dashed border = third-party (Art. II).
 flowchart TB
@@ -28,14 +28,14 @@ flowchart TB
       LMC["lifecycle_manager_core"]:::built
       SEQ{{"lifecycle_sequencer (D-26)<br/>opt-in: with_sequencer, default false"}}:::partial
       LMN["lifecycle_manager_nav<br/>planner, controller, bt_navigator<br/>nav:=true"]:::partial
-      LMO["lifecycle_manager_optional<br/>not launched while empty"]:::planned
+      LMO["lifecycle_manager_optional<br/>cloud_sync only, launched with cloud:=true"]:::partial
     end
 
     subgraph C_BEH["Component: behaviour and supervision"]
       direction LR
       BEH["behaviour_server<br/>mode every 0.2 s"]:::third
       IAO["IA368II servers<br/>myrobot (battery, base signal), cleaning,<br/>autodocking, charging, charged"]:::third
-      SUP["supervisor<br/>COVERING, ESCAPING, ESCAPE_FAILED, EXPLORING (opt-in)<br/>cover_room watchdog, dock when idle (PR #74)"]:::built
+      SUP["supervisor<br/>COVERING, ESCAPING, ESCAPE_FAILED, EXPLORING (opt-in)<br/>cover_room watchdog, dock when idle (PR #74), DOCKING rows (spec 012)"]:::built
     end
 
     subgraph C_SAFE["Component: safety and motion chain"]
@@ -50,7 +50,14 @@ flowchart TB
       COV["coverage_server<br/>stub by default; real: Nav2 waypoints<br/>(real_coverage or real_nodes)"]:::partial
       ESC["escape_server<br/>stub by default; real EscapeScript<br/>(real_nodes)"]:::partial
       STK["stuck_detector<br/>stub by default; real StuckCore<br/>(real_nodes)"]:::partial
-      POL["escape_policy toolbox (D-31 proposed)<br/>not wired into escape_server"]:::partial
+      POL["escape_policy toolbox + policy_loader<br/>strategy: policy (opt-in), weights loaded only in CHARGED"]:::partial
+    end
+
+    subgraph C_DOCK["Component: docking (spec 012, vacuum_dock)"]
+      direction LR
+      DKS["docking_server (stock opennav_docking, nav manager)<br/>DockRobot / UndockRobot, mux/docking 40<br/>dock_strategy:=opennav (default), stub, ia368ii"]:::partial
+      DKE["dock_pose_estimator, dock_monitor<br/>beam to docked-base pose, telemetry"]:::partial
+      BCN{{"my_robot_charging_base_node<br/>simulated beacon (beacon:=sim)"}}:::built
     end
 
     subgraph C_NAV["Component: mapping and navigation (spec 003, 005)"]
@@ -81,7 +88,7 @@ flowchart TB
     direction LR
     TRN["transport robot to K3s<br/>bridge assumed, Q-06 awaits the owner"]:::partial
     DCL["detector_cloud Pod<br/>Jazzy image, yolo11n on CPU in the local run<br/>Terraform module never applied remotely"]:::partial
-    MQ["Mosquitto, MinIO,<br/>retraining jobs, weights<br/>(spec 009b)"]:::planned
+    MQ["Mosquitto, MinIO, DynamoDB Local, ingestion,<br/>trap generator, approval dashboard,<br/>training and twin Jobs (spec 009b)<br/>manifests and code on main, no end-to-end run recorded"]:::partial
   end
 
   subgraph DEV["OPERATOR and DEV tooling (host, Docker first)"]
@@ -108,7 +115,13 @@ flowchart TB
   ESC --- POL
   NAV -->|"mux/nav"| MUX
   TEL -->|"mux/teleop"| MUX
-  IAO -->|"mux/docking"| MUX
+  IAO -->|"mux/docking (baseline strategy ia368ii)"| MUX
+  SUP -->|"DockRobot / UndockRobot goals (012)"| DKS
+  DKS -->|"mux/docking"| MUX
+  BCN -->|"strength, angle"| DKE
+  DKE -->|"/myRobot/dock/detected_pose"| DKS
+  LMN -.->|"manages docking_server"| DKS
+  LMC -.->|"manages estimator, monitor"| DKE
   MAPTF -->|"TF"| NAV
   SLAM -.-> NAV
   MUX ==>|"/myRobot/cmd_vel (Twist)"| WHL
@@ -124,5 +137,5 @@ flowchart TB
   THR <-.->|"compressed RGB only"| TRN
   TRN <-.-> DCL
   DCL -.->|"detections/cloud"| DSEL
-  LMO -.-> MQ
+  LMO -.->|"cloud_sync talks MQTT and HTTP, only in CHARGED"| MQ
   DEVT -.->|"builds, tests, measures"| ROBOT

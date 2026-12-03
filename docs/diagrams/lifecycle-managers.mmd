@@ -1,4 +1,4 @@
-%% Lifecycle managers as built on the integration branch (main_local 14e05f7, 2026-11-29). Text: docs/lifecycle-managers.md.
+%% Lifecycle managers as built on main (2026-12-03), including the dock nodes appended by the launch (spec 012). Text: docs/lifecycle-managers.md.
 flowchart TB
   classDef plain fill:#fff3cd,stroke:#b58900,color:#000
   classDef life fill:#d4edda,stroke:#2e7d32,color:#000
@@ -19,10 +19,12 @@ flowchart TB
   subgraph CORE["1. lifecycle_manager_core · bond_timeout 0.0"]
     SG["stop_guard (first)"]:::life
     ACT["coverage_server · escape_server · stuck_detector<br/>stub or real (real_coverage, real_nodes), same names"]:::life
+    DKC["dock_pose_estimator · dock_monitor<br/>appended by the launch with dock_strategy (spec 012)"]:::life
     SUP["supervisor (last)"]:::life
   end
 
   subgraph NAV["2. lifecycle_manager_nav · autostart false · bond_timeout 0.0 · only with nav:=true"]
+    DS["docking_server (stock opennav_docking)<br/>appended only for dock_strategy:=opennav"]:::life
     PL["planner_server"]:::life
     CT["controller_server<br/>publishes on mux/nav"]:::life
     BT["bt_navigator"]:::life
@@ -43,8 +45,9 @@ flowchart TB
   SEQ -- "1. startup, wait is_active" --> CORE
   CORE -- "2. then (nav:=true), wait is_active" --> NAV
   NAV -. "3. then, with cloud:=true" .-> OPT
-  SG --> ACT --> SUP
+  SG --> ACT --> DKC --> SUP
   PL --> CT
+  DS -.-> BT
   BT --> CT
 
   SEQ -. "shutdown: reverse order of the started managers<br/>nav, then core; stop_guard is the last to go down" .-> CORE

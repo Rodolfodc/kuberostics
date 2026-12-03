@@ -1,0 +1,36 @@
+%% Folder map of the repository (top-level folders and what each one feeds). The README of each folder has the details.
+flowchart LR
+  classDef code fill:#d4edda,stroke:#2e7d32,color:#000
+  classDef spec fill:#fff3cd,stroke:#b58900,color:#000
+  classDef ops fill:#e1f5ee,stroke:#0f6e56,color:#04342c
+  classDef gen fill:#eeeeee,stroke:#777,color:#000,stroke-dasharray: 4 3
+
+  CONST[".specify/memory/constitution.md"]:::spec
+  SPECS["specs/<br/>spec, plan, tasks per feature<br/>000-system/contracts/topics.yaml"]:::spec
+  DOCS["docs/<br/>architecture, STATUS, diagrams"]:::spec
+  SRC["src/<br/>13 vacuum_* ROS 2 packages"]:::code
+  RL["rl/<br/>2D escape training and evaluation"]:::code
+  DEPLOY["deploy/<br/>cloud services, K8s templates,<br/>bridge config, measurements"]:::code
+  INFRA["infra/<br/>Terraform, local k3d cluster"]:::ops
+  DOCKER["docker/ and compose.yaml<br/>jazzy, lyrical, detector images"]:::ops
+  SCRIPTS["scripts/<br/>setup, test, CI, render"]:::ops
+  TOOLS["tools/<br/>sim.sh, k3s.sh, tf.sh, chaos, probes, sim_bench"]:::ops
+  MODELS["models/<br/>robot .ttm, built locally, not versioned"]:::gen
+  DEPS["IA368II checkout under src<br/>deps.repos, read-only, gitignored"]:::gen
+
+  CONST --> SPECS
+  SPECS -->|"contract, requirements"| SRC
+  SPECS --> RL
+  SPECS --> DEPLOY
+  SRC -->|"escape_policy, policy file"| RL
+  RL -->|"cloud.Dockerfile, Job entry points"| DEPLOY
+  DEPLOY --> INFRA
+  DOCKER -->|"test images"| SCRIPTS
+  SCRIPTS -->|"test-docker.sh"| SRC
+  SCRIPTS -->|"check-cloud.sh"| INFRA
+  TOOLS -->|"sim.sh, sim_bench"| SRC
+  TOOLS -->|"k3s.sh, tf.sh"| INFRA
+  MODELS --> TOOLS
+  DEPS --> SRC
+  SPECS --> DOCS
+  SRC --> DOCS
