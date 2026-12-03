@@ -285,8 +285,9 @@ parameters:
     dock_feedback_stale_s: {type: double, default: 10.0, requirement: 012-R55, note: "no feedback for this long cancels the DockRobot goal and counts a failed attempt; not applied to UndockRobot (no feedback) nor while the state is NAV_TO_STAGING_POSE; times sim_slowdown in skeleton.launch.py"}
     dock_server_wait_s: {type: double, default: 10.0, requirement: 012-R55, note: "scaled by sim_slowdown; the action server must appear within it, else DOCK_SERVER_ABSENT is a failed attempt"}
     start_docked: {type: bool, default: false, requirement: 012-R58, note: "the robot starts on the dock (the simulator launch sets true): the first start undocks before covering"}
-    undock_max_attempts: {type: int, default: 2, requirement: 012-R59}
-    undock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R59}
+    undock_max_attempts: {type: int, default: 4, requirement: 012-R82, note: "was 2 (012-R59); with the backoff below the last wait is 12 s"}
+    undock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R82, note: "wait before the second attempt; scaled by sim_slowdown"}
+    undock_retry_backoff: {type: double, default: 2.0, requirement: 012-R82, note: "factor per further attempt, >= 1: waits of delay, 2 x delay, 4 x delay"}
     undock_timeout_s: {type: double, default: 60.0, requirement: 012-R59, note: "scaled by sim_slowdown"}
     exit_pocket_enabled: {type: bool, default: true, requirement: 012-R80, note: "after a successful UndockRobot, send an Escape goal with cause POCKET_EXIT and start CoverRoom only when it ends (any outcome)"}
     pocket_exit_timeout_s: {type: double, default: 30.0, requirement: 012-R80, note: "Escape goal timeout_s of the pocket exit; scaled by sim_slowdown"}
