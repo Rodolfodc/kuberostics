@@ -27,13 +27,22 @@ Docker; `python3 rl/scripts/list_runs.py` only reads text files and needs no pac
 | Tests pass (optional) | `rl/run.sh python -m pytest -q` | all pass, 81 s |
 | Working tree is clean | `git status --short` | empty. The revert of every edit is `git checkout -- <file>`; then `git diff --stat` must print nothing |
 
+**If your shell was restarted or you skipped an edit.** The variables `BASE` and `ES` must exist before edits 2 to 8. Set them
+by hand from the line `run <run id>` that edits 1 and 4 print, or from the newest run of that name:
+
+```bash
+BASE=$(ls rl/runs | grep demo_base | tail -1)
+ES=$(ls rl/runs | grep es_demo_s2 | tail -1)   # right after edit 4 only: after edit 5 the newest es_demo_s2 is the sigma 0.30 run
+```
+
 How the demo is built:
 
 - Training uses the **short** configuration `ppo_short_footprint_base_link.yaml` with `--total-timesteps 40000` (the full
   recorded runs are 1 M steps). About 500 steps/s, so 40,000 steps are about 80 s.
 - The robot footprint is the pessimistic one (`base_link`), the one where a plain spin is *not* enough. See edit 6.
-- Everything is deterministic: the same command gives the same validation lines. Verified: the verbatim re-run reproduced
-  every validation line and every evaluation row of the first pass exactly.
+- The training and evaluation numbers are deterministic **on this machine with this image**: the same command gave the same
+  validation lines and evaluation rows in two full passes. Another machine may differ, and so may the runtimes. Run ids and
+  every sha256 differ on every run (the run id is inside `weights.json`); only the match or mismatch pattern is reproducible.
 - Every run lands in `rl/runs/<run_id>/` (gitignored). A run id starts with its timestamp, so
   `ls rl/runs | grep <name> | tail -1` is always the newest run of that name, even after a rehearsal.
 - `record.json` of a run made with an edited, uncommitted file shows `git_dirty_files` above 0. That is correct and is the
@@ -80,8 +89,8 @@ done: {... 'steps_per_s': 497.9, ... 'parity': {'rows': 300, 'max_logit_error': 
 | **policy** (PPO, 40 k steps) | 78.0 % | 64.0 % | 34.0 % | 84.0 % | **65.0 %** (58.2 to 71.3) | 1.80 | 16.17 | 6.5 % |
 | policy_fallback | 82.0 % | 66.0 % | 68.0 % | 88.0 % | 76.0 % (69.6 to 81.4) | 1.90 | 43.97 | 6.5 % |
 
-Talking points: the policy after a minute of training is already above the scripted primary phase and far above a plain
-spin, but still below `script_full`; the `parity ... ok: True` in `done:` is the export check against SB3; `free_after` is
+Talking points: the policy after a minute of training is about level with the scripted primary phase (65.0 % against 61.5 %,
+the intervals overlap) and far above a plain spin, but below `script_full`; the `parity ... ok: True` in `done:` is the export check against SB3; `free_after` is
 lower for the policy than for the script, the same pattern that makes 008-R23 "not met" in the recorded results.
 
 **Revert.** Nothing to revert. Remove the runs with `rm -r rl/runs/<id>` if you want a clean registry (they are local).
@@ -238,7 +247,8 @@ rl/run.sh python scripts/es_step_demo.py
 rl/run.sh python scripts/es_step_demo.py --sigma 1.0 | tail -4
 ```
 
-(The `sed` pattern has a trailing space because line 17 has a comment after the number.)
+(The `sed` pattern has a trailing space because line 17 has a comment after the number. Do **not** reassign `ES` after this
+edit: edits 7 and 8 were measured on the `sigma 0.05` run of edit 4.)
 
 **Runtime.** ES run 125 s (against about 100 s with `sigma 0.05`); each toy run 1 s.
 
@@ -384,4 +394,5 @@ ls rl/runs                      # local run directories; delete the ones you do 
 | Training prints the same config hash and the same numbers as the baseline | The `sed` matched nothing | `git diff --stat` must show 1 file; check the exact line with `sed -n 25p rl/configs/env_v1.yaml` |
 | `rl/run.sh` pauses for minutes | The image tag changed and Docker is rebuilding | Run the warm-up in section 0 before the talk |
 | `ls rl/runs` is long | Rehearsal runs | Pipe through `tail -1` as above; deleting runs is safe, they are gitignored |
+| `$BASE` or `$ES` is empty, or edits 7 and 8 show different shas | New shell, or `ES` recomputed after edit 5 (newest `es_demo_s2` is the sigma 0.30 run) | Set the variables as in section 0 |
 | A test fails after an edit | Reward weights and robot numbers are asserted by tests (008-R06, `test_robot_definition.py`) | Expected for edit 2; revert the file |

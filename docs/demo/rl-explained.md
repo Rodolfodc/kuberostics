@@ -72,7 +72,8 @@ Source: `docs/diagrams/rl-episode.mmd`.
 
 The task: the robot starts **touching an obstacle** (clearance 0 to 0.01 m). It has at most 5 s (50 steps) to turn or move
 until the **front sector** (beams within +-0.35 rad of straight ahead) reads at least **0.40 m**. That success test is
-exactly the call `escape_server` uses on the real robot (`scan_utils.sector_min`), for the policy and for the script.
+the rule `escape_server` uses on the real robot (`scan_utils.sector_min`), for the policy and for the script. The environment
+uses a faster numpy equivalent of the call, and a test compares the two (`env2d.py:front_clearance`).
 
 Four start classes, each 25 % of the episodes (`seed mod 4`), built from primitives (`rl/escape_rl/scenarios.py`):
 
