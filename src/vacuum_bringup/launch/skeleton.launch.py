@@ -44,7 +44,7 @@ from typing import List
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition, UnlessCondition
 from launch.logging import get_logger
@@ -373,7 +373,10 @@ def cloud_actions(condition):
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_cloud_sync'), 'launch',
                                                             'cloud_sync.launch.py'])),
         launch_arguments={'with_manager': 'false', 'params_file': LaunchConfiguration('cloud_params_file'),
-                          'policy_path': ResolvedPolicyPath()}.items(), condition=condition)
+                          'policy_path': ResolvedPolicyPath()}.items())
+    # scoped: the include sets `params_file` (the cloud YAML) and launch arguments of an include are visible to every
+    # later action, so with nav:=true they replaced the Nav2 params_file (cloud:=true with nav:=true broke Nav2).
+    scoped_include = GroupAction([include], scoped=True, condition=condition)
     manager = Node(
         package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_optional',
         output='screen', condition=condition,
@@ -381,7 +384,7 @@ def cloud_actions(condition):
         parameters=[{'autostart': ParameterValue(PythonExpression(
                         ["'", LaunchConfiguration('with_sequencer'), "' != 'true'"]), value_type=bool),
                      'bond_timeout': 0.0, 'service_timeout': 60.0, 'node_names': ['cloud_sync']}])
-    return [include, manager]
+    return [scoped_include, manager]
 
 
 def nav_include(condition):

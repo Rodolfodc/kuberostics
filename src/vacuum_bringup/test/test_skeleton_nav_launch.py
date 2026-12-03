@@ -199,3 +199,20 @@ def test_009b_R07_contract_lists_the_policy_launch_arguments():
         assert arguments['strategy']['default'] == 'scripted'
         assert arguments['strategy']['values'] == ['scripted', 'policy']
         assert arguments['policy_path']['default'] == ''
+
+
+def test_009b_R01_the_cloud_include_cannot_replace_the_nav2_params_file(entities):
+    """cloud:=true with nav:=true broke Nav2 ("params_file .../cloud_sync.yaml has no local_costmap"): the include
+    passes `params_file` and the launch arguments of an include stay visible to every later action. It must sit in a
+    scoped group, and no include left at the top level may pass `params_file` (nav.launch.py declares it)."""
+    from launch.actions import GroupAction
+    groups = [e for e in entities if isinstance(e, GroupAction)]
+    cloud = [g for g in groups if any(
+        isinstance(a, IncludeLaunchDescription)
+        and 'cloud_sync.launch.py' in text(a._IncludeLaunchDescription__launch_description_source.location)
+        for a in g._GroupAction__actions)]
+    assert len(cloud) == 1 and cloud[0]._GroupAction__scoped
+    (include,) = [a for a in cloud[0]._GroupAction__actions if isinstance(a, IncludeLaunchDescription)]
+    assert 'params_file' in {text(k) for k, _ in include.launch_arguments}              # why the scope matters
+    for top in (e for e in entities if isinstance(e, IncludeLaunchDescription)):
+        assert 'params_file' not in {text(k) for k, _ in top.launch_arguments}
