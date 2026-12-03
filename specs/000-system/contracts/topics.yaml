@@ -145,7 +145,7 @@ topics:
   - {name: /myRobot/legacy/cleaning_cmd_vel, type: geometry_msgs/msg/Twist, qos: ia368ii, owner: cleaning_server, sink: true, since: "001", note: "D-04: nobody subscribes"}
 
   # ---- dock (spec 012) ----
-  - {name: /myRobot/dock/detected_pose, type: geometry_msgs/msg/PoseStamped, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R30: the docked base pose in map from the beacon (or the profile prior without a beam), remapped from /detected_dock_pose of the stock plugin; opennav only"}
+  - {name: /myRobot/dock/detected_pose, type: geometry_msgs/msg/PoseStamped, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R30, R27: the docked base pose in the frame dock.frame_id (default my_robot_odom, not map) from the beacon (or the profile prior without a beam), remapped from /detected_dock_pose of the stock plugin; opennav only"}
   - {name: /myRobot/telemetry/dock_pose_estimator, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R33, 1 Hz: beam, strength, angle, published, no_beam_policy; opennav only"}
   - {name: /myRobot/telemetry/docking_server, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_monitor, since: "012", note: "012-R72, R77, 1 Hz: active, state, goals_total, goals_succeeded, goals_failed, retries, last_error_code (DockRobot / UndockRobot result name, or DOCK_SERVER_ABSENT, NO_BEACON, NO_TF, NO_ODOM, GOAL_ABORTED), last_error_msg, last_error_component, missing_dependency (docking_server, beacon, tf, odometry or empty), strategy"}
   - {name: /myRobot/legacy/docking_cmd_vel, type: geometry_msgs/msg/Twist, qos: ia368ii, owner: autodocking_server, sink: true, since: "012", note: "D-41: the IA368II autodocking_server output when dock_strategy is not ia368ii; nobody subscribes"}
@@ -518,17 +518,17 @@ parameters:
     drive_mode: {type: string, default: signals, values: [signals, joints], requirement: 011-R03, note: "signals: <h>leftVel/<h>rightVel read by the model's python_controler (myRobot); joints: sim.setJointTargetVelocity on left/right_motor_path = joint_sign * v_wheel / wheel_radius (P3-DX, whose model has no python_controler)"}
     forward_yaw_offset: {type: double, default: 1.5707963267948966, requirement: 011-R04, note: "rad; ROS heading = model yaw + this (ground_truth odometry); pi/2 for myRobot (drives along local +Y), 0.0 for the P3-DX (+X)"}
     robot_radius_m: {type: double, default: 0.18, requirement: 011-R06, note: "PROFILE-ONLY key (spec 011): in robots/<name>.yaml, not declared by the bridges; the launch hands it to coverage_server robot_radius_m and to the Nav2 costmap robot_radius"}
-  # Optional `dock.*` block of a robot profile (spec 012, D-37): all keys or none (p3dx has none). Poses in the map frame, derived
+  # Optional `dock.*` block of a robot profile (spec 012, D-37): all keys or none (p3dx has none). Poses in the frame of dock.frame_id (the odometry frame, 012-R27), derived
   # from the measured start pose by vacuum_sim_bridge.dock_profile.world_to_map; the world_* keys only document the scene.
   dock_profile:
-    dock.frame_id: {type: string, default: map, requirement: 012-R25, note: "Q-29 = A: every dock pose of the block is in the map frame"}
-    dock.x: {type: double, default: 0.17, note: "beam origin in map (derived)"}
+    dock.frame_id: {type: string, default: my_robot_odom, requirement: 012-R27, note: "Q-29 = A amended by 012-R27: every dock pose of the block is in this frame (the odometry frame, the start frame), not map, so that the SLAM map->odom drift does not move the dock"}
+    dock.x: {type: double, default: 0.17, note: "beam origin in dock.frame_id (derived)"}
     dock.y: {type: double, default: 0.0}
-    dock.yaw: {type: double, default: 3.141592653589793, note: "direction the beam points, out of the dock, in map"}
+    dock.yaw: {type: double, default: 3.141592653589793, note: "direction the beam points, out of the dock, in dock.frame_id"}
     dock.beam_half_angle_deg: {type: double, default: 7.0}
     dock.beam_range_m: {type: double, default: 2.0, note: "strength = 1 - d / beam_range_m"}
     dock.contact_distance_m: {type: double, default: 0.10, note: "the course Charging distance"}
-    dock.docked_base_x: {type: double, default: 0.0, note: "base pose when docked, in map; becomes the opennav_docking dock pose"}
+    dock.docked_base_x: {type: double, default: 0.0, note: "base pose when docked, in dock.frame_id; becomes the opennav_docking dock pose"}
     dock.docked_base_y: {type: double, default: 0.0}
     dock.docked_base_yaw: {type: double, default: 0.0, note: "direction of travel into the dock"}
     dock.world_x: {type: double, default: 4.1, note: "documentation of the scene, CoppeliaSim world frame: beam origin"}
@@ -569,9 +569,9 @@ parameters:
     no_beam_policy: {type: string, default: prior, values: [prior, silent], requirement: 012-R30}
     strength_topic: {type: string, default: /myRobot/charging_base/strengthSignal}
     angle_topic: {type: string, default: /myRobot/charging_base/relativeAngle}
-    map_frame: {type: string, default: map}
-    base_frame: {type: string, default: base_link}
+    base_frame: {type: string, default: base_link, note: "012-R27: the robot pose is read as dock.frame_id -> base_frame; the former map_frame parameter is removed"}
     telemetry_rate_hz: {type: double, default: 1.0}
+    stale_anchor_warn_m: {type: double, default: 15.0, requirement: 012-R27, note: "WARN (once per crossing) when the robot is farther than this from the odom origin: the dock pose in odom may be stale after long runs (odometry drift); 0 or negative disables"}
     dock.*: {type: mixed, default: "see dock_profile", note: "the dock.* keys of the robot profile, handed by the launch"}
   dock_monitor:
     strategy: {type: string, default: opennav, requirement: 012-R72}
