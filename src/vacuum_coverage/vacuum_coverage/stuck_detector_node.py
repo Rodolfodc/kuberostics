@@ -28,7 +28,7 @@ from vacuum_coverage.core.slowdown import STUCK_SCAN_MAX_AGE_S
 from vacuum_coverage.core.sensor_cache import RisingEdge, ScanCache, quaternion_to_yaw
 from vacuum_coverage.core.stuck_core import NO_PROGRESS, StuckCore
 from vacuum_coverage.node_support import (
-    QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, guarded_change_state)
+    QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, guarded_change_state, tune_gil_switch_interval)
 
 CMD_TOPIC = '/myRobot/cmd_vel'       # fixed by the contract (005-R01), not a parameter
 CORE_PARAMS = ('cmd_linear_min_m_s', 'cmd_angular_min_rad_s', 'window_s', 'min_translation_m',
@@ -236,6 +236,7 @@ def spin_resilient(executor, node) -> None:
 
 
 def main(args=None) -> None:
+    tune_gil_switch_interval()      # Jazzy executor busy-spin starves worker threads (node_support)
     rclpy.init(args=args)
     node = StuckDetectorNode()
     executor = MultiThreadedExecutor(num_threads=3)
