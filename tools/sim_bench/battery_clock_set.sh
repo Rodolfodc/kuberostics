@@ -4,7 +4,7 @@
 # ("Wait for service timed out waiting for parameter services"), which left the battery on wall time (run rh2: BATTERY_LOW_DOCK at about
 # 24 sim s, before the robot explored). So: retry the set every 1 s until `param get` reports True, cap CAP seconds (default 60).
 # Success: the LAST line of the log is "Boolean value is: True". Failure: the last line is "FAIL: ..." and the exit status is 1.
-# battery_clock_check.py (used by demo-full.sh and mission_verdict.py) reads that last line.
+# battery_clock_check.py (used by mission_verdict.py) reads that last line.
 CAP="${BATTERY_CLOCK_CAP_S:-60}"
 until ros2 param get /myrobot use_sim_time >/dev/null 2>&1; do sleep 1; done
 echo "param list /myrobot:"; ros2 param list /myrobot
