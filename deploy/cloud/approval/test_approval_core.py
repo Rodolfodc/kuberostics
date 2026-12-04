@@ -586,3 +586,45 @@ def test_r16_two_pages_get_different_tokens_and_a_failed_post_can_be_retried(wor
     assert post(dash, "/approve", run_id="run1", token=token).status == 502
     store.fail_put = None
     assert post(dash, "/approve", run_id="run1", token=token).status == 200   # nothing was approved before: same form works
+
+
+def test_r16_pages_are_styled_inline_without_external_assets(world):
+    store, table = world
+    add(store, "good", passed=True)
+    add(store, "bad", passed=False)
+    dash = dashboard(store, table)
+    pages_html = [dash.handle("GET", "/", AUTH).body, dash.handle("GET", "/override?run_id=bad", AUTH).body,
+                  dash.handle("GET", "/nope", AUTH).body]
+    for body in pages_html:
+        assert "<style>" in body and "prefers-color-scheme:dark" in body
+        assert not re.search(r"https?://|//cdn|<script|<link|@import|url\(", body)
+
+
+def test_r16_listing_shows_the_evaluation_table_and_keeps_the_raw_json_collapsed(world):
+    store, table = world
+    doc = {"pass": False, "sha256": "ab" * 32, "reasons": ["<b>x</b>"], "episodes_per_trap": 3, "parity": {"ok": True},
+           "heldout_traps": {"ids": ["t1", "t2"]},
+           "strategies": {"policy": {"success_rate": 0.5, "free_after_rate": 0.25},
+                          "script_primary": {"success_rate": 0.75, "free_after_rate": float("nan")}}}
+    add(store, "bad", passed=False, eval_bytes=json.dumps(doc).encode())
+    dash = dashboard(store, table)
+    body = dash.handle("GET", "/override?run_id=bad", AUTH).body
+    assert "<table>" in body and "50.0%" in body and "75.0%" in body and "25.0%" in body and "n/a" in body
+    assert "008-R23" in body and "status rejected" in body and "<details><summary>Raw eval.json</summary><pre>" in body
+    assert "<b>x</b>" not in body and "&lt;b&gt;x&lt;/b&gt;" in body
+
+
+def test_r16_huge_numbers_show_as_na_and_do_not_break_the_listing(world):
+    import pages
+    assert pages._num(10 ** 400) == "n/a" and pages._num(10 ** 400, True) == "n/a"
+    assert pages._num(1e308, True) == "n/a" and pages._num(float("inf")) == "n/a" and pages._num(True) == "n/a"
+    assert pages._num(0.5, True) == "50.0%"
+    store, table = world
+    doc = {"pass": True, "episodes_per_trap": 10 ** 400, "heldout_traps": {"ids": []},
+           "strategies": {"policy": {"success_rate": 1e308, "free_after_rate": 10 ** 400}, "script_primary": {"success_rate": 1}}}
+    weights = add(store, "good", passed=True)
+    doc["sha256"] = hashlib.sha256(weights).hexdigest()
+    store.objects["candidates/good/eval.json"] = json.dumps(doc).encode()
+    store.objects["candidates/ok/escape_policy.json"] = b"{}"
+    response = dashboard(store, table).handle("GET", "/", AUTH)
+    assert response.status == 200 and "inf" not in response.body.replace("info", "") and "n/a" in response.body
