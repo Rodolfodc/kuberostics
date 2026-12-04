@@ -586,3 +586,15 @@ def test_r16_two_pages_get_different_tokens_and_a_failed_post_can_be_retried(wor
     assert post(dash, "/approve", run_id="run1", token=token).status == 502
     store.fail_put = None
     assert post(dash, "/approve", run_id="run1", token=token).status == 200   # nothing was approved before: same form works
+
+
+def test_r16_pages_are_styled_inline_without_external_assets(world):
+    store, table = world
+    add(store, "good", passed=True)
+    add(store, "bad", passed=False)
+    dash = dashboard(store, table)
+    pages_html = [dash.handle("GET", "/", AUTH).body, dash.handle("GET", "/override?run_id=bad", AUTH).body,
+                  dash.handle("GET", "/nope", AUTH).body]
+    for body in pages_html:
+        assert "<style>" in body and "prefers-color-scheme:dark" in body
+        assert not re.search(r"https?://|//cdn|<script|<link|@import|url\(", body)

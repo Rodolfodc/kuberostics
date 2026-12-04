@@ -8,16 +8,51 @@ import json
 
 from approval_core import MAX_REASON_CHARS, Candidate, finite
 
+# Self-contained: no external font, script or asset, so the dashboard stays one response per page.
+_STYLE = """
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#1c2128;--muted:#59636e;--line:#d0d7de;--zebra:#f0f3f6;
+--ok:#1a7f37;--ok-bg:#dafbe1;--pend:#9a6700;--pend-bg:#fff8c5;--bad:#cf222e;--bad-bg:#ffebe9;--accent:#0969da}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--muted:#8b949e;--line:#30363d;
+--zebra:#1c2128;--ok:#3fb950;--ok-bg:#12261a;--pend:#d29922;--pend-bg:#2b2111;--bad:#f85149;--bad-bg:#2d1517;--accent:#58a6ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:52rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+h1{font-size:1.6rem;margin:0 0 1rem}
+h2{font-size:1.15rem;margin:0 0 .5rem;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:1rem;margin:0 0 1rem}
+a{color:var(--accent)}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9rem}
+pre{background:var(--zebra);border:1px solid var(--line);border-radius:6px;padding:.75rem;overflow-x:auto;margin:.5rem 0}
+.digest{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;color:var(--muted);overflow-wrap:anywhere;word-break:break-all}
+table{border-collapse:collapse;width:100%;margin:.5rem 0}
+th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:top}
+tbody tr:nth-child(even){background:var(--zebra)}
+.status{display:inline-block;border:1px solid;border-radius:6px;padding:.25rem .6rem;font-weight:600}
+.approved{color:var(--ok);background:var(--ok-bg)}
+.pending{color:var(--pend);background:var(--pend-bg)}
+.rejected{color:var(--bad);background:var(--bad-bg)}
+button{font:inherit;font-weight:700;min-height:3rem;min-width:9rem;padding:.6rem 1.2rem;border:2px solid var(--line);
+border-radius:8px;background:var(--card);color:var(--fg);cursor:pointer;margin:.25rem .5rem .25rem 0}
+button.approve{background:var(--ok);border-color:var(--ok);color:#fff}
+button.reject{background:var(--bad);border-color:var(--bad);color:#fff}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+textarea{display:block;width:100%;min-height:7rem;margin-top:.25rem;padding:.5rem;font:inherit;color:var(--fg);
+background:var(--card);border:2px solid var(--line);border-radius:6px}
+label{font-weight:600}
+@media (max-width:30rem){main{padding:1rem .5rem}button{width:100%;margin-right:0}th,td{padding:.3rem .4rem}}
+"""
+
 _PAGE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>{title}</title></head>
-<body><h1>{title}</h1>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title><style>{style}</style></head>
+<body><main><h1>{title}</h1>
 {body}
-</body></html>
+</main></body></html>
 """
 
 
 def page(title: str, body: str) -> str:
-    return _PAGE.format(title=html.escape(title), body=body)
+    return _PAGE.format(title=html.escape(title), style=_STYLE, body=body)
 
 
 def _hidden(**fields) -> str:
@@ -30,17 +65,17 @@ def _eval_block(cand: Candidate) -> str:
 
 def _action(cand: Candidate, token: str) -> str:
     if cand.problem:
-        return f"<p>Cannot be approved: {html.escape(cand.problem)}</p>"
+        return f"<p class=\"status pending\">Cannot be approved: {html.escape(cand.problem)}</p>"
     if cand.passed:
-        return (f'<p>Result: pass</p><form method="post" action="/approve">{_hidden(run_id=cand.run_id, token=token)}'
-                '<button type="submit">Approve</button></form>')
+        return (f'<p class="status approved">Result: pass</p><form method="post" action="/approve">{_hidden(run_id=cand.run_id, token=token)}'
+                '<button type="submit" class="approve">Approve</button></form>')
     why = "eval.json is not bound to these weights (sha256 differs or is missing)" if cand.mismatch else "below the criterion (pass is false)"
-    return (f'<p><strong>Result: {why}</strong></p>'
+    return (f'<p class="status rejected"><strong>Result: {why}</strong></p>'
             f'<p><a href="/override?run_id={html.escape(cand.run_id)}">Manual override...</a></p>')
 
 
 def _section(cand: Candidate, token: str) -> str:
-    numbers = "" if cand.problem else _eval_block(cand) + f"<p>sha256 {cand.sha256}</p>"
+    numbers = "" if cand.problem else _eval_block(cand) + f"<p class=\"digest\">sha256 {cand.sha256}</p>"
     return f"<section><h2>{html.escape(cand.run_id)}</h2>{numbers}{_action(cand, token)}</section>"
 
 
@@ -56,12 +91,12 @@ def override_form(cand: Candidate, token: str, message: str = "") -> str:
             "recorded next to the approved object.</p>"
             "<p><strong>The approver name and the reason are publicly readable</strong> (anonymous read of approved/): "
             "write nothing private.</p>"
-            f"{_eval_block(cand)}<p>sha256 {cand.sha256}</p>"
+            f"{_eval_block(cand)}<p class=\"digest\">sha256 {cand.sha256}</p>"
             f'<form method="post" action="/override">{_hidden(run_id=cand.run_id, token=token)}'
             f'<p><label>Reason (required)<br><textarea name="reason" rows="4" cols="60" required '
             f'maxlength="{MAX_REASON_CHARS}"></textarea></label></p>'
             '<button type="submit" name="action" value="cancel" formnovalidate>Cancel</button> '
-            '<button type="submit" name="action" value="override">Approve below the criterion</button></form>')
+            '<button type="submit" name="action" value="override" class="reject">Approve below the criterion</button></form>')
     return page("Manual override", body)
 
 
