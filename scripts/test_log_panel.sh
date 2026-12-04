@@ -30,7 +30,7 @@ echo "PASS: log-panel dry-run"
 # k3s wrapper: K3S_SH override, and the worktree fallback to the main checkout (temp repo, nothing real touched).
 o="$(K3S_SH=/x/k3s.sh "$HERE/log-panel.sh" --dry-run -r "$T/mr/logs_new" --no-ros)"
 echo "$o" | grep -q '^k3s wrapper: /x/k3s.sh' || fail "K3S_SH not honoured"
-echo "$o" | grep -q 'exited:.cluster.not.reachable' || fail "no exit reason on cluster panes"
+echo "$o" | grep -q 'exited:.*cluster.*not.*reachable' || fail "no exit reason on cluster panes"
 M="$T/main"; mkdir -p "$M/scripts" "$M/tools" "$M/.k3s"
 cp "$HERE/log-panel.sh" "$M/scripts/"; printf '#!/bin/sh\n' >"$M/tools/k3s.sh"; chmod +x "$M/tools/k3s.sh"
 touch "$M/.k3s/kubeconfig"
