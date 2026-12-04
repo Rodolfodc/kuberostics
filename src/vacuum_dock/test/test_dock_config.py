@@ -111,3 +111,10 @@ def test_012_R09_R11_the_approach_controller_keeps_collision_detection_on_and_al
     assert controller['use_collision_detection'] is True
     assert controller['k_delta'] == 3.0 and controller['v_linear_max'] == 0.25
     assert controller['dock_collision_threshold'] == 0.4
+
+
+def test_012_R83_the_server_has_no_retry_of_its_own_because_it_would_resend_a_stale_staging_stamp():
+    import pathlib
+    import yaml
+    path = pathlib.Path(__file__).resolve().parent.parent / 'config' / 'opennav_docking.yaml'
+    assert yaml.safe_load(path.read_text())['docking_server']['ros__parameters']['max_retries'] == 0

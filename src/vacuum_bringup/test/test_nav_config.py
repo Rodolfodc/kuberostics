@@ -124,3 +124,8 @@ def test_005_R23_controller_server_cmd_vel_is_remapped_to_mux_nav():
                perform_substitutions(LaunchContext(), normalize_to_list_of_substitutions(b)))
               for a, b in (getattr(controller, '_Node__remappings', None) or controller.expanded_remapping_rules or [])]
     assert ('cmd_vel', '/myRobot/mux/nav') in remaps
+
+
+def test_012_R83_bt_servers_get_a_second_to_acknowledge_a_goal(params):
+    """The stock 20 ms failed the first staging navigation when the planner was busy with a SLAM map update."""
+    assert params['bt_navigator']['ros__parameters']['default_server_timeout'] >= 1000
