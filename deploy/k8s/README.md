@@ -20,6 +20,7 @@ Kubernetes manifests as `*.yaml.tpl` templates. They are rendered by the Terrafo
 |---|---|
 | Terraform module and variables | [`infra/`](../../infra/README.md) |
 | Offline validation (render, policy checks, kubeconform) | `scripts/check-cloud.sh`, `scripts/check_cloud_manifests.py` |
+| Live, read-only security check of the running cluster (pods, exposure, secrets, MQTT, buckets, images, known limits); writes a self-contained HTML report to `local-logs/security-report.html` (gitignored) | `scripts/security-check.sh` (needs `jq`; uses `tools/k3s.sh` get verbs and anonymous GETs only), `scripts/security-report.py` |
 | Services deployed here | [`../cloud`](../cloud/README.md) |
 | Bridge allow-lists in the ConfigMaps | [`../bridge`](../bridge/README.md) |
 | Cycle diagram | `docs/architecture.md` section 4 |
