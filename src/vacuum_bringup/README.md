@@ -41,7 +41,7 @@ only publisher of it), and the stubs `coverage_server`, `escape_server`, `stuck_
 |---|---|
 | `with_ia368ii` (true) | IA368II nodes `myrobot`, `behaviour_server`, `cleaning_server`, `autodocking_server`, `charging_server`, `charged_server` plus their own `lifecycle_manager`. `cleaning_server` cmd_vel goes to the sink `/myRobot/legacy/cleaning_cmd_vel` (D-04); `autodocking_server` to `/myRobot/mux/docking` (D-05), or to `/myRobot/legacy/docking_cmd_vel` when the dock strategy has its own `docking_server`. Not in the Docker test images: tests use false. |
 | `with_wheel_bridge` (true), `wheel_bridge` (stock) | `stock`: 2025S2 `my_robot_cmd_vel_node` of `my_robot_pkg` (needs `with_ia368ii:=true`, D-06); `vacuum`: same-name node of `vacuum_sim_bridge` with the robot profile as parameters (D-27). Both read `/cmd_vel` remapped to `/myRobot/cmd_vel`; only one may run. |
-| `with_teleop` (true) | `teleop_twist_keyboard` named `teleop_keyboard`, `stamped: false`, to `/myRobot/mux/teleop`. Needs a terminal. |
+| `with_teleop` (false, opt-in) | `teleop_twist_keyboard` named `teleop_keyboard`, `stamped: false`, to `/myRobot/mux/teleop`. Needs a terminal. |
 | `nav` (false) | includes `nav.launch.py`; controller output goes to `/myRobot/mux/nav` (priority 60). Needs `/map` and the `map -> my_robot_odom` TF from outside. |
 | `map_tf` (false), `map_source` (static) | includes `map_tf.launch.py`; `map_source:=slam` fails the launch and points to `mapping:=true`. |
 | `mapping` (false), `map_file`, `map_name`, `maps_dir`, `slam_params_file` | includes `vacuum_mapping` `mapping.launch.py` (spec 003): `slam_toolbox` (`map_file` empty) or `map_server` on `map_file`, plus `room_segmenter`. Its nodes join `lifecycle_manager_core` before the supervisor (003-R26), then the dock additions of `dock_wiring`. It owns `map -> my_robot_odom`, so the launch refuses it together with `map_tf:=true`; `map_file` needs `mapping:=true`. SLAM limits: `vacuum_mapping/README.md`. |
@@ -98,6 +98,23 @@ reverse; without it only `lifecycle_manager_core` autostarts.
 ros2 launch vacuum_bringup skeleton.launch.py with_sequencer:=true   # default false
 ```
 
+## RViz2 view
+
+`rviz/vacuum.rviz` (fixed frame `map`) shows the live robot: `/map` (transient local), TF, `/scan` (best effort),
+global and local costmaps, the Nav2 `/plan`, `/myRobot/dock/detected_pose` (frame `my_robot_odom`), `/detections_markers`,
+and, disabled by default, `/myRobot/coverage/covered`, `/myRobot/map/room_labels` and `/myrobot/odom`.
+The costmaps and `/plan` are stock Nav2 outputs (not in the contract); everything else is contract-listed.
+It is display only: no publisher, no contract change.
+
+| How | Command |
+|---|---|
+| inside the stack | `ros2 launch vacuum_bringup skeleton.launch.py ... rviz:=true` (default `false`, headless runs are unaffected) |
+| alone | `ros2 launch vacuum_bringup rviz.launch.py [rviz_config:=<file>] [use_sim_time:=true]` |
+| from the host | `xhost +local:` once, then `scripts/rviz.sh -d <ROS_DOMAIN_ID>` (throwaway container, host network; same `ROS_AUTOMATIC_DISCOVERY_RANGE` as the stack, default `LOCALHOST`) |
+
+`rviz2` is not an `exec_depend` (it would pull Qt into every test image); install `rviz2` where you use `rviz:=true`.
+Tests: `test/test_rviz_config.py`.
+
 ## Tests
 
 ```bash
@@ -108,7 +125,7 @@ cd src/vacuum_bringup && python3 -m pytest test/test_manager_sequencer.py   # pu
 | Kind | Files | Needs |
 |---|---|---|
 | pure and config | `test_manager_sequencer.py`, `test_slowdown.py`, `test_robot_radius.py`, `test_nav_config.py`, `test_twist_mux_config.py`, `test_node_classification.py` | no ROS graph |
-| launch structure | `test_skeleton_launch.py`, `test_skeleton_nav_launch.py`, `test_skeleton_mapping.py`, `test_dock_wiring.py`, `test_map_tf_launch.py` | launch descriptions built, not launched |
+| launch structure | `test_skeleton_launch.py`, `test_skeleton_nav_launch.py`, `test_skeleton_mapping.py`, `test_dock_wiring.py`, `test_map_tf_launch.py`, `test_rviz_config.py` | launch descriptions built, not launched |
 | live graph | `test_graph_*.py` (incl. `test_graph_mapping.py`), `test_sequencer_graph.py`, `test_nav_*graph.py`, `test_nav_timeout.py` | rclpy; domains 100 to 129 (sequencer graph 130 to 159) |
 | simulator | `test_nav_sim_live.py` | CoppeliaSim, `VACUUM_SIM_LIVE=1`, sim-operator only |
 

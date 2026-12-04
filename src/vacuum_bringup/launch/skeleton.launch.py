@@ -1,12 +1,12 @@
 """skeleton.launch.py (spec 001): brings up the whole skeleton with one command (001-R01).
 
     ros2 launch vacuum_bringup skeleton.launch.py [with_ia368ii:=false] [with_wheel_bridge:=false]
-                                                  [with_teleop:=false] [with_sequencer:=true]
+                                                  [with_teleop:=true] [with_sequencer:=true]
                                                   [nav:=true] [real_coverage:=true] [real_nodes:=true] [sim_slowdown:=11]
                                                   [wheel_bridge:=vacuum] [robot:=p3dx] [map_tf:=true] [map_source:=static]
                                                   [cloud:=true] [cloud_params_file:=<yaml>] [policy_path:=<file>]
                                                   [mapping:=true] [map_file:=<map.yaml>] [maps_dir:=<dir>]
-                                                  [strategy:=policy]
+                                                  [strategy:=policy] [rviz:=true]
 
 Blocks, each built by its own function:
   - IA368II nodes + their lifecycle manager   (with_ia368ii, default true: 001-R01 asks for them)
@@ -30,7 +30,8 @@ Blocks, each built by its own function:
                                                 the manager joins the sequencer's list); policy_path is resolved once to an
                                                 absolute path (009b-R07), the same string given to the real escape_server
                                                 (real_nodes), which also gets strategy (scripted default, 008-R14)
-  - teleop_twist_keyboard                     (with_teleop; needs a terminal on stdin)
+  - rviz.launch.py                            (rviz, default false): RViz2 view, display only; needs DISPLAY and rviz2
+  - teleop_twist_keyboard                     (with_teleop, default false; needs a terminal on stdin)
   - lifecycle_sequencer + nav manager (with_sequencer, default false): the managers that have nodes start in
     order core -> nav (005-R35; optional is not launched while it has no nodes, see sequencer_nodes()); lifecycle_manager_core then runs with autostart false
 
@@ -44,7 +45,7 @@ from typing import List
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition, UnlessCondition
 from launch.logging import get_logger
@@ -95,8 +96,8 @@ def launch_arguments():
         DeclareLaunchArgument('wheel_bridge', default_value='stock', choices=['stock', 'vacuum'],
                               description='Which wheel bridge with_wheel_bridge starts: the 2025S2 one (stock) or '
                                           'vacuum_sim_bridge (vacuum, D-27); only one runs, they share the node name'),
-        DeclareLaunchArgument('with_teleop', default_value='true',
-                              description='Start teleop_twist_keyboard (needs a terminal)'),
+        DeclareLaunchArgument('with_teleop', default_value='false',
+                              description='Start teleop_twist_keyboard (needs a terminal); off by default: the robot is autonomous'),
         DeclareLaunchArgument('nav', default_value='false',
                               description='Include nav.launch.py (Nav2 under lifecycle_manager_nav, 005-R35); needs '
                                           '/map and the map -> odom TF from outside'),
@@ -164,6 +165,8 @@ def launch_arguments():
         DeclareLaunchArgument('start_docked', default_value='',
                               description='Supervisor start_docked: empty = true whenever a dock strategy is active '
                                           '(the simulator starts the robot on the dock)'),
+        DeclareLaunchArgument('rviz', default_value='false', choices=['true', 'false'],
+                              description='Include rviz.launch.py (RViz2 view; needs DISPLAY and rviz2)'),
         DeclareLaunchArgument('with_sequencer', default_value='false',
                               description='Start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true) '
                                           'and let the sequencer (not autostart) start the managers'),
@@ -246,7 +249,8 @@ def supervisor_parameters():
              'dock_server_wait_s': ParameterValue(SupervisorTimeouts('dock_server_wait_s'), value_type=float),
              'undock_timeout_s': ParameterValue(SupervisorTimeouts('undock_timeout_s'), value_type=float),
              'dock_feedback_stale_s': ParameterValue(SupervisorTimeouts('dock_feedback_stale_s'), value_type=float),
-             'pocket_exit_timeout_s': ParameterValue(SupervisorTimeouts('pocket_exit_timeout_s'), value_type=float)}]
+             'pocket_exit_timeout_s': ParameterValue(SupervisorTimeouts('pocket_exit_timeout_s'), value_type=float),
+             'undock_retry_delay_s': ParameterValue(SupervisorTimeouts('undock_retry_delay_s'), value_type=float)}]
 
 
 def _core_node_names():
@@ -385,7 +389,10 @@ def cloud_actions(condition):
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('vacuum_cloud_sync'), 'launch',
                                                             'cloud_sync.launch.py'])),
         launch_arguments={'with_manager': 'false', 'params_file': LaunchConfiguration('cloud_params_file'),
-                          'policy_path': ResolvedPolicyPath()}.items(), condition=condition)
+                          'policy_path': ResolvedPolicyPath()}.items())
+    # scoped: the include sets `params_file` (the cloud YAML) and launch arguments of an include are visible to every
+    # later action, so with nav:=true they replaced the Nav2 params_file (cloud:=true with nav:=true broke Nav2).
+    scoped_include = GroupAction([include], scoped=True, condition=condition)
     manager = Node(
         package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_optional',
         output='screen', condition=condition,
@@ -393,7 +400,7 @@ def cloud_actions(condition):
         parameters=[{'autostart': ParameterValue(PythonExpression(
                         ["'", LaunchConfiguration('with_sequencer'), "' != 'true'"]), value_type=bool),
                      'bond_timeout': 0.0, 'service_timeout': 60.0, 'node_names': ['cloud_sync']}])
-    return [include, manager]
+    return [scoped_include, manager]
 
 
 def nav_include(condition):
@@ -436,6 +443,11 @@ def map_tf_include(condition):
     return IncludeLaunchDescription(PythonLaunchDescriptionSource(source),
                                     launch_arguments={'map_source': LaunchConfiguration('map_source')}.items(),
                                     condition=condition)
+
+
+def rviz_include(condition):
+    source = os.path.join(get_package_share_directory('vacuum_bringup'), 'launch', 'rviz.launch.py')
+    return IncludeLaunchDescription(PythonLaunchDescriptionSource(source), condition=condition)
 
 
 def twist_mux_node():
@@ -513,6 +525,7 @@ def generate_launch_description():
         coverage_include(real_coverage),
         stuck_escape_include(real_nodes),
         map_tf_include(IfCondition(LaunchConfiguration('map_tf'))),
+        rviz_include(IfCondition(LaunchConfiguration('rviz'))),
         twist_mux_node(),
         wheel_bridge_node(with_bridge),
         vacuum_wheel_bridge_node(with_vacuum_bridge),

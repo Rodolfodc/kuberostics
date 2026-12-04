@@ -59,7 +59,8 @@ class SubmodeMachine:
                  clock: Optional[Callable[[], float]] = None, dock_goal_enabled: bool = False,
                  start_docked: bool = False, dock_max_attempts: int = 2, dock_retry_delay_s: float = 3.0,
                  undock_max_attempts: int = 2, undock_retry_delay_s: float = 3.0,
-                 exit_pocket: bool = False, resume_after_battery_dock: bool = False):
+                 exit_pocket: bool = False, undock_retry_backoff: float = 1.0,
+                 resume_after_battery_dock: bool = False):
         # explore_on_start enables the EXPLORING rows of spec 003-R14. Default false: spec 001 holds unchanged.
         self.explore_on_start = explore_on_start
         self.explored = False           # latched /myRobot/map/explored; only recorded
@@ -88,7 +89,7 @@ class SubmodeMachine:
         self._clock = clock if clock is not None else time.monotonic
         # Spec 012 rows (DOCKING submode, undock first); with dock_goal_enabled false every row is as before (012-R57).
         self._dock = DockRows(self, dock_goal_enabled, start_docked, dock_max_attempts, dock_retry_delay_s,
-                              undock_max_attempts, undock_retry_delay_s, exit_pocket)
+                              undock_max_attempts, undock_retry_delay_s, exit_pocket, undock_retry_backoff)
         self._log = logger if logger is not None else logging.getLogger(__name__)
         self._resume = ResumeAfterBatteryDock(resume_after_battery_dock, lambda text: self._log.info(text))
         self.submode = NONE

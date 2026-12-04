@@ -17,12 +17,14 @@ There are no subfolders.
 | `ci-local.sh`, `ci-local-all.sh` | local CI for one or every open PR (replaces the slow GitHub Actions run) |
 | `ia368ii-check-docker.sh`, `probe-ros-package.sh` | does the pinned IA368II code build; does a ROS package resolve with rosdep |
 | `render-diagrams.sh` | every `docs/diagrams/*.mmd` to `docs/diagrams/render/*.svg` and `.png` with mermaid-cli (image `minlag/mermaid-cli:12.0.1`) |
+| `rviz.sh` | RViz2 of the running robot in a throwaway container (needs `xhost +local:`); see `src/vacuum_bringup/README.md` |
 | `check-cloud.sh`, `check_cloud_manifests.py`, `test_check_mosquitto_copy.py` | offline validation of Terraform and rendered manifests (009a R17, R19); failing examples of the Mosquitto copy check (`python3 scripts/test_check_mosquitto_copy.py`) |
 | `check-cloud-live.sh` | live check of cloud-cycle storage on plain Docker (009b) |
 | `test-cloud-services.sh`, `test-chaos-tools.sh` | unit tests of `deploy/cloud/*` and of `tools/chaos` analysis |
 | `build-detector-local.sh`, `render-detector-local.sh` | build the detector image locally; render its manifest for the local k3d cluster |
 | `render-job.sh` | render the training or twin Job template (009b R14, R15) |
 | `transport-bench.sh`, `transport_bench_stats.py` | robot-to-cluster transport benchmark (Q-06) and its statistics |
+| `log-panel.sh`, `test_log_panel.sh` | read-only tmux panel (robot, bridges, cloud, cluster, ROS windows) to follow a run; `log-panel.sh [-r DIR] [-s NAME] [--no-cluster] [--no-ros] [--dry-run] [--no-attach] [--kill]`; test uses `--dry-run` and real tmux (skipped without tmux) |
 
 Governing specs: 001 (setup, tests), 009a and 009b (cloud scripts). Typical use (usage lines from the headers):
 

@@ -140,6 +140,7 @@ Launch recipes (run inside the container after `source /ws/install/setup.bash`; 
 | Dock strategy | add `dock_strategy:=opennav` (default when empty), `stub` or `ia368ii`; `beacon:=sim` (default) or `ia368ii`; `start_docked` | `nav:=true with_sequencer:=true` for `opennav`; robot on the dock | recorded run: `tools/sim_bench/dock_run_stack.sh` (see `DOCKING_SIM_VALIDATION.md`) |
 | Escape strategy | `real_nodes:=true strategy:=scripted` (default) or `strategy:=policy policy_path:=<file>` | `policy` reads the file only in mode CHARGED; the learned policy is below the scripted one | unverified in the simulator |
 | Cloud sync node | `cloud:=true cloud_params_file:=<yaml>` | the local cluster | not run end to end |
+| Watch the robot in RViz2 | `xhost +local:` then `scripts/rviz.sh -d <ROS_DOMAIN_ID>` on the host (or add `rviz:=true` to the launch); details in `src/vacuum_bringup/README.md` | a running stack on the same domain, an X server | config parsing tested; not checked on a screen |
 | Robot profile | `robot:=myrobot` (default) or `p3dx` | | |
 | Detection chain alone | `ros2 launch vacuum_detection detection.launch.py offload:=false backend:=null` | | the command of `docs/STATUS.md`; `backend:=null` needs no YOLO weights |
 
