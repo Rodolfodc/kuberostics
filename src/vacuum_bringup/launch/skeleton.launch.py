@@ -250,7 +250,9 @@ def supervisor_parameters():
              'undock_timeout_s': ParameterValue(SupervisorTimeouts('undock_timeout_s'), value_type=float),
              'dock_feedback_stale_s': ParameterValue(SupervisorTimeouts('dock_feedback_stale_s'), value_type=float),
              'pocket_exit_timeout_s': ParameterValue(SupervisorTimeouts('pocket_exit_timeout_s'), value_type=float),
-             'undock_retry_delay_s': ParameterValue(SupervisorTimeouts('undock_retry_delay_s'), value_type=float)}]
+             'undock_retry_delay_s': ParameterValue(SupervisorTimeouts('undock_retry_delay_s'), value_type=float),
+             'dock_redock_cooldown_s': ParameterValue(SupervisorTimeouts('dock_redock_cooldown_s'),
+                                                      value_type=float)}]            # 012-R84
 
 
 def _core_node_names():

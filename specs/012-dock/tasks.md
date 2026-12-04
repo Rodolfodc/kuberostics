@@ -70,6 +70,13 @@ tasks run in parallel from day 1.
   remaps, `dock_goal_enabled`, `lifecycle_core.yaml`, `lifecycle_nav.yaml`, `node_classification.yaml`, `sim_slowdown`
   scaling; tests C15 to C17 and C19. Owner: ros-dev. Depends on: T1226, T1227, T1208, T1210, T1204. (012-R20 to R25, R71)
 
+- [ ] **T1306** Bounded re-dock after `DOCK_FAILED` (012-R84, R85, R86; C26). Tests first, in
+  `src/vacuum_supervisor/test/test_dock_episodes.py` (pure, fake clock) and `test_supervisor_dock_episodes.py` (node, fake dock
+  server); then `DockRows` (episode count, cool-down, `gave_up`), the node timer (same pattern as `start_dock_retry`), the two
+  parameters (`dock_redock_cooldown_s`, `dock_max_episodes`) with `dock_redock_cooldown_s` in `DOCK_WALL_CLOCK_PARAMS`, the
+  telemetry keys, the `DOCK_GAVE_UP` notification. No new Mode value, no publisher other than the existing `lock_stop` one
+  (Art. II, VI). Owner: ros-dev. Depends on: T1219. (012-R53, R57, R84, R85, R86)
+
 ## Phase 3: simulator (sim-operator; local only, marked, Art. V.3)
 
 - [x] **T1213** [P] Scene inspection (`chore/dock-scene-inspection`, PR #84, `tools/sim_bench/DOCK_SCENE_FACTS.md`): dock

@@ -283,6 +283,8 @@ parameters:
     dock_id: {type: string, default: home_dock, requirement: 012-R50}
     dock_max_attempts: {type: int, default: 2, requirement: 012-R53}
     dock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R53}
+    dock_redock_cooldown_s: {type: double, default: 60.0, requirement: 012-R84, note: "wait after DOCK_FAILED before a new dock episode; scaled by sim_slowdown (DOCK_WALL_CLOCK_PARAMS); the wait is cancelled when the stop lock turns on or the mode leaves AUTODOCKING, CHARGING and CHARGED"}
+    dock_max_episodes: {type: int, default: 3, requirement: 012-R85, note: "total dock episodes of one run of docking, the first included, at least 1 (lower is refused at configure); after the last DOCK_FAILED: stop lock on (lock_stop true) and ERROR Notification DOCK_GAVE_UP; released only by the reset service (001-R22)"}
     # the DockRobot goal navigates to the staging pose except after an unfinished UndockRobot (012-R63)
     # after an interrupted UndockRobot the goal is sent in AUTODOCKING, CHARGING or CHARGED, not only AUTODOCKING (012-R63)
     dock_feedback_stale_s: {type: double, default: 10.0, requirement: 012-R55, note: "no feedback for this long cancels the DockRobot goal and counts a failed attempt; not applied to UndockRobot (no feedback) nor while the state is NAV_TO_STAGING_POSE; times sim_slowdown in skeleton.launch.py"}

@@ -60,7 +60,8 @@ class SubmodeMachine:
                  start_docked: bool = False, dock_max_attempts: int = 2, dock_retry_delay_s: float = 3.0,
                  undock_max_attempts: int = 2, undock_retry_delay_s: float = 3.0,
                  exit_pocket: bool = False, undock_retry_backoff: float = 1.0,
-                 resume_after_battery_dock: bool = False):
+                 resume_after_battery_dock: bool = False, dock_redock_cooldown_s: float = 60.0,
+                 dock_max_episodes: int = 3):
         # explore_on_start enables the EXPLORING rows of spec 003-R14. Default false: spec 001 holds unchanged.
         self.explore_on_start = explore_on_start
         self.explored = False           # latched /myRobot/map/explored; only recorded
@@ -89,7 +90,8 @@ class SubmodeMachine:
         self._clock = clock if clock is not None else time.monotonic
         # Spec 012 rows (DOCKING submode, undock first); with dock_goal_enabled false every row is as before (012-R57).
         self._dock = DockRows(self, dock_goal_enabled, start_docked, dock_max_attempts, dock_retry_delay_s,
-                              undock_max_attempts, undock_retry_delay_s, exit_pocket, undock_retry_backoff)
+                              undock_max_attempts, undock_retry_delay_s, exit_pocket, undock_retry_backoff,
+                              dock_redock_cooldown_s, dock_max_episodes)
         self._log = logger if logger is not None else logging.getLogger(__name__)
         self._resume = ResumeAfterBatteryDock(resume_after_battery_dock, lambda text: self._log.info(text))
         self.submode = NONE
@@ -395,6 +397,10 @@ class SubmodeMachine:
         """Result of the POCKET_EXIT `Escape` goal that follows a successful undock (012-R80)."""
         return self._dock.on_result('exit', success, 0, message) if self._dock.enabled else []
 
+    def on_redock_due(self, token: int) -> List[Effect]:
+        """The cool-down timer of `start_redock` fired (012-R84)."""
+        return self._dock.on_redock_due(token) if self._dock.enabled else []
+
     def on_dock_retry_due(self) -> List[Effect]:
         return self._dock.on_retry_due() if self._dock.enabled else []
 
@@ -470,6 +476,7 @@ class SubmodeMachine:
     def _fail(self, reason: str) -> List[Effect]:
         self._metrics['escapes_failed'] += 1
         self.locked = True
+        self._dock.on_stop_lock()                             # 012-R84: a pending re-dock wait ends
         self._go(ESCAPE_FAILED, reason)
         cancel = []
         if self._dock_timer_active:                           # the stop lock ends the dock retries at once
@@ -483,6 +490,7 @@ class SubmodeMachine:
     def _go(self, new: str, reason: str) -> None:
         old = self.submode
         self.submode = new
+        self._dock.on_submode(new, reason)                    # 012-R84: a pending re-dock wait ends
         if old == DOCKING and new != DOCKING:
             self._dock.on_left_docking()
         self.reason = reason
