@@ -49,7 +49,7 @@ stack() {
     [[ $attempt -lt 3 ]] || { echo "stack did not come up in 3 attempts" >&2; exit 1; }
   done
   sleep 5
-  "$B/mission_dx.sh" bash -c 'ros2 param get /supervisor explore_on_start; ros2 param get /supervisor battery_dock_threshold; ros2 lifecycle get /exploration_server' > "$L/params_check.txt" 2>&1 || true
+  timeout 90 "$B/mission_dx.sh" bash -c 'ros2 param get /supervisor explore_on_start; ros2 param get /supervisor battery_dock_threshold; ros2 lifecycle get /exploration_server' > "$L/params_check.txt" 2>&1 || true
   cat "$L/params_check.txt"
 }
 report() { $PYBIN "$B/map_report.py" "$OUT" "$RUN"; }

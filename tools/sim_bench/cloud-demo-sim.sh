@@ -46,6 +46,7 @@ ev() { mkdir -p "$L"; echo "$(now),$1,$2" >>"$L/cloud_events.csv"; echo "[$(date
 die() { echo "FAIL: $*" >&2; exit 1; }
 node_ip() { docker inspect "k3d-kuberostics-server-0" --format '{{(index .NetworkSettings.Networks "k3d-kuberostics").IPAddress}}'; }
 load_secrets() { [ -f "$SECRETS/env" ] && [ -f "$SECRETS/robot-pw" ] || die "no secrets in $SECRETS (demo-k8s.sh up creates them; never commit them)"; . "$SECRETS/env"; }
+cslog() { [ -s "$1/cloud_sync.log" ] && echo "$1/cloud_sync.log" || echo "$1/skeleton.log"; }   # standalone workaround or the skeleton log (cloud:=true)
 cx() { "$B/mission_dx.sh" "$@"; }
 s3py() {   # python on stdin against MinIO (root credentials of this local cluster), args passed through
   docker run -i --rm --network "$NETWORK" --cpus=1 --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
@@ -104,18 +105,18 @@ leg1() {
   # earlier rehearsal and the robot boots CHARGED, so with the real URL it would load THOSE at boot and serve stuck #1 with them.
   # The real URL is set (ros2 param set) only after the approval, see release.
   write_params "http://$ip:$S3_PORT/policies/approved/not_released_yet.json"
-  : >"$EV"; ev bench_step "RESUME=$RESUME (resume_command none: the robot stays CHARGED after the battery dock); SCENE_ARGS='$SCENE_ARGS'; weights_url withheld until the approval; cloud_sync started stand-alone (D-A workaround); sync_period_s 20"
+  : >"$EV"; ev bench_step "RESUME=$RESUME (resume_command none: the robot stays CHARGED after the battery dock); SCENE_ARGS='$SCENE_ARGS'; weights_url withheld until the approval; cloud_sync started by the skeleton (cloud:=true; CLOUD_STANDALONE=${CLOUD_STANDALONE:-0}); sync_period_s 20"
   ev leg1_start "stack with cloud:=true strategy:=policy policy_path=$POLICY_C"
   CLOUD=1 STRATEGY=policy POLICY_PATH="$POLICY_C" RUN="$RUN" "$B/demo-sim.sh" stack
-  grep -E "configured|activated|rror" "$L/cloud_sync.log" | head -5 || true
-  grep -q "\[cloud_sync\].*activated" "$L/cloud_sync.log" || die "cloud_sync did not reach active (see $L/cloud_sync.log)"
+  grep -E "cloud_sync.*(configured|activated|rror)" "$(cslog "$L")" | head -5 || true
+  grep -q "\[cloud_sync\].*activated" "$(cslog "$L")" || die "cloud_sync did not reach active (see $(cslog "$L"))"
   ev cloud_sync_active "lifecycle_manager_optional activated cloud_sync"
   CLOUD=1 STRATEGY=policy RUN="$RUN" "$B/demo-sim.sh" run
 }
 
 ingest() {   # ingest [cloud_sync.log] [evidence file name] [event name]: the events that log says were spooled must be in the cloud
   load_secrets
-  local logf="${1:-$L/cloud_sync.log}" outf="${2:-cloud_ingest_evidence.txt}" evn="${3:-ingested}"
+  local logf="${1:-$(cslog "$L")}" outf="${2:-cloud_ingest_evidence.txt}" evn="${3:-ingested}"
   local id; id=$(grep -ho "stuck event [0-9a-f]\{8\} spooled" "$logf" | awk '{print $3}' | sort -u | tr '\n' ' ')
   [ -n "$id" ] || die "no 'stuck event ... spooled' line in cloud_sync.log: no real StuckEvent reached cloud_sync"
   echo "event ids spooled by the robot: $id"
@@ -148,7 +149,7 @@ for it in t.scan()['Items']:
   k logs deploy/ingestion --tail=200 | grep -E "handled" | tail -5 | sed 's/^/ingestion log| /' >>"$L/$outf" || true
   cat "$L/$outf"
   grep -q "DynamoDB" "$L/$outf" && ev "${evn}_dynamodb"  "stuck_events item for the robot's event" || echo "warning: no DynamoDB item found"
-  grep -E "sync attempt|events_sent|PUBACK" "$L/cloud_sync.log" | grep cloud_sync | head -6
+  grep -E "sync attempt|events_sent|PUBACK" "$(cslog "$L")" | grep cloud_sync | head -6
 }
 
 wait_job() {
@@ -287,7 +288,7 @@ leg2() {
     && ( L="$L2"; ev leg2_charged "second CHARGED after the policy-served stuck" ) || echo "timeout: no second CHARGED"
   kill "$sp" 2>/dev/null || true
   python3 "$B/mission_scene_events.py" "$L2" --check-clean | tee -a "$L2/scene_events2.log" || echo "WARNING: boxes left in the scene"
-  ( L="$L2"; ingest "$L2/cloud_sync.log" cloud_ingest_evidence_leg2.txt ingested_leg2 ) || echo "leg-2 events not found in the cloud"
+  ( L="$L2"; ingest "$(cslog "$L2")" cloud_ingest_evidence_leg2.txt ingested_leg2 ) || echo "leg-2 events not found in the cloud"
   sleep 3
   verdict
 }

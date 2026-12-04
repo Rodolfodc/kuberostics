@@ -105,8 +105,9 @@ if args.check_clean:
     print('boxes left in the scene:', len(left))
     raise SystemExit(1 if left else 0)
 dock = pose()[:2]
-log('waiting', 'for CLEANING/COVERING')
-if not wait(lambda: any(v == 'CLEANING/COVERING' for v, _ in submodes()), 'covering'):
+log('waiting', 'for CLEANING/COVERING or CLEANING/EXPLORING')
+ACTIVE = ('CLEANING/COVERING', 'CLEANING/EXPLORING')       # the robot is driving its job (cleaning rows or the exploration)
+if not wait(lambda: any(v in ACTIVE for v, _ in submodes()), 'covering or exploring'):
     raise SystemExit(2)
 state = {'moving': None}
 
@@ -186,7 +187,7 @@ placed_at = sim.getSimulationTime()
 def escape_over():
     rows = submodes()
     escapes = [i for i, (v, _) in enumerate(rows) if v == 'CLEANING/ESCAPING']
-    return len(escapes) > seen_escape['n'] and rows[-1][0] == 'CLEANING/COVERING' and escapes[-1] < len(rows) - 1
+    return len(escapes) > seen_escape['n'] and rows[-1][0] in ACTIVE and escapes[-1] < len(rows) - 1
 
 
 def take_away_now():

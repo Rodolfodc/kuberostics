@@ -23,13 +23,16 @@ ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycl
 EXTRA=""
 [ -n "${POLICY_PATH:-}" ] && EXTRA="policy_path:=$POLICY_PATH"
 # CLOUD=1: the real cloud_sync node with the params file CLOUD_PARAMS (default /out/logs_$RUN/cloud_sync.yaml, written by
-# cloud-demo-sim.sh: broker, user, password FILE path, weights_url, spool_dir), started STAND-ALONE from its own launch file
-# (cloud_sync.launch.py with its own lifecycle_manager_optional, autostart). Defect (owner ros-dev): skeleton.launch.py cloud:=true
-# includes cloud_sync.launch.py with the argument `params_file`, which leaks into the shared launch scope and replaces the Nav2
-# params_file of nav:=true, so lifecycle_manager_nav fails ("No critics defined for FollowPath"); see CLOUD_SIM_VALIDATION.md.
+# cloud-demo-sim.sh: broker, user, password FILE path, weights_url, spool_dir). On main (D-A fixed by PR 132) it is started by the
+# skeleton itself: cloud:=true cloud_params_file:=... . CLOUD_STANDALONE=1 keeps the older workaround (cloud_sync.launch.py started
+# separately, log in cloud_sync.log) for a tree without that fix.
 if [ "${CLOUD:-0}" = "1" ]; then
-  ros2 launch vacuum_cloud_sync cloud_sync.launch.py with_manager:=true params_file:=${CLOUD_PARAMS:-$L/cloud_sync.yaml} \
-    policy_path:=${POLICY_PATH:?POLICY_PATH is required with CLOUD=1} > $L/cloud_sync.log 2>&1 &
+  if [ "${CLOUD_STANDALONE:-0}" = "1" ]; then
+    ros2 launch vacuum_cloud_sync cloud_sync.launch.py with_manager:=true params_file:=${CLOUD_PARAMS:-$L/cloud_sync.yaml} \
+      policy_path:=${POLICY_PATH:?POLICY_PATH is required with CLOUD=1} > $L/cloud_sync.log 2>&1 &
+  else
+    EXTRA="$EXTRA cloud:=true cloud_params_file:=${CLOUD_PARAMS:-$L/cloud_sync.yaml}"
+  fi
 fi
 ros2 launch vacuum_bringup skeleton.launch.py nav:=true with_sequencer:=true map_tf:=true real_nodes:=true with_ia368ii:=true \
   wheel_bridge:=vacuum with_teleop:=false dock_strategy:=opennav beacon:=sim sim_slowdown:=${SLOWDOWN:-11} \
