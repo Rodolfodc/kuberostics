@@ -26,7 +26,7 @@ from vacuum_interfaces.msg import Notification, StuckEvent, Submode
 
 from vacuum_supervisor.feedback_watchdog import CancelWindow, FeedbackWatchdog
 from vacuum_supervisor.slowdown import ESCAPE_TIMEOUT_S
-from vacuum_supervisor.dock_goals import DockGoals
+from vacuum_supervisor.dock_goals import DOCK_EFFECTS, DockGoals
 from vacuum_supervisor.submode_machine import Effect, SubmodeMachine
 
 # QoS of the IA368II contract (specs/000-system/contracts/topics.yaml, profile ia368ii).
@@ -98,6 +98,8 @@ class SupervisorNode(LifecycleNode):
         self.declare_parameter('undock_timeout_s', 60.0)
         self.declare_parameter('exit_pocket_enabled', True)        # 012-R80
         self.declare_parameter('pocket_exit_timeout_s', 30.0)      # 012-R80, scaled by sim_slowdown
+        self.declare_parameter('dock_redock_cooldown_s', 60.0)     # 012-R84, scaled by sim_slowdown
+        self.declare_parameter('dock_max_episodes', 3)             # 012-R85, at least 1 (refused at configure)
         self._dock_requester = dock_requester if dock_requester is not None else self._request_dock_default
         self._dock_client = None
         self._dock_timer = None
@@ -116,7 +118,9 @@ class SupervisorNode(LifecycleNode):
             undock_retry_delay_s=float(self.get_parameter('undock_retry_delay_s').value),
             exit_pocket=bool(self.get_parameter('exit_pocket_enabled').value),
             undock_retry_backoff=float(self.get_parameter('undock_retry_backoff').value),
-            resume_after_battery_dock=bool(self.get_parameter('resume_after_battery_dock').value))
+            resume_after_battery_dock=bool(self.get_parameter('resume_after_battery_dock').value),
+            dock_redock_cooldown_s=float(self.get_parameter('dock_redock_cooldown_s').value),
+            dock_max_episodes=max(1, int(self.get_parameter('dock_max_episodes').value)))
         self._dock_goals = DockGoals(self)
         self._last_stuck: Optional[StuckEvent] = None
         self._cover_handle = None
@@ -144,6 +148,10 @@ class SupervisorNode(LifecycleNode):
     # ---------------------------------------------------------------- lifecycle
     def on_configure(self, state) -> TransitionCallbackReturn:
         log = self.get_logger()
+        episodes = int(self.get_parameter('dock_max_episodes').value)
+        if episodes < 1:                                           # 012-R85: the machine was built with 1
+            log.error(f'dock_max_episodes must be at least 1, got {episodes}: configure refused')
+            return TransitionCallbackReturn.FAILURE
         self._pub_submode = self.create_lifecycle_publisher(Submode, '/myRobot/behaviour/submode', QOS_IA368II)
         self._pub_lock = self.create_lifecycle_publisher(Bool, '/myRobot/mux/lock_stop', QOS_IA368II)
         self._pub_notify = self.create_lifecycle_publisher(Notification, '/myRobot/notifications', 10)
@@ -251,7 +259,7 @@ class SupervisorNode(LifecycleNode):
         elif effect.kind == 'send_explore':
             self._pending_explore = True
             self._try_send_explore()
-        elif effect.kind in ('send_dock', 'send_undock', 'send_pocket_exit', 'cancel_dock', 'start_dock_retry'):
+        elif effect.kind in DOCK_EFFECTS:
             self._dock_goals.execute(effect)
         elif effect.kind == 'send_escape':
             self._send_escape()

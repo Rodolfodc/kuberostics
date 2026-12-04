@@ -17,6 +17,9 @@ from vacuum_supervisor.dock_rows import DOCK, EXIT, UNDOCK, silence_expected, un
 from vacuum_supervisor.feedback_watchdog import FeedbackWatchdog, SERVER_NOT_READY
 
 
+# Effects of the machine that this class executes (the node routes exactly these here).
+DOCK_EFFECTS = ('send_dock', 'send_undock', 'send_pocket_exit', 'cancel_dock', 'start_dock_retry', 'start_redock')
+
 ACTION_PARAMS = {DOCK: 'dock_action', UNDOCK: 'undock_action', EXIT: 'escape_action'}
 
 
@@ -34,6 +37,7 @@ class DockGoals:
         self._navigate = True                        # navigate_to_staging_pose of the next dock goal
         self._state: Optional[int] = None            # last DockRobot feedback state of the goal
         self._retry_timer = None
+        self._redock_timer = None                    # the cool-down of 012-R84; stale firings are ignored by token
         self._undock_deadline: Optional[float] = None
         self._watchdog = FeedbackWatchdog(float(node.get_parameter('dock_feedback_stale_s').value), logger=self._log)
         self._counts = {'dock_server_absent': 0, 'dock_feedback_stale': 0, 'undock_timeouts': 0}
@@ -70,6 +74,8 @@ class DockGoals:
                 self.cancel()
             case 'start_dock_retry':
                 self._start_retry(*effect.value)
+            case 'start_redock':
+                self._start_redock(*effect.value)
 
     def _request(self, kind: str) -> None:
         self.cancel()
@@ -80,6 +86,7 @@ class DockGoals:
         self._seq += 1                                 # callbacks of the goal below are stale from now on
         self._pending = None
         self._end_bounds()
+        self._stop_redock_timer()
         if self._retry_timer is not None:
             self._node.destroy_timer(self._retry_timer)
             self._retry_timer = None
@@ -112,6 +119,21 @@ class DockGoals:
             self._node.destroy_timer(self._retry_timer)
             self._retry_timer = None
         self._node._apply(self._node._machine.on_dock_retry_due())
+
+    def _start_redock(self, delay_s: float, token: int) -> None:
+        """One-shot cool-down timer (012-R84); the machine decides, by `token`, whether its firing still counts."""
+        self._stop_redock_timer()
+        self._log.info(f're-dock wait {delay_s:.1f} s (token {token})')
+        self._redock_timer = self._node.create_timer(delay_s, lambda: self._on_redock(token))
+
+    def _stop_redock_timer(self) -> None:
+        if self._redock_timer is not None:
+            self._node.destroy_timer(self._redock_timer)
+            self._redock_timer = None
+
+    def _on_redock(self, token: int) -> None:
+        self._stop_redock_timer()
+        self._node._apply(self._node._machine.on_redock_due(token))
 
     # ---------------------------------------------------------------- sending
     def tick(self) -> None:

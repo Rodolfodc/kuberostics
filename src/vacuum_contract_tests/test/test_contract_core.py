@@ -223,3 +223,12 @@ def test_001_R04_normalize_type_and_applies():
     assert applies({'since': '001'})
     assert not applies({'frozen': True, 'since': '009a'})
     assert not applies({'since': '005'})
+
+
+def test_012_R84_r85_the_supervisor_redock_parameters_are_in_the_contract(contract):
+    """012-R84, R85: the two public parameters of the bounded re-dock episodes, with their defaults."""
+    params = contract['parameters']['supervisor']
+    assert params['dock_redock_cooldown_s']['type'] == 'double' and params['dock_redock_cooldown_s']['default'] == 60.0
+    assert params['dock_max_episodes']['type'] == 'int' and params['dock_max_episodes']['default'] == 3
+    assert params['dock_redock_cooldown_s']['requirement'] == '012-R84'
+    assert params['dock_max_episodes']['requirement'] == '012-R85'

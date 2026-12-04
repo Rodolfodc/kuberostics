@@ -96,8 +96,11 @@ def test_012_R24_slowdown_scales_the_supervisor_dock_bounds():
     assert perform(ctx, module.SupervisorTimeouts('dock_feedback_stale_s')) == '80.0'
     assert perform(ctx, module.SupervisorTimeouts('undock_retry_delay_s')) == '24.0'                  # 012-R82
     assert 'undock_retry_delay_s' in module.supervisor_parameters()[0]
+    assert perform(ctx, module.SupervisorTimeouts('dock_redock_cooldown_s')) == '480.0'              # 012-R84
+    assert 'dock_redock_cooldown_s' in module.supervisor_parameters()[0]
     module, ctx = context()
     assert perform(ctx, module.SupervisorTimeouts('undock_timeout_s')) == '60.0'
+    assert perform(ctx, module.SupervisorTimeouts('dock_redock_cooldown_s')) == '60.0'
     assert [p for p in module.supervisor_parameters()[0] if p == 'dock_feedback_stale_s']
 
 
