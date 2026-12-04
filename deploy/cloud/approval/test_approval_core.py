@@ -612,3 +612,19 @@ def test_r16_listing_shows_the_evaluation_table_and_keeps_the_raw_json_collapsed
     assert "<table>" in body and "50.0%" in body and "75.0%" in body and "25.0%" in body and "n/a" in body
     assert "008-R23" in body and "status rejected" in body and "<details><summary>Raw eval.json</summary><pre>" in body
     assert "<b>x</b>" not in body and "&lt;b&gt;x&lt;/b&gt;" in body
+
+
+def test_r16_huge_numbers_show_as_na_and_do_not_break_the_listing(world):
+    import pages
+    assert pages._num(10 ** 400) == "n/a" and pages._num(10 ** 400, True) == "n/a"
+    assert pages._num(1e308, True) == "n/a" and pages._num(float("inf")) == "n/a" and pages._num(True) == "n/a"
+    assert pages._num(0.5, True) == "50.0%"
+    store, table = world
+    doc = {"pass": True, "episodes_per_trap": 10 ** 400, "heldout_traps": {"ids": []},
+           "strategies": {"policy": {"success_rate": 1e308, "free_after_rate": 10 ** 400}, "script_primary": {"success_rate": 1}}}
+    weights = add(store, "good", passed=True)
+    doc["sha256"] = hashlib.sha256(weights).hexdigest()
+    store.objects["candidates/good/eval.json"] = json.dumps(doc).encode()
+    store.objects["candidates/ok/escape_policy.json"] = b"{}"
+    response = dashboard(store, table).handle("GET", "/", AUTH)
+    assert response.status == 200 and "inf" not in response.body.replace("info", "") and "n/a" in response.body

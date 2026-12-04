@@ -41,8 +41,7 @@ button:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outl
 textarea{display:block;width:100%;min-height:7rem;margin-top:.25rem;padding:.5rem;font:inherit;color:var(--fg);
 background:var(--card);border:2px solid var(--line);border-radius:6px}
 label,summary{font-weight:600;cursor:pointer}
-@media (max-width:30rem){main{padding:1rem .5rem}button{width:100%;margin-right:0}th{width:38%;font-weight:600}
-th,td{padding:.3rem .4rem}}
+@media (max-width:30rem){main{padding:1rem .5rem}button{width:100%;margin-right:0}th,td{padding:.3rem .4rem}}
 """
 
 _PAGE = """<!doctype html>
@@ -63,9 +62,16 @@ def _hidden(**fields) -> str:
 
 
 def _num(value, percent=False) -> str:
-    """A finite number as text, anything else (missing, NaN, a string) as n/a; the result is escaped."""
-    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-    return html.escape(f"{value * 100:.1f}%" if ok and percent else f"{value:g}" if ok else "n/a")
+    """A finite number as text, anything else (missing, NaN, a string, too large for a float) as n/a; the result is escaped."""
+    number = None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            number = float(value) * 100 if percent else float(value)
+        except (OverflowError, ValueError):
+            number = None
+    if number is None or not math.isfinite(number):
+        return "n/a"
+    return html.escape(f"{number:.1f}%" if percent else f"{number:g}")
 
 
 def _summary(doc: dict) -> str:
@@ -112,7 +118,7 @@ def _action(cand: Candidate, token: str) -> str:
 
 
 def _section(cand: Candidate, token: str) -> str:
-    numbers = "" if cand.problem else _eval_block(cand) + f"<p class=\"digest\">sha256 {cand.sha256}</p>"
+    numbers = "" if cand.problem else _eval_block(cand) + f"<p class=\"digest\">sha256 {html.escape(cand.sha256)}</p>"
     return f"<section><h2>{html.escape(cand.run_id)}</h2>{numbers}{_action(cand, token)}</section>"
 
 
@@ -128,7 +134,7 @@ def override_form(cand: Candidate, token: str, message: str = "") -> str:
             "recorded next to the approved object.</p>"
             "<p><strong>The approver name and the reason are publicly readable</strong> (anonymous read of approved/): "
             "write nothing private.</p>"
-            f"{_eval_block(cand)}<p class=\"digest\">sha256 {cand.sha256}</p>"
+            f"{_eval_block(cand)}<p class=\"digest\">sha256 {html.escape(cand.sha256)}</p>"
             f'<form method="post" action="/override">{_hidden(run_id=cand.run_id, token=token)}'
             f'<p><label>Reason (required)<br><textarea name="reason" rows="4" cols="60" required '
             f'maxlength="{MAX_REASON_CHARS}"></textarea></label></p>'
