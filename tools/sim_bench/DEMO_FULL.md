@@ -1,6 +1,6 @@
 # demo-full.sh: run and watch the whole system by hand (local-only, Art. V)
 
-`tools/sim_bench/demo-full.sh` starts the CoppeliaSim window (display ON), the real ROS stack in the Jazzy container (nav, SLAM mapping, frontier exploration, `cloud_sync`, policy strategy, `with_teleop:=false`), and works with the local k3d cloud. It reuses `demo-map.sh`, `map_stack.sh`, `mission_*.sh` and `cloud-demo-sim.sh`. It was run from the local branch `local/demo-full` = origin/main + RViz (#136) + teleop off (#137) + tmux panel (#138); that branch is never pushed.
+`tools/sim_bench/demo-full.sh` starts the CoppeliaSim window (display ON), the real ROS stack in the Jazzy container (nav, SLAM mapping, frontier exploration, `cloud_sync`, policy strategy, `with_teleop:=false`), and works with the local k3d cloud. It reuses `demo-map.sh`, `map_stack.sh`, `mission_*.sh` and `cloud-demo-sim.sh`. Run it from a checkout of `main` (or this branch) in a worktree: the RViz (#136), teleop-off (#137) and tmux panel (#138) changes are on `main`.
 
 | Step | Command | Who acts |
 |---|---|---|
@@ -17,7 +17,7 @@ Bench settings (not product behaviour): `sim_slowdown` 11; the IA368II battery f
 
 Known limits (see `CLOUD_SIM_VALIDATION.md` and `MAPPING_SIM_VALIDATION.md`): a robot idle on the dock creeps and the next undock can fail (D-B, ros-dev); a laser-visible obstacle makes coverage fail instead of a stuck, so a stuck needs the low box or luck; exploration coverage of the reachable area was 52% to 66% in the runs made; the learned policy is below the scripted escape (008-R23) and no success rate is claimed.
 
-## Rehearsal of 2026-12-04 (run `full-1204-0049`, display ON, `local/demo-full`)
+## Rehearsal of 2026-12-04 (run `full-1204-0049`, display ON, pre-#140 tree)
 
 | Stage | Autonomous? | Result |
 |---|---|---|
@@ -25,7 +25,7 @@ Known limits (see `CLOUD_SIM_VALIDATION.md` and `MAPPING_SIM_VALIDATION.md`): a 
 | `start`, undock, pocket exit, exploration with SLAM | yes | PASS, EXPLORING after about 520 s wall (real-time factor about 0.13 with the window on) |
 | weights from `approved/` loaded at the boot in CHARGED | yes | PASS, `policy weights loaded: sha256 26aa226d38a3` |
 | `box`: real stuck, escape served by the policy | yes (box = environment event) | PASS, `policy phase done: front clear (2.73 m) after 52 steps`, 5.3 s, box taken away, event spooled |
-| low battery, dock | yes | FAIL: `DOCK_FAILED error 903 FAILED_TO_STAGE` (see below); the supervisor stays in `AUTODOCKING/NONE` |
+| low battery, dock | yes | FAILED in this run on a pre-#140 tree: `DOCK_FAILED error 903 FAILED_TO_STAGE` (see below); fixed by #140, not re-run yet; the supervisor stayed in `AUTODOCKING/NONE` |
 | CHARGED, upload, training, approval | not reached in the rehearsal | proven separately in `cloud-demo-sim.sh auto` runs (`cloud3`) |
 
-Findings: (1) the staging goal of the dock is stamped at the dock request, and `bt_navigator` rejects it ("Failed to transform a goal pose provided with frame_id 'my_robot_odom' to the global frame 'map'", "Lookup would require extrapolation into the past") when the planner retries about 20 s later at this real-time factor: a dock that worked in the display-off run (`map4`) fails with the window on. Smallest fix: stamp the staging pose with time zero (latest transform), or keep the TF buffer longer (ros-dev, `vacuum_dock` and the Nav2 dock goal). Workaround: `SIM_DISPLAY=off`, or raise `SLOWDOWN`. (2) The first start with the window on aborted the simulator once (`malloc(): invalid next size`, a CoppeliaSim crash seconds after `start`); a second start ran fine. `demo-full.sh up` again recovers.
+Findings: (1) the staging goal of the dock is stamped at the dock request, and `bt_navigator` rejects it ("Failed to transform a goal pose provided with frame_id 'my_robot_odom' to the global frame 'map'", "Lookup would require extrapolation into the past") when the planner retries about 20 s later at this real-time factor: a dock that worked in the display-off run (`map4`) fails with the window on. This run was on a tree before #140. #140 (012-R83: `max_retries` 0, `bt_navigator` `default_server_timeout` 1000 ms) addresses it. A rehearsal on `main` with the display on is pending and the result is not claimed here. Honest limit: with only 2 supervisor attempts, one failed dock may still end the episode. Workaround until then: `SIM_DISPLAY=off`, or raise `SLOWDOWN`. (2) The first start with the window on aborted the simulator once (`malloc(): invalid next size`, a CoppeliaSim crash seconds after `start`); a second start ran fine. `demo-full.sh up` again recovers.

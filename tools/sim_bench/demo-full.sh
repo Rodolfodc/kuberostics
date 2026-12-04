@@ -3,7 +3,7 @@
 # container (nav:=true mapping:=true cloud:=true real_nodes explore_on_start, with_teleop:=false, sim_slowdown 11), the local k3d cloud
 # (MQTT, ingestion, training and twin Jobs, approval, policy store) and the robot FULLY AUTONOMOUS: no teleop, no injected StuckEvent,
 # no assist. It reuses the proven scripts: demo-map.sh (simulator, scene, container, mapping stack, recorder, report), map_stack.sh and
-# cloud-demo-sim.sh (cloud steps). Run it from a worktree that has the RViz, tmux panel and teleop-off changes (local/demo-full).
+# cloud-demo-sim.sh (cloud steps). Run it from a checkout of main (or this branch) in a worktree.
 #
 #   demo-full.sh up        simulator GUI (display ON), scene, robot on the dock, container, stack, recorder; ends with the sim RUNNING
 #   demo-full.sh start     the operator's single start button (IA368II start): the robot undocks and explores by itself
