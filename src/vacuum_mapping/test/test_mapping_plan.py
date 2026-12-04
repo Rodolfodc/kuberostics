@@ -4,7 +4,9 @@ import os
 import pytest
 import yaml
 
-from vacuum_mapping.core.mapping_plan import (MappingMode, managed_nodes, mapping_mode, recorded_start_pose,
+from vacuum_mapping.core.exploration_session import ExplorationConfig
+from vacuum_mapping.core.mapping_plan import (EXPLORATION_WALL_CLOCK_PARAMS, MappingMode, exploration_parameters,
+                                              exploration_timeouts, managed_nodes, mapping_mode, recorded_start_pose,
                                               resolve_map_name, resolve_maps_dir, slam_timing,
                                               static_transform_arguments)
 from vacuum_mapping.rooms_io import RoomsFile, write_rooms
@@ -106,3 +108,35 @@ def test_003_R05_scan_buffer_and_loop_chain_cover_the_same_distance_as_at_a_spac
 def test_003_R05_loop_closure_needs_a_strong_match_before_it_moves_the_map():
     p = _params()
     assert p['loop_match_minimum_response_coarse'] >= 0.5 and p['loop_match_minimum_response_fine'] >= 0.6
+
+
+def test_003_R10_exploration_server_is_listed_after_the_map_owner_only_when_asked():
+    for mode in MappingMode:
+        assert 'exploration_server' not in managed_nodes(mode)
+        with_it = managed_nodes(mode, exploration=True)
+        assert with_it[-1] == 'exploration_server' and with_it[:-1] == managed_nodes(mode)
+
+
+def test_003_R10_exploration_budgets_default_to_those_of_the_session_config():
+    config = ExplorationConfig()
+    assert EXPLORATION_WALL_CLOCK_PARAMS == {'frontier_timeout_s': config.frontier_timeout_s,
+                                             'explore_timeout_s': config.explore_timeout_s}
+
+
+def test_003_R35_exploration_budgets_grow_with_the_slowdown():
+    # bench evidence 2026-12-03: at sim_slowdown 11 (real-time factor 0.17) 60 s is shorter than one frontier trip
+    assert exploration_timeouts(1.0) == {'frontier_timeout_s': 60.0, 'explore_timeout_s': 900.0}
+    assert exploration_timeouts(11.0) == {'frontier_timeout_s': 660.0, 'explore_timeout_s': 9900.0}
+
+
+@pytest.mark.parametrize('factor', [0.0, -1.0, float('nan'), float('inf')])
+def test_003_R10_exploration_budgets_reject_an_invalid_factor(factor):
+    with pytest.raises(ValueError, match='sim_slowdown'):
+        exploration_timeouts(factor)
+
+
+def test_003_R13_exploration_map_loaded_follows_the_mode_and_the_budgets_the_slowdown():
+    slam = exploration_parameters(MappingMode.SLAM, 11.0)
+    saved = exploration_parameters(MappingMode.MAP_FILE, 1.0)
+    assert slam == {'map_loaded': False, 'frontier_timeout_s': 660.0, 'explore_timeout_s': 9900.0}
+    assert saved == {'map_loaded': True, 'frontier_timeout_s': 60.0, 'explore_timeout_s': 900.0}

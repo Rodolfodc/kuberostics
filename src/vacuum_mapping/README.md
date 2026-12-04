@@ -5,7 +5,7 @@ Mapping support for the vacuum robot (spec 003): room segmentation, room trackin
 ## What it does
 
 - `room_segmenter` turns the occupancy `/map` into rooms (erosion by half a door width, seeds, nearest-seed growth), keeps room indexes stable across runs and serves user labels. Rooms are the unit coverage (spec 005) works on.
-- `exploration_server` is optional and late: it serves `Explore` and sends frontier goals to Nav2 as `NavigateToPose`. It is not in any default launch and publishes no velocity (Nav2's controller drives on `/myRobot/mux/nav`).
+- `exploration_server` is optional and late: it serves `Explore` and sends frontier goals to Nav2 as `NavigateToPose`. It starts with `skeleton.launch.py mapping:=true` (003-R35; `explore_on_start:=true` makes the supervisor use it, default false), and alone with `exploration.launch.py`. It publishes no velocity (Nav2's controller drives on `/myRobot/mux/nav`).
 - `map_diff` is a command line tool, not a node: it reports how far a regenerated map drifted from the committed one.
 - `mapping.launch.py` runs SLAM (`slam_toolbox`, `config/slam_toolbox.yaml`, loop closing off) or serves a saved map (`map_server`) next to `room_segmenter`; there is no SLAM code here, only the launch, the parameters and the pure `core/mapping_plan.py`. `odom_tf_bridge` and `maps/` are not here.
 - `Raster` helpers from the cores (`erode`, `Raster`, cell codes) are also imported by `vacuum_coverage`.
@@ -168,7 +168,7 @@ Per-file table in `test/README.md`. Cited IDs: 003-R05 to R07, R09 to R13, R16 t
 | `RoomSegmenter` output | 0 for occupied, unknown and unreachable cells; the node sets -1 on unknown cells for `room_labels` | keep that conversion in the node |
 | `RoomTracker` with a different grid shape | logs a WARNING, every room gets a new index | `RoomSession` avoids it via centroids; use the session, not the tracker alone |
 | `map_file` mode, first odometry | the odometry restarts at zero; the start pose recorded in the rooms file is only checked by a warning | start the robot at the recorded pose |
-| `exploration_server` with `mapping.launch.py` | `map_loaded` is not passed (the server is not started by this launch): 003-R06 is PARTIAL | pass it when starting `exploration.launch.py` |
+| `exploration_server` with `mapping.launch.py` | started only with `with_exploration:=true` (the skeleton passes it): then `map_loaded` follows the mode and the timeouts follow `sim_slowdown` (003-R35) | without the flag use `exploration.launch.py` and pass `map_loaded` yourself |
 | `odom_source:=laser` | not implemented: 003-R01 is PARTIAL (only `sim` odometry) | n/a |
 | `write_map` | writes free 0.196 (was 0.25), so `map_server` keeps pixel 205 unknown | n/a |
 | SLAM mode | `/map` and `map -> odom` come from slam_toolbox; TF can step (see SLAM limits) | prefer `map_file` for navigation runs |

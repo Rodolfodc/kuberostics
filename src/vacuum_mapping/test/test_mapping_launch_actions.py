@@ -52,3 +52,12 @@ def test_003_R06_a_missing_map_file_fails_the_launch(mapping):
 def test_003_R01_laser_odometry_is_refused(mapping):
     with pytest.raises(RuntimeError, match='not implemented'):
         names(mapping, odom_source='laser')
+
+
+def test_003_R35_exploration_server_runs_only_with_the_flag(mapping, tmp_path):
+    assert 'exploration_server' not in names(mapping)
+    assert names(mapping, with_exploration='true') == {
+        'slam_toolbox', 'map_saver', 'room_segmenter', 'exploration_server', 'lifecycle_manager_core'}
+    map_file = tmp_path / 'house.yaml'
+    map_file.write_text('image: house.pgm\n')
+    assert 'exploration_server' in names(mapping, map_file=str(map_file), with_exploration='true')

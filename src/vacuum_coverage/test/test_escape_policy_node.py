@@ -49,6 +49,19 @@ def loaded(r):
     return telemetry(r, 'policy_loaded') == 'true'
 
 
+def test_008_R24_a_policy_goal_on_a_clear_front_scan_still_commands_motion(rig, tmp_path):
+    """The front reads clear from the first scan (a box below the laser plane): the goal must still drive the robot."""
+    path = write_weights(tmp_path, stub_document(2))             # always turn left
+    r = rig(escape=policy_params(path), world={'door_yaw': 0.0})
+    Mode(r, 'CHARGED')
+    assert wait_for(lambda: loaded(r), 20.0)
+    h = r.send()
+    res = r.result(h)
+    assert h.status == GoalStatus.STATUS_SUCCEEDED and res.result.success and res.result.strategy == 'rl'
+    assert res.result.duration_s > 0.05                          # not the 0.01 s success after 0 steps
+    assert any(m.angular.z > 0.0 for _, m in r.world.mux_msgs['escape']) and abs(r.world.yaw) >= 0.3
+
+
 def test_008_R14_policy_phase_drives_only_mux_escape_and_reports_rl(rig, tmp_path):
     path = write_weights(tmp_path, stub_document(2))             # always turn left
     r = rig(escape=policy_params(path), world={})

@@ -38,29 +38,27 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 from vacuum_interfaces.action import Escape
+from vacuum_interfaces.msg import StuckEvent
 
 from vacuum_coverage.core.escape_script import Command, EscapeConfig
-from vacuum_coverage.core.escape_session import OUTCOMES, EscapeSession, Final, OutcomeStub
+from vacuum_coverage.core.escape_session import OUTCOMES, EscapeSession, Final, OutcomeStub, PocketExitSession
 from vacuum_coverage.core.policy_loader import PolicyHolder
 from vacuum_coverage.core.policy_session import PolicyEscapeSession, policy_config_problems
 from vacuum_coverage.core.policy_stats import PolicyStats
 from vacuum_coverage.core.scan_utils import sector_min
-from vacuum_coverage.core.sensor_cache import ScanCache, quaternion_to_yaw, scan_geometry_or_default
+from vacuum_coverage.core.sensor_cache import OdomCache, ScanCache, quaternion_to_yaw, scan_geometry_or_default
 from vacuum_coverage.node_support import (
     QOS_DEFAULT, QOS_IA368II, QOS_SCAN, build_diagnostics, guarded_change_state, tune_gil_switch_interval)
 
-ODOM_MAX_AGE_S = 1.0       # odometry older than this is "lost": the escape fails instead of driving blind
 DEACTIVATE_WAIT_S = 1.0     # deactivation waits this long for a running goal to brake and end
-ODOM_GRACE_S = 1.0         # a goal waits this long for the first odometry before failing without moving
-SCAN_MAX_AGE_S = 1.0       # a laser older than this gives no clearance (None = not clear)
-# Not scaled by sim_slowdown: they are constants, not contract parameters (Art. I). Odometry and laser arrive every
-# 0.52 s wall at a real time factor of 0.19, so 1.0 s still holds; below about 0.1 they would need parameters.
+# Sensor freshness (odom_max_age_s, odom_grace_s, scan_max_age_s) are parameters scaled by sim_slowdown (E4).
 
 CONFIG_PARAMS = ('reverse_m', 'rear_clearance_m', 'turn_deg_base', 'turn_deg_step', 'front_clearance_m',
                  'max_attempts', 'fallback_forward_m', 'reverse_speed_m_s', 'turn_speed_rad_s',
                  'primary_budget_s', 'fallback_budget_s', 'default_timeout_s', 'front_stop_m',
-                 'angle_tolerance_rad', 'distance_tolerance_m', 'range_cap_m', 'max_linear_speed_m_s',
-                 'max_angular_speed_rad_s')
+                 'angle_tolerance_rad', 'distance_tolerance_m', 'range_cap_m', 'policy_min_move_m', 'policy_min_turn_rad',
+                 'max_linear_speed_m_s', 'max_angular_speed_rad_s', 'pocket_exit_m', 'pocket_exit_budget_s', 'odom_max_age_s',
+                 'odom_grace_s', 'scan_max_age_s')
 DEFAULTS = {f: getattr(EscapeConfig, f) for f in CONFIG_PARAMS}
 STRATEGIES = ('scripted', 'policy')
 
@@ -93,7 +91,7 @@ class EscapeServerNode(LifecycleNode):
         self._last_result = 'none'
         self._last_reason = ''
         self._phase = 'idle'
-        self._odom = None         # (t, pose)
+        self._odom = OdomCache()
         self._scan = ScanCache()
         self._timer = None
         self._stopping = False
@@ -162,10 +160,12 @@ class EscapeServerNode(LifecycleNode):
     def _new_session(self) -> EscapeSession:
         return EscapeSession(self._config(), self.get_parameter('outcome').value, self._stub(), logger=self._log)
 
-    def _goal_session(self) -> EscapeSession:
+    def _goal_session(self, cause: str = '') -> EscapeSession:
         """The session of one goal: the policy phase when strategy is `policy`, outcome `auto` and valid weights are
         loaded (008-R14), else the scripted escape, with one WARN when the policy was wanted (008-R15). The policy
         object is read once here: a reload never changes the weights under a running goal (`_busy` blocks it)."""
+        if cause == StuckEvent.POCKET_EXIT and self.get_parameter('outcome').value == 'auto':
+            return PocketExitSession(self._config(), 'auto', self._stub(), logger=self._log)     # 012-R81
         if self.get_parameter('outcome').value != 'auto' or self.get_parameter('strategy').value != 'policy':
             return self._new_session()
         with self._lock:
@@ -271,7 +271,7 @@ class EscapeServerNode(LifecycleNode):
         q = msg.pose.pose.orientation
         pose = (msg.pose.pose.position.x, msg.pose.pose.position.y, quaternion_to_yaw(q.x, q.y, q.z, q.w))
         with self._lock:
-            self._odom = (self._now_s(), pose)
+            self._odom.store(self._now_s(), pose)
 
     def _on_mode(self, msg: String) -> None:
         self._holder.on_mode(msg.data)
@@ -290,13 +290,12 @@ class EscapeServerNode(LifecycleNode):
         """(pose or None, front, rear) from the latest odometry and laser, each None when missing or stale."""
         p = self.get_parameter
         with self._lock:
-            odom = self._odom
             scan_age = self._scan.age(t)
             ranges, geometry = self._scan.ranges(), self._scan.geometry()
-        pose = odom[1] if odom is not None and t - odom[0] <= ODOM_MAX_AGE_S else None
+        pose = self._odom.pose(t, p('odom_max_age_s').value)
         front = rear = None
         self._last_ranges = None          # the live scan for the policy observation: None when missing or stale
-        if geometry is not None and scan_age <= SCAN_MAX_AGE_S:
+        if geometry is not None and scan_age <= p('scan_max_age_s').value:
             self._last_ranges = ranges
             front = sector_min(ranges, geometry[0], geometry[1], 0.0, p('front_sector_half_width_rad').value)
             rear = sector_min(ranges, geometry[0], geometry[1], math.pi, p('rear_sector_half_width_rad').value)
@@ -354,9 +353,9 @@ class EscapeServerNode(LifecycleNode):
         moved = False
         self._braked = True          # nothing commanded yet: no brake owed
         try:
-            session = self._goal_session()
+            session = self._goal_session(goal.event.cause)
             pose, _, _ = self._sense(start)
-            grace_end = start + ODOM_GRACE_S
+            grace_end = start + self.get_parameter('odom_grace_s').value
             while pose is None and self._now_s() < grace_end and self.context.ok() and self._active \
                     and not goal_handle.is_cancel_requested:
                 time.sleep(0.02)           # the first odometry may still be on its way (discovery)

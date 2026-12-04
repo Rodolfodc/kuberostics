@@ -40,9 +40,9 @@
     depth_sensor_path: '/myRobot/kinect/depth'
     scan_signal: 'signal.distSignal'
     robot_radius_m: 0.18
-    # Charging base (spec 012, D-37). Poses are in the map frame, derived from the measured start pose by
+    # Charging base (spec 012, D-37). Poses are in the dock.frame_id frame (the odometry frame, 012-R27), derived from the measured start pose by
     # vacuum_sim_bridge.dock_profile.world_to_map (a test keeps them equal to the derivation from the world numbers).
-    dock.frame_id: 'map'
+    dock.frame_id: 'my_robot_odom'
     dock.x: 0.17
     dock.y: 0.0
     dock.yaw: 3.141592653589793

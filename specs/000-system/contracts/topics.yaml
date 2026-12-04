@@ -145,7 +145,7 @@ topics:
   - {name: /myRobot/legacy/cleaning_cmd_vel, type: geometry_msgs/msg/Twist, qos: ia368ii, owner: cleaning_server, sink: true, since: "001", note: "D-04: nobody subscribes"}
 
   # ---- dock (spec 012) ----
-  - {name: /myRobot/dock/detected_pose, type: geometry_msgs/msg/PoseStamped, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R30: the docked base pose in map from the beacon (or the profile prior without a beam), remapped from /detected_dock_pose of the stock plugin; opennav only"}
+  - {name: /myRobot/dock/detected_pose, type: geometry_msgs/msg/PoseStamped, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R30, R27: the docked base pose in the frame dock.frame_id (default my_robot_odom, not map) from the beacon (or the profile prior without a beam), remapped from /detected_dock_pose of the stock plugin; opennav only"}
   - {name: /myRobot/telemetry/dock_pose_estimator, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_pose_estimator, since: "012", note: "012-R33, 1 Hz: beam, strength, angle, published, no_beam_policy; opennav only"}
   - {name: /myRobot/telemetry/docking_server, type: diagnostic_msgs/msg/DiagnosticArray, qos: default, owner: dock_monitor, since: "012", note: "012-R72, R77, 1 Hz: active, state, goals_total, goals_succeeded, goals_failed, retries, last_error_code (DockRobot / UndockRobot result name, or DOCK_SERVER_ABSENT, NO_BEACON, NO_TF, NO_ODOM, GOAL_ABORTED), last_error_msg, last_error_component, missing_dependency (docking_server, beacon, tf, odometry or empty), strategy"}
   - {name: /myRobot/legacy/docking_cmd_vel, type: geometry_msgs/msg/Twist, qos: ia368ii, owner: autodocking_server, sink: true, since: "012", note: "D-41: the IA368II autodocking_server output when dock_strategy is not ia368ii; nobody subscribes"}
@@ -233,8 +233,9 @@ tf:
 
 lifecycle:
   ia368ii_manager: [myrobot, behaviour_server, cleaning_server, autodocking_server, charging_server, charged_server]
-  # odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF); exploration_server is in
-  # no manager config yet (exploration.launch.py autostarts it)
+  # odom_tf_bridge is not implemented (the vacuum_sim_bridge odometry node broadcasts the TF); exploration_server is not in
+  # config/lifecycle_core.yaml: skeleton.launch.py with mapping:=true starts it (mapping.launch.py with_exploration:=true,
+  # 003-R35) and inserts it into this list after the map owner; exploration.launch.py runs it alone (autostart)
   lifecycle_manager_core: [supervisor, stop_guard, stuck_detector, escape_server, coverage_server]   # 012: the launch appends dock_monitor, dock_pose_estimator (opennav) and docking_server (a strategy whose manifest says core, such as the stub)
   # spec 003: with skeleton mapping:=true the core manager also lists, just before supervisor, [slam_toolbox, map_saver,
   # room_segmenter] (SLAM) or [map_server, room_segmenter] (map_file); alone, mapping.launch.py with_manager:=true does it
@@ -269,10 +270,12 @@ parameters:
     start_stop_service: {type: string, default: /myRobot/start_stop, requirement: 005-R30, note: "docking request mechanism (T520, decided option B): stop in CLEANING switches to AUTODOCKING; it also latches stop_requested, so after charging the robot stays in CHARGED until an external start (smart dock job, cloud request or a person)"}
     dock_command: {type: string, default: stop, requirement: 005-R30, note: "command sent on start_stop_service to request docking; effect read in the IA368II code (T520); docking itself (IA368II autodocking_server) is not validated in the simulator yet"}
     battery_dock_threshold: {type: double, default: 0.5, requirement: 005-R30, note: "fraction 0..1 of /myRobot/battery_state percentage (a value above 1.0 is read as percent), 0.0 disables; at or below it in CLEANING, with no stop lock, the supervisor cancels its goals and requests docking through the dock-when-idle path (same dock_command, timer and bounded resend), once per episode, notification BATTERY_LOW_DOCK; the IA368II BATTERY_LOW 0.25 stays as the fallback (owner decision 2026-11-29)"}
+    resume_after_battery_dock: {type: bool, default: true, requirement: 005-R40, note: "after a battery-initiated dock, when the mode reaches CHARGED the supervisor sends resume_command once on start_stop_service; the submode rows then undock and resume exploring or covering"}
+    resume_command: {type: string, default: start, requirement: 005-R40, note: "command sent on start_stop_service to resume the mission after the battery charge"}
     feedback_stale_s: {type: double, default: 2.5, requirement: 005-R34}
     nav_cancel_s: {type: double, default: 1.0, requirement: 005-R34}
     nav_action: {type: string, default: /navigate_to_pose, requirement: 005-R34, note: "the watchdog sends a CancelGoal request (zero goal id and stamp: cancel all) to <nav_action>/_action/cancel_goal (action_msgs/srv/CancelGoal, Nav2 interface, client of the supervisor)"}
-    explore_on_start: {type: bool, default: false, requirement: 003-R14, note: "true enables the EXPLORING rows (Explore goal on explore_action at the first CLEANING while the map is not explored); needs amendment A1 of spec 001; exploration_server exists (vacuum_mapping) but skeleton.launch.py starts neither it nor this parameter, so it stays false in every launch of this repo"}
+    explore_on_start: {type: bool, default: false, requirement: 003-R14, note: "true enables the EXPLORING rows (Explore goal on explore_action at the first CLEANING while the map is not explored); needs amendment A1 of spec 001; skeleton.launch.py exposes it as the launch argument explore_on_start (default false, 003-R35) and, with mapping:=true, always starts exploration_server (with_exploration:=true of mapping.launch.py; it then publishes the latched /myRobot/map/explored even when this parameter is false, and the supervisor ignores that value then); explore_on_start:=true needs mapping:=true and nav:=true"}
     explore_action: {type: string, default: /myRobot/explore}
     dock_goal_enabled: {type: bool, default: false, requirement: 012-R57, note: "true makes the supervisor send DockRobot / UndockRobot goals (submode DOCKING, undock before coverage); the launch sets it from the strategy manifest (false for ia368ii); false keeps every row as before spec 012"}
     dock_action: {type: string, default: /myRobot/dock, requirement: 012-R50}
@@ -285,9 +288,12 @@ parameters:
     dock_feedback_stale_s: {type: double, default: 10.0, requirement: 012-R55, note: "no feedback for this long cancels the DockRobot goal and counts a failed attempt; not applied to UndockRobot (no feedback) nor while the state is NAV_TO_STAGING_POSE; times sim_slowdown in skeleton.launch.py"}
     dock_server_wait_s: {type: double, default: 10.0, requirement: 012-R55, note: "scaled by sim_slowdown; the action server must appear within it, else DOCK_SERVER_ABSENT is a failed attempt"}
     start_docked: {type: bool, default: false, requirement: 012-R58, note: "the robot starts on the dock (the simulator launch sets true): the first start undocks before covering"}
-    undock_max_attempts: {type: int, default: 2, requirement: 012-R59}
-    undock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R59}
+    undock_max_attempts: {type: int, default: 4, requirement: 012-R82, note: "was 2 (012-R59); with the backoff below the last wait is 12 s"}
+    undock_retry_delay_s: {type: double, default: 3.0, requirement: 012-R82, note: "wait before the second attempt; scaled by sim_slowdown"}
+    undock_retry_backoff: {type: double, default: 2.0, requirement: 012-R82, note: "factor per further attempt, >= 1: waits of delay, 2 x delay, 4 x delay"}
     undock_timeout_s: {type: double, default: 60.0, requirement: 012-R59, note: "scaled by sim_slowdown"}
+    exit_pocket_enabled: {type: bool, default: true, requirement: 012-R80, note: "after a successful UndockRobot, send an Escape goal with cause POCKET_EXIT and start CoverRoom only when it ends (any outcome)"}
+    pocket_exit_timeout_s: {type: double, default: 30.0, requirement: 012-R80, note: "Escape goal timeout_s of the pocket exit; scaled by sim_slowdown"}
   stop_guard:
     publish_rate_hz: {type: double, default: 10.0, note: "must stay above 1 / timeout of the mux stop input (0.5 s)"}
     telemetry_rate_hz: {type: double, default: 1.0}
@@ -330,6 +336,13 @@ parameters:
     front_clearance_m: {type: double, default: 0.40, requirement: 005-R10}
     max_attempts: {type: int, default: 3, requirement: 005-R10}
     fallback_forward_m: {type: double, default: 0.30, requirement: 005-R11}
+    odom_max_age_s: {type: double, default: 1.0, requirement: 005-R12, note: "odometry older than this is lost and the escape fails; wall clock, scaled by sim_slowdown (the bridge publishes at the simulator pace)"}
+    odom_grace_s: {type: double, default: 1.0, requirement: 005-R12, note: "wait for the first odometry before failing without moving; scaled by sim_slowdown"}
+    scan_max_age_s: {type: double, default: 1.0, requirement: 005-R12, note: "an older laser gives no clearance; scaled by sim_slowdown"}
+    pocket_exit_m: {type: double, default: 0.8, requirement: 012-R81, note: "advance of a POCKET_EXIT goal"}
+    pocket_exit_budget_s: {type: double, default: 20.0, requirement: 012-R81, note: "wall-clock budget of a POCKET_EXIT goal (sweep, facing turn, advance); scaled by sim_slowdown"}
+    policy_min_move_m: {type: double, default: 0.05, requirement: 008-R24, note: "strategy policy: a clear laser front ends the policy phase only after this displacement or policy_min_turn_rad of heading change (and one policy step); odometry units, not scaled"}
+    policy_min_turn_rad: {type: double, default: 0.3, requirement: 008-R24, note: "see policy_min_move_m"}
     default_timeout_s: {type: double, default: 17.0, requirement: 005-R12}
     reverse_speed_m_s: {type: double, default: 0.15, requirement: 005-R08, note: "stub script used 0.1; limit from T503"}
     turn_speed_rad_s: {type: double, default: 1.0, requirement: 005-R08, note: "stub script used 0.8; limit from T503"}
@@ -508,17 +521,17 @@ parameters:
     drive_mode: {type: string, default: signals, values: [signals, joints], requirement: 011-R03, note: "signals: <h>leftVel/<h>rightVel read by the model's python_controler (myRobot); joints: sim.setJointTargetVelocity on left/right_motor_path = joint_sign * v_wheel / wheel_radius (P3-DX, whose model has no python_controler)"}
     forward_yaw_offset: {type: double, default: 1.5707963267948966, requirement: 011-R04, note: "rad; ROS heading = model yaw + this (ground_truth odometry); pi/2 for myRobot (drives along local +Y), 0.0 for the P3-DX (+X)"}
     robot_radius_m: {type: double, default: 0.18, requirement: 011-R06, note: "PROFILE-ONLY key (spec 011): in robots/<name>.yaml, not declared by the bridges; the launch hands it to coverage_server robot_radius_m and to the Nav2 costmap robot_radius"}
-  # Optional `dock.*` block of a robot profile (spec 012, D-37): all keys or none (p3dx has none). Poses in the map frame, derived
+  # Optional `dock.*` block of a robot profile (spec 012, D-37): all keys or none (p3dx has none). Poses in the frame of dock.frame_id (the odometry frame, 012-R27), derived
   # from the measured start pose by vacuum_sim_bridge.dock_profile.world_to_map; the world_* keys only document the scene.
   dock_profile:
-    dock.frame_id: {type: string, default: map, requirement: 012-R25, note: "Q-29 = A: every dock pose of the block is in the map frame"}
-    dock.x: {type: double, default: 0.17, note: "beam origin in map (derived)"}
+    dock.frame_id: {type: string, default: my_robot_odom, requirement: 012-R27, note: "Q-29 = A amended by 012-R27: every dock pose of the block is in this frame (the odometry frame, the start frame), not map, so that the SLAM map->odom drift does not move the dock"}
+    dock.x: {type: double, default: 0.17, note: "beam origin in dock.frame_id (derived)"}
     dock.y: {type: double, default: 0.0}
-    dock.yaw: {type: double, default: 3.141592653589793, note: "direction the beam points, out of the dock, in map"}
+    dock.yaw: {type: double, default: 3.141592653589793, note: "direction the beam points, out of the dock, in dock.frame_id"}
     dock.beam_half_angle_deg: {type: double, default: 7.0}
     dock.beam_range_m: {type: double, default: 2.0, note: "strength = 1 - d / beam_range_m"}
     dock.contact_distance_m: {type: double, default: 0.10, note: "the course Charging distance"}
-    dock.docked_base_x: {type: double, default: 0.0, note: "base pose when docked, in map; becomes the opennav_docking dock pose"}
+    dock.docked_base_x: {type: double, default: 0.0, note: "base pose when docked, in dock.frame_id; becomes the opennav_docking dock pose"}
     dock.docked_base_y: {type: double, default: 0.0}
     dock.docked_base_yaw: {type: double, default: 0.0, note: "direction of travel into the dock"}
     dock.world_x: {type: double, default: 4.1, note: "documentation of the scene, CoppeliaSim world frame: beam origin"}
@@ -559,9 +572,9 @@ parameters:
     no_beam_policy: {type: string, default: prior, values: [prior, silent], requirement: 012-R30}
     strength_topic: {type: string, default: /myRobot/charging_base/strengthSignal}
     angle_topic: {type: string, default: /myRobot/charging_base/relativeAngle}
-    map_frame: {type: string, default: map}
-    base_frame: {type: string, default: base_link}
+    base_frame: {type: string, default: base_link, note: "012-R27: the robot pose is read as dock.frame_id -> base_frame; the former map_frame parameter is removed"}
     telemetry_rate_hz: {type: double, default: 1.0}
+    stale_anchor_warn_m: {type: double, default: 15.0, requirement: 012-R27, note: "WARN (once per crossing) when the robot is farther than this from the odom origin: the dock pose in odom may be stale after long runs (odometry drift); 0 or negative disables"}
     dock.*: {type: mixed, default: "see dock_profile", note: "the dock.* keys of the robot profile, handed by the launch"}
   dock_monitor:
     strategy: {type: string, default: opennav, requirement: 012-R72}

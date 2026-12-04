@@ -66,6 +66,9 @@ class SupervisorNode(LifecycleNode):
         # stop_requested, so after charging it ends in CHARGED instead of resuming CLEANING).
         self.declare_parameter('start_stop_service', '/myRobot/start_stop')
         self.declare_parameter('dock_command', 'stop')
+        # 005-R40: after a battery-initiated dock, `start` once when the mode reaches CHARGED.
+        self.declare_parameter('resume_after_battery_dock', True)
+        self.declare_parameter('resume_command', 'start')
         # Fraction 0..1 (0.0 disables): at or below it in CLEANING the supervisor requests docking itself (the IA368II
         # BATTERY_LOW 0.25 is hard-coded and read-only). Same request path as dock-when-idle.
         self.declare_parameter('battery_dock_threshold', 0.5)
@@ -89,9 +92,12 @@ class SupervisorNode(LifecycleNode):
         self.declare_parameter('dock_feedback_stale_s', 10.0)
         self.declare_parameter('dock_server_wait_s', 10.0)
         self.declare_parameter('start_docked', False)
-        self.declare_parameter('undock_max_attempts', 2)
-        self.declare_parameter('undock_retry_delay_s', 3.0)
+        self.declare_parameter('undock_max_attempts', 4)           # 012-R82 (was 2)
+        self.declare_parameter('undock_retry_delay_s', 3.0)        # scaled by sim_slowdown
+        self.declare_parameter('undock_retry_backoff', 2.0)        # 012-R82: delay n = delay * backoff^(n-1)
         self.declare_parameter('undock_timeout_s', 60.0)
+        self.declare_parameter('exit_pocket_enabled', True)        # 012-R80
+        self.declare_parameter('pocket_exit_timeout_s', 30.0)      # 012-R80, scaled by sim_slowdown
         self._dock_requester = dock_requester if dock_requester is not None else self._request_dock_default
         self._dock_client = None
         self._dock_timer = None
@@ -107,7 +113,10 @@ class SupervisorNode(LifecycleNode):
             dock_max_attempts=int(self.get_parameter('dock_max_attempts').value),
             dock_retry_delay_s=float(self.get_parameter('dock_retry_delay_s').value),
             undock_max_attempts=int(self.get_parameter('undock_max_attempts').value),
-            undock_retry_delay_s=float(self.get_parameter('undock_retry_delay_s').value))
+            undock_retry_delay_s=float(self.get_parameter('undock_retry_delay_s').value),
+            exit_pocket=bool(self.get_parameter('exit_pocket_enabled').value),
+            undock_retry_backoff=float(self.get_parameter('undock_retry_backoff').value),
+            resume_after_battery_dock=bool(self.get_parameter('resume_after_battery_dock').value))
         self._dock_goals = DockGoals(self)
         self._last_stuck: Optional[StuckEvent] = None
         self._cover_handle = None
@@ -242,12 +251,14 @@ class SupervisorNode(LifecycleNode):
         elif effect.kind == 'send_explore':
             self._pending_explore = True
             self._try_send_explore()
-        elif effect.kind in ('send_dock', 'send_undock', 'cancel_dock', 'start_dock_retry'):
+        elif effect.kind in ('send_dock', 'send_undock', 'send_pocket_exit', 'cancel_dock', 'start_dock_retry'):
             self._dock_goals.execute(effect)
         elif effect.kind == 'send_escape':
             self._send_escape()
         elif effect.kind == 'request_dock':
             self._request_dock()
+        elif effect.kind == 'request_resume':
+            self._send_start_stop(str(self.get_parameter('resume_command').value), 'resume')
         elif effect.kind == 'start_dock_timer':
             self._start_dock_timer(effect.value)
         elif effect.kind == 'cancel_dock_timer':
@@ -479,21 +490,23 @@ class SupervisorNode(LifecycleNode):
             self.get_logger().error(f'docking request failed: {exc!r}')
 
     def _request_dock_default(self) -> None:
+        self._send_start_stop(str(self.get_parameter('dock_command').value), 'docking')
+
+    def _send_start_stop(self, command: str, what: str) -> None:
         if self._dock_client is None or not self._dock_client.service_is_ready():
-            self.get_logger().error('docking request not sent: start_stop service not available')
+            self.get_logger().error(f'{what} request not sent: start_stop service not available')
             return
-        command = str(self.get_parameter('dock_command').value)
         request = self._start_stop_type.Request(command=command)
-        self.get_logger().info(f'requesting docking: start_stop "{command}"')
+        self.get_logger().info(f'requesting {what}: start_stop "{command}"')
 
         def done(fut):
             try:
                 resp = fut.result()
             except Exception as exc:               # noqa: B902
-                self.get_logger().error(f'docking request failed: {exc!r}')
+                self.get_logger().error(f'{what} request failed: {exc!r}')
                 return
             level = self.get_logger().info if resp.accepted else self.get_logger().error
-            level(f'docking request answered: accepted={resp.accepted} ({resp.message})')
+            level(f'{what} request answered: accepted={resp.accepted} ({resp.message})')
         self._dock_client.call_async(request).add_done_callback(done)
 
     def _start_dock_timer(self, kind=None) -> None:

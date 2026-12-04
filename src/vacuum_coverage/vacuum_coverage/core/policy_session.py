@@ -7,7 +7,10 @@ timeout, the odometry rules and the fallback sweep (005-R11) are those of the ba
 
 Per step, in this order (the session timeout and the missing-odometry failure come first, in the base class):
 
-1. front clearance >= `front_clearance_m`: success (phase `primary`);
+1. front clearance >= `front_clearance_m` AND the robot has made progress since the policy phase began (at least one
+   policy step and a displacement of `policy_min_move_m` or a heading change of `policy_min_turn_rad`, 008-R24):
+   success (phase `primary`). A clear laser front alone is not progress: an obstacle below the laser plane leaves
+   the front clear while the robot is stuck;
 2. `primary_budget_s` used up: WARN, hand over to the fallback sweep;
 3. otherwise build the observation, run the policy, publish the action of the table (limited to the configured
    speeds). A missing scan, an error in the observation builder or in the policy, or a non-finite logit abandons
@@ -18,6 +21,7 @@ Per step, in this order (the session timeout and the missing-odometry failure co
 when the policy failed before its first command. `last_phase` (008-R18) is where the goal ended: `fallback` once
 the policy phase was abandoned, else `policy` when the policy ran, else `scripted`.
 """
+import math
 from typing import Callable, List, Optional, Sequence, Union
 
 from vacuum_coverage.core.escape_policy import ACTIONS, ObservationBuilder, command_for_action
@@ -55,6 +59,9 @@ class PolicyEscapeSession(EscapeSession):
         self._reset_error: Optional[str] = None
         self._tp: Optional[float] = None
         self._prev: Optional[int] = None
+        self._origin: Optional[Pose] = None
+        self._last_yaw = 0.0
+        self._turned = 0.0                # accumulated |heading change| since the policy phase began
 
     def start(self, t: float, event_ranges: Sequence[float], pose: Optional[Pose], angle_min: float,
               angle_increment: float, timeout_s: float = 0.0) -> None:
@@ -63,6 +70,8 @@ class PolicyEscapeSession(EscapeSession):
         self.fell_back = False
         self.policy_steps = 0
         self._tp, self._prev = None, None
+        self._origin, self._turned = pose, 0.0
+        self._last_yaw = pose[2] if pose is not None else 0.0
         self._mode = 'idle'
         self._reset_error = None
         if pose is not None:
@@ -101,7 +110,8 @@ class PolicyEscapeSession(EscapeSession):
         cfg = self.config
         if self._tp is None:
             self._tp = t
-        if front_range is not None and front_range >= cfg.front_clearance_m:
+        self._track(pose)
+        if front_range is not None and front_range >= cfg.front_clearance_m and self._progressed(pose):
             self.strategy = 'rl'
             self._log('INFO', 'policy phase done: front clear (%.2f m) after %d steps' % (front_range,
                                                                                          self.policy_steps))
@@ -125,6 +135,17 @@ class PolicyEscapeSession(EscapeSession):
         v = max(-cfg.max_linear_speed_m_s, min(cfg.max_linear_speed_m_s, v))
         w = max(-cfg.max_angular_speed_rad_s, min(cfg.max_angular_speed_rad_s, w))
         return Command(v, w)
+
+    def _track(self, pose: Pose) -> None:
+        self._turned += abs(math.atan2(math.sin(pose[2] - self._last_yaw), math.cos(pose[2] - self._last_yaw)))
+        self._last_yaw = pose[2]
+
+    def _progressed(self, pose: Pose) -> bool:
+        """At least one policy step and a real displacement or heading change (008-R24)."""
+        if self.policy_steps < 1 or self._origin is None:
+            return False
+        moved = math.hypot(pose[0] - self._origin[0], pose[1] - self._origin[1])
+        return moved >= self.config.policy_min_move_m or self._turned >= self.config.policy_min_turn_rad
 
     def _abandon(self, t: float, pose: Pose, reason: str) -> None:
         self._log('WARN', 'policy phase abandoned after %d steps (%s): running the fallback sweep'

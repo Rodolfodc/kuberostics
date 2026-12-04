@@ -23,6 +23,14 @@ def test_003_R14_default_off_behaves_as_spec_001():
     assert m.submode == COVERING and fx == [Effect('send_cover_room')]
 
 
+def test_003_R35_explored_false_is_ignored_while_explore_on_start_is_off():
+    # mapping:=true always starts exploration_server, which publishes explored=false (SLAM): no exploring unless asked
+    m = SubmodeMachine()
+    m.on_explored(False)
+    fx = m.on_mode('CLEANING')
+    assert m.submode == COVERING and fx == [Effect('send_cover_room')]
+
+
 def test_003_R14_cleaning_with_explore_on_start_sends_explore():
     m = SubmodeMachine(explore_on_start=True)
     fx = m.on_mode('CLEANING')

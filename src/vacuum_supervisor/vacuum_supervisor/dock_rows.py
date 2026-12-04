@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from vacuum_supervisor.submode_machine import Effect, SubmodeMachine
 
 DOCKING = 'DOCKING'
-DOCK, UNDOCK, IDLE = 'dock', 'undock', ''
+DOCK, UNDOCK, EXIT, IDLE = 'dock', 'undock', 'exit', ''     # EXIT: the POCKET_EXIT Escape goal after an undock (012-R80)
 DOCK_MODES = ('AUTODOCKING', 'CHARGING', 'CHARGED')
 GOAL_REJECTED = 1              # the goal never ran, so the robot did not move
 COMPONENT = 'docking_server'
@@ -47,8 +47,10 @@ def dock_error_name(code: int) -> str:
 class DockRows:
     def __init__(self, machine: 'SubmodeMachine', enabled: bool = False, start_docked: bool = False,
                  dock_max_attempts: int = 2, dock_retry_delay_s: float = 3.0,
-                 undock_max_attempts: int = 2, undock_retry_delay_s: float = 3.0):
+                 undock_max_attempts: int = 2, undock_retry_delay_s: float = 3.0, exit_pocket: bool = False,
+                 undock_retry_backoff: float = 1.0):
         self._m = machine
+        self.exit_pocket = bool(exit_pocket)   # 012-R80: leave the pocket before the first CoverRoom goal
         self.enabled = bool(enabled)
         self.docked = bool(start_docked)       # from a DockRobot success (or the scene start) to an undock
         # An undock ended without success: the robot may be partly out, or still in the pocket. A dock goal is then
@@ -58,18 +60,24 @@ class DockRows:
         self.undock_interrupted = False
         self.max_attempts = {DOCK: int(dock_max_attempts), UNDOCK: int(undock_max_attempts)}
         self.retry_delay_s = {DOCK: float(dock_retry_delay_s), UNDOCK: float(undock_retry_delay_s)}
+        self.retry_backoff = {DOCK: 1.0, UNDOCK: max(1.0, float(undock_retry_backoff))}      # 012-R82
         self.kind = IDLE                       # which goal the submode DOCKING stands for
         self.goal_active = False               # a goal was sent and has no result yet
         self.attempts = 0                      # goals sent in this episode (dock) or this undock
         self.exhausted = False                 # DOCK_FAILED published: no more dock goals in this episode
         self.undock_failed = False             # UNDOCK_FAILED published: no new undock until the mode leaves CLEANING
-        self.goals = {DOCK: 0, UNDOCK: 0}
-        self.failures = {DOCK: 0, UNDOCK: 0}
+        self.goals = {DOCK: 0, UNDOCK: 0, EXIT: 0}
+        self.failures = {DOCK: 0, UNDOCK: 0, EXIT: 0}
         self._started = 0.0
+
+    def retry_delay(self, kind: str) -> float:
+        """Wait before the next attempt of `kind`: the base delay times backoff^(attempts so far - 1) (012-R82)."""
+        return self.retry_delay_s[kind] * self.retry_backoff[kind] ** max(0, self.attempts - 1)
 
     def snapshot(self) -> dict:
         return {'docked': self.docked, 'undock_moved': self.undock_moved, 'dock_goals': self.goals[DOCK], 'undock_goals': self.goals[UNDOCK],
                 'dock_failures': self.failures[DOCK], 'undock_failures': self.failures[UNDOCK],
+                'exit_goals': self.goals[EXIT], 'exit_failures': self.failures[EXIT],
                 'dock_attempts': self.attempts}
 
     # ------------------------------------------------------------ mode
@@ -89,6 +97,11 @@ class DockRows:
                     return []                                       # 012-R51: the goal survives CHARGING, CHARGED
                 self._cancel_goal(f'mode {mode or "<empty>"}')
                 self.attempts = 0
+                return [Effect('cancel_dock')] + self._after_cancel(mode)
+            case ('DOCKING', 'exit'):
+                if mode == 'CLEANING':
+                    return []
+                self._cancel_goal(f'mode {mode or "<empty>"}')           # the robot is out of the dock: no flags
                 return [Effect('cancel_dock')] + self._after_cancel(mode)
             case ('DOCKING', 'undock'):
                 if mode == 'CLEANING':
@@ -195,6 +208,8 @@ class DockRows:
             self._m._log.debug(f'{kind} result ignored (submode {self._m.submode}, kind {self.kind or "-"})')
             return []
         self.goal_active = False
+        if kind == EXIT:
+            return self._exit_ended('succeeded' if success else f'failed ({message or "no message"})')
         if success:
             return self._succeeded(kind)
         return self._fail(kind, code, message, '')
@@ -206,6 +221,8 @@ class DockRows:
             return []
         kind = self.kind
         self.goal_active = False
+        if kind == EXIT:
+            return [Effect('cancel_dock')] + self._exit_ended(f'lost ({code_name}: {message})')
         return [Effect('cancel_dock')] + self._fail(kind, None, message, code_name,
                                                      missing='docking_server' if 'ABSENT' in code_name else '')
 
@@ -225,10 +242,30 @@ class DockRows:
             return [Effect('notify', ('INFO', 'DOCKED', f'component {COMPONENT}, attempt {self.attempts} of '
                                                          f'{self.max_attempts[DOCK]}, {elapsed:.1f} s'))]
         self.docked = False
-        self.kind = IDLE
         self.attempts = 0
+        if self.exit_pocket:
+            self.kind = EXIT                                        # the submode stays DOCKING until the exit ends
+            self.goal_active = True
+            self.goals[EXIT] += 1
+            m._log.info(f'UndockRobot succeeded after {elapsed:.1f} s: leaving the pocket before the cleaning rows')
+            return [Effect('send_pocket_exit')]
+        self.kind = IDLE
         m._log.info(f'UndockRobot succeeded after {elapsed:.1f} s: starting the cleaning rows')
         m._go(NONE, 'UndockRobot succeeded')
+        return m.cleaning_row_effects()
+
+    def _exit_ended(self, outcome: str) -> List['Effect']:
+        """The pocket exit is over, whatever its outcome (012-R80): the cleaning rows start. A failed exit is only a
+        warning, so the mission is never worse than without the step."""
+        from vacuum_supervisor.submode_machine import NONE
+        m = self._m
+        self.kind = IDLE
+        self.goal_active = False
+        if outcome != 'succeeded':
+            self.failures[EXIT] += 1
+        say = m._log.info if outcome == 'succeeded' else m._log.warning
+        say(f'pocket exit {outcome}: starting the cleaning rows')
+        m._go(NONE, f'pocket exit {outcome}')
         return m.cleaning_row_effects()
 
     def _fail(self, kind: str, code: Optional[int], message: str, code_name: str, missing: str = '') -> List['Effect']:
@@ -240,8 +277,8 @@ class DockRows:
             self.undock_moved = True
         if self.attempts < self.max_attempts[kind]:
             m._log.warning(f'{kind} attempt {self.attempts} of {self.max_attempts[kind]} failed ({name}): '
-                           f'retry in {self.retry_delay_s[kind]:.1f} s')
-            return [Effect('start_dock_retry', (kind, self.retry_delay_s[kind]))]
+                           f'retry in {self.retry_delay(kind):.1f} s')
+            return [Effect('start_dock_retry', (kind, self.retry_delay(kind)))]
         elapsed = m.now() - self._started
         shown = f'{code} ' if code is not None else ''
         text = (f'error {shown}{name}, component {COMPONENT}, attempt {self.attempts} of {self.max_attempts[kind]}, '
@@ -270,6 +307,9 @@ class DockRows:
             return []
         if m.submode != DOCKING:
             return None
+        if self.kind == EXIT:                                       # the exit is itself the escape maneuver (012-R80)
+            m._log.info('stuck event ignored: the pocket exit is running')
+            return []
         if self.kind == UNDOCK:                                     # the pocket is the cause: no escape (012-R59)
             self.goal_active = False
             return [Effect('cancel_dock')] + self._fail(UNDOCK, None, 'StuckEvent while undocking',
