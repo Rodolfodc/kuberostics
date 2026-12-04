@@ -21,7 +21,10 @@ docking_server:
       external_detection_rotation_pitch: 0.0
       external_detection_rotation_yaw: 0.0
       external_detection_translation_x: 0.0    # default -0.2
-    max_retries: 1                         # the supervisor adds its own bounded attempts (012-R53)
+    # 0: the server's own retry resends the staging pose with the stamp of the first request; once the navigator needs
+    # a transform at that stamp and the TF buffer (10 s) no longer holds it, the retry can only fail (012-R83).
+    # The supervisor's bounded attempts (012-R53) send a new goal with a fresh stamp.
+    max_retries: 0
     dock_approach_timeout: 30.0
     initial_perception_timeout: 5.0
     wait_charge_timeout: 5.0
