@@ -12,7 +12,7 @@ import sys
 
 LAYERS = [("pods", "Pods"), ("network", "Network exposure"), ("secrets", "Secrets"), ("mqtt", "MQTT"),
           ("buckets", "Buckets"), ("images", "Images"), ("cluster", "Cluster"), ("limits", "Known limits")]
-CSS_CLASS = {"PASS": "pass", "FAIL": "fail", "NOT CHECKED": "nc", "KNOWN LIMIT": "lim"}
+CSS_CLASS = {"PASS": "pass", "FAIL": "fail", "NOT CHECKED": "nc", "KNOWN LIMIT": "lim", "NOT PINNED": "nc"}
 REDACTED = "[REDACTED]"
 _PATTERNS = [
     re.compile(r"(?i)\b([\w.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w.-]*)(\s*[:=]\s*)(?!\[REDACTED\])[^\s,;\"']{3,}"),

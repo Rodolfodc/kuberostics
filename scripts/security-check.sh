@@ -5,7 +5,7 @@
 # applies, deletes, patches, restarts, publishes to MQTT or touches terraform. Secret VALUES are never read: only names and key names.
 # Env: NS (default vacuum-cloud), K3S_SH (default tools/k3s.sh of this checkout; set it to another checkout's wrapper when this
 # one has no .k3s/kubeconfig), S3_HOST (default: the k3d node IP).
-# Each check emits one JSON line {layer,id,control,result,command,evidence}; result is PASS, FAIL, NOT CHECKED or KNOWN LIMIT.
+# Each check emits one JSON line {layer,id,control,result,command,evidence}; result is PASS, FAIL, NOT CHECKED, NOT PINNED or KNOWN LIMIT.
 # Needs: jq, python3, curl (curl only for the anonymous bucket probes).
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -61,10 +61,11 @@ emit pods P7 "No hostNetwork, hostPID, hostIPC or hostPath volumes (so no Docker
 
 # ---- network exposure
 SVC_LINES="$(jq -r '.items[] | "\(.metadata.name) \(.spec.type) \([.spec.ports[]|"\(.port)->\(.nodePort // "-")"]|join(","))"' <<<"$SVCS" | tr '\n' ';')"
-np="$(jq -r '.items[] | select(.spec.type=="NodePort") | .metadata.name' <<<"$SVCS" | sort | tr '\n' ' ')"
-if [[ "$np" == "mosquitto-external policy-store-external " ]]; then res=PASS; else res=FAIL; fi
-emit network N1 "Only MQTT and S3 are NodePorts (the Zenoh detector-transport NodePort counts as a third)" "$res" "tools/k3s.sh get svc -n $NS" \
-  "NodePort services: ${np:-none}. Expected exactly mosquitto-external and policy-store-external. All services: $SVC_LINES"
+np="$(jq -r '.items[] | select(.spec.type=="NodePort") | "\(.metadata.name)=\(.spec.ports[0].port)->\(.spec.ports[0].nodePort)"' <<<"$SVCS" | sort | tr '\n' ' ')"
+exp_np="detector-transport=7447->30448 mosquitto-external=1883->31883 policy-store-external=9000->30900 "
+if [[ "$np" == "$exp_np" ]]; then res=PASS; else res=FAIL; fi
+emit network N1 "Only the expected NodePorts exist: MQTT 31883, S3 30900, Zenoh transport 30448" "$res" "tools/k3s.sh get svc -n $NS" \
+  "NodePorts found (service=port->nodePort): ${np:-none}. Expected: $exp_np. Any other NodePort is a FAIL. The Zenoh one is listed again as L8 because it has no authentication."
 approval_svc="$(jq -r '.items[] | select(.metadata.name|test("approval")) | .metadata.name' <<<"$SVCS")"
 emit network N2 "Approval dashboard has no Service (not exposed)" "$(verdict "$approval_svc")" "tools/k3s.sh get svc -n $NS" \
   "${approval_svc:+Service found: $approval_svc}${approval_svc:-no Service selects the approval pod; it is reached only with kubectl port-forward}"
@@ -144,10 +145,15 @@ probe B5 "Anonymous GET under policies/approved/ is allowed (200, or 404 when no
 IMGS="$(jq -r "$CONT | .c.image" <<<"$PODS" | sort -u)"
 nimg="$(wc -l <<<"$IMGS")"
 latest="$(grep -E ':latest$|^[^:@]+$' <<<"$IMGS" | tr '\n' ' ')"
-nodig="$(grep -v '@sha256:' <<<"$IMGS" | tr '\n' ' ')"
+localimg="$(grep -E ':local$' <<<"$IMGS" | tr '\n' ' ')"
+pubnodig="$(grep -v '@sha256:' <<<"$IMGS" | grep -vE ':local$' | tr '\n' ' ')"
 emit images I1 "No :latest or untagged image" "$(verdict "$latest")" "$CMD_PODS | jq '..image'" "${latest:+Offenders: $latest}${latest:-none of $nimg distinct images}"
-emit images I2 "Every image pinned by digest" "$(verdict "$nodig")" "$CMD_PODS | jq '..image'" \
-  "Without digest: ${nodig:-none}. Pinned: $(grep -c '@sha256:' <<<"$IMGS") of $nimg. Images with :local are built on this host and imported into the node, not pulled."
+emit images I2 "Public images pinned by digest" "$(verdict "$pubnodig")" "$CMD_PODS | jq '..image'" \
+  "Public images without digest: ${pubnodig:-none}. With digest: $(grep -c '@sha256:' <<<"$IMGS") of $nimg."
+if [[ -z "$localimg" ]]; then res=PASS; else res="NOT PINNED"; fi
+pp="$(jq -r "$CONT | select(.c.image|test(\":local\$\")) | .c.imagePullPolicy" <<<"$PODS" | sort -u | tr '\n' ' ')"
+emit images I3 "Locally built images (not pinned by digest)" "$res" "$CMD_PODS | jq '..image, ..imagePullPolicy'" \
+  "NOT PINNED (local build): ${localimg:-none}. imagePullPolicy of these: ${pp:-n/a}. Built on this host and imported into the node, never pulled."
 
 # ---- known limits (never PASS)
 lim() { emit limits "$1" "$2" "KNOWN LIMIT" "docs/demo/cloud-explained.md section 9" "$3"; }
@@ -157,6 +163,7 @@ lim L3 "Frozen bitnamilegacy images" "MinIO builds are pinned and receive no sec
 lim L4 "Single replica" "Dashboard key and used tokens live in one process; Mosquitto, MinIO, DynamoDB Local and ingestion are single, with no high availability."
 lim L5 "Override record is public" "approved/escape_policy.json.override.json is anonymously readable like the rest of approved/."
 lim L6 "sha256 binds, it does not authenticate" "Anyone who can write candidates/ could write both weights and eval.json."
+lim L8 "Zenoh NodePort without authentication" "Service detector-transport exposes 7447 as NodePort 30448; no authentication is configured in the repository files."
 lim L7 "Local cluster only" "No remote apply was ever done; this check says nothing about AWS."
 
 finish
