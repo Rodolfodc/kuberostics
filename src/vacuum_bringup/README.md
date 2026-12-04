@@ -98,6 +98,23 @@ reverse; without it only `lifecycle_manager_core` autostarts.
 ros2 launch vacuum_bringup skeleton.launch.py with_sequencer:=true   # default false
 ```
 
+## RViz2 view
+
+`rviz/vacuum.rviz` (fixed frame `map`) shows the live robot: `/map` (transient local), TF, `/scan` (best effort),
+global and local costmaps, the Nav2 `/plan`, `/myRobot/dock/detected_pose` (frame `my_robot_odom`), `/detections_markers`,
+and, disabled by default, `/myRobot/coverage/covered`, `/myRobot/map/room_labels` and `/myrobot/odom`.
+The costmaps and `/plan` are stock Nav2 outputs (not in the contract); everything else is contract-listed.
+It is display only: no publisher, no contract change.
+
+| How | Command |
+|---|---|
+| inside the stack | `ros2 launch vacuum_bringup skeleton.launch.py ... rviz:=true` (default `false`, headless runs are unaffected) |
+| alone | `ros2 launch vacuum_bringup rviz.launch.py [rviz_config:=<file>] [use_sim_time:=true]` |
+| from the host | `xhost +local:` once, then `scripts/rviz.sh -d <ROS_DOMAIN_ID>` (throwaway container, host network; same `ROS_AUTOMATIC_DISCOVERY_RANGE` as the stack, default `LOCALHOST`) |
+
+`rviz2` is not an `exec_depend` (it would pull Qt into every test image); install `rviz2` where you use `rviz:=true`.
+Tests: `test/test_rviz_config.py`.
+
 ## Tests
 
 ```bash
@@ -108,7 +125,7 @@ cd src/vacuum_bringup && python3 -m pytest test/test_manager_sequencer.py   # pu
 | Kind | Files | Needs |
 |---|---|---|
 | pure and config | `test_manager_sequencer.py`, `test_slowdown.py`, `test_robot_radius.py`, `test_nav_config.py`, `test_twist_mux_config.py`, `test_node_classification.py` | no ROS graph |
-| launch structure | `test_skeleton_launch.py`, `test_skeleton_nav_launch.py`, `test_skeleton_mapping.py`, `test_dock_wiring.py`, `test_map_tf_launch.py` | launch descriptions built, not launched |
+| launch structure | `test_skeleton_launch.py`, `test_skeleton_nav_launch.py`, `test_skeleton_mapping.py`, `test_dock_wiring.py`, `test_map_tf_launch.py`, `test_rviz_config.py` | launch descriptions built, not launched |
 | live graph | `test_graph_*.py` (incl. `test_graph_mapping.py`), `test_sequencer_graph.py`, `test_nav_*graph.py`, `test_nav_timeout.py` | rclpy; domains 100 to 129 (sequencer graph 130 to 159) |
 | simulator | `test_nav_sim_live.py` | CoppeliaSim, `VACUUM_SIM_LIVE=1`, sim-operator only |
 

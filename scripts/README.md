@@ -17,6 +17,7 @@ There are no subfolders.
 | `ci-local.sh`, `ci-local-all.sh` | local CI for one or every open PR (replaces the slow GitHub Actions run) |
 | `ia368ii-check-docker.sh`, `probe-ros-package.sh` | does the pinned IA368II code build; does a ROS package resolve with rosdep |
 | `render-diagrams.sh` | every `docs/diagrams/*.mmd` to `docs/diagrams/render/*.svg` and `.png` with mermaid-cli (image `minlag/mermaid-cli:12.0.1`) |
+| `rviz.sh` | RViz2 of the running robot in a throwaway container (needs `xhost +local:`); see `src/vacuum_bringup/README.md` |
 | `check-cloud.sh`, `check_cloud_manifests.py`, `test_check_mosquitto_copy.py` | offline validation of Terraform and rendered manifests (009a R17, R19); failing examples of the Mosquitto copy check (`python3 scripts/test_check_mosquitto_copy.py`) |
 | `check-cloud-live.sh` | live check of cloud-cycle storage on plain Docker (009b) |
 | `test-cloud-services.sh`, `test-chaos-tools.sh` | unit tests of `deploy/cloud/*` and of `tools/chaos` analysis |

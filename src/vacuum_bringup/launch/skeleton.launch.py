@@ -6,7 +6,7 @@
                                                   [wheel_bridge:=vacuum] [robot:=p3dx] [map_tf:=true] [map_source:=static]
                                                   [cloud:=true] [cloud_params_file:=<yaml>] [policy_path:=<file>]
                                                   [mapping:=true] [map_file:=<map.yaml>] [maps_dir:=<dir>]
-                                                  [strategy:=policy]
+                                                  [strategy:=policy] [rviz:=true]
 
 Blocks, each built by its own function:
   - IA368II nodes + their lifecycle manager   (with_ia368ii, default true: 001-R01 asks for them)
@@ -30,6 +30,7 @@ Blocks, each built by its own function:
                                                 the manager joins the sequencer's list); policy_path is resolved once to an
                                                 absolute path (009b-R07), the same string given to the real escape_server
                                                 (real_nodes), which also gets strategy (scripted default, 008-R14)
+  - rviz.launch.py                            (rviz, default false): RViz2 view, display only; needs DISPLAY and rviz2
   - teleop_twist_keyboard                     (with_teleop; needs a terminal on stdin)
   - lifecycle_sequencer + nav manager (with_sequencer, default false): the managers that have nodes start in
     order core -> nav (005-R35; optional is not launched while it has no nodes, see sequencer_nodes()); lifecycle_manager_core then runs with autostart false
@@ -164,6 +165,8 @@ def launch_arguments():
         DeclareLaunchArgument('start_docked', default_value='',
                               description='Supervisor start_docked: empty = true whenever a dock strategy is active '
                                           '(the simulator starts the robot on the dock)'),
+        DeclareLaunchArgument('rviz', default_value='false', choices=['true', 'false'],
+                              description='Include rviz.launch.py (RViz2 view; needs DISPLAY and rviz2)'),
         DeclareLaunchArgument('with_sequencer', default_value='false',
                               description='Start lifecycle_sequencer (plus lifecycle_manager_nav with nav:=true) '
                                           'and let the sequencer (not autostart) start the managers'),
@@ -442,6 +445,11 @@ def map_tf_include(condition):
                                     condition=condition)
 
 
+def rviz_include(condition):
+    source = os.path.join(get_package_share_directory('vacuum_bringup'), 'launch', 'rviz.launch.py')
+    return IncludeLaunchDescription(PythonLaunchDescriptionSource(source), condition=condition)
+
+
 def twist_mux_node():
     # use_stamped: false lives in twist_mux.yaml (D-13). While lock_stop is on the mux publishes nothing,
     # stop_guard feeds the `stop` input instead (D-22).
@@ -517,6 +525,7 @@ def generate_launch_description():
         coverage_include(real_coverage),
         stuck_escape_include(real_nodes),
         map_tf_include(IfCondition(LaunchConfiguration('map_tf'))),
+        rviz_include(IfCondition(LaunchConfiguration('rviz'))),
         twist_mux_node(),
         wheel_bridge_node(with_bridge),
         vacuum_wheel_bridge_node(with_vacuum_bridge),
