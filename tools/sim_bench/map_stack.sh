@@ -39,8 +39,7 @@ ros2 run vacuum_mapping exploration_server --ros-args -p frontier_timeout_s:=${F
 fi
 if [ "${BATTERY_SIM_TIME:-1}" = "1" ]; then
   python3 /repo/tools/sim_bench/mission_clock.py > $L/clock.log 2>&1 &
-  ( until ros2 param get /myrobot use_sim_time >/dev/null 2>&1; do sleep 1; done
-    ros2 param set /myrobot use_sim_time true; ros2 param get /myrobot use_sim_time ) > $L/battery_clock.log 2>&1 &
+  bash /repo/tools/sim_bench/battery_clock_set.sh > $L/battery_clock.log 2>&1 &   # retries until True; last line FAIL otherwise
 fi
 # pocket_exit_timeout_s is a DOUBLE parameter: the value must be passed as a float (330 would be an integer and fail)
 if [ -n "${POCKET_EXIT_TIMEOUT_S:-}" ]; then

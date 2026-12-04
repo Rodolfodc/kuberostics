@@ -39,10 +39,7 @@ ros2 launch vacuum_bringup skeleton.launch.py nav:=true with_sequencer:=true map
   strategy:=${STRATEGY:-scripted} $EXTRA > $L/skeleton.log 2>&1 &
 if [ "${BATTERY_SIM_TIME:-1}" = "1" ]; then
   python3 /repo/tools/sim_bench/mission_clock.py > $L/clock.log 2>&1 &
-  ( until ros2 param get /myrobot use_sim_time >/dev/null 2>&1; do sleep 1; done
-    echo "param list /myrobot:"; ros2 param list /myrobot
-    ros2 param set /myrobot use_sim_time true
-    ros2 param get /myrobot use_sim_time ) > $L/battery_clock.log 2>&1 &
+  bash /repo/tools/sim_bench/battery_clock_set.sh > $L/battery_clock.log 2>&1 &   # retries until True; last line FAIL otherwise
 fi
 # RESUME=0 (bench setting, default 1 = stock): after a battery dock the supervisor asks for one `start` when the mode reaches CHARGED
 # (005-R40, resume_after_battery_dock). The cloud loop needs the robot to stay CHARGED while the cloud trains and the weights come,

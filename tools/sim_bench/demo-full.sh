@@ -72,6 +72,8 @@ EOF
   docker cp "$SECRETS/robot-pw" "$C:/run/robot-pw"
   say "ROS stack: nav + SLAM mapping + exploration + cloud_sync + policy strategy, teleop off, recorder on"
   CLOUD=1 STRATEGY=policy POLICY_PATH="$POLICY_C" RESUME=1 "$B/demo-map.sh" stack
+  say "battery clock check (the IA368II battery must follow simulation time, up to 90 s)"
+  python3 "$B/battery_clock_check.py" "$L" --wait 90 || die "battery clock is NOT on simulation time (see $L/battery_clock.log): the battery would drain on wall time and the dock would start too early. Run: $0 up again"
   # the simulation was left running by mission_restart.sh (resume); the display stays ON
   say "up. The robot is docked and CHARGED, nothing moves until you run: $0 start"
   what_to_open
@@ -95,6 +97,7 @@ EOF
 }
 
 start() {
+  python3 "$B/battery_clock_check.py" "$L" || die "battery clock is NOT on simulation time (see $L/battery_clock.log); refusing to start. Run: $0 up again"
   dx python3 /repo/tools/sim_bench/dock_live_ctl.py start
   say "start sent. The robot undocks, leaves the pocket and explores by itself (RTF about 0.1 to 0.2 with the window on)"
 }

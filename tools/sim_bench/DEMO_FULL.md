@@ -17,6 +17,10 @@ Bench settings (not product behaviour): `sim_slowdown` 11; the IA368II battery f
 
 Known limits (see `CLOUD_SIM_VALIDATION.md` and `MAPPING_SIM_VALIDATION.md`): a robot idle on the dock creeps and the next undock can fail (D-B, ros-dev); a laser-visible obstacle makes coverage fail instead of a stuck, so a stuck needs the low box or luck; exploration coverage of the reachable area was 52% to 66% in the runs made; the learned policy is below the scripted escape (008-R23) and no success rate is claimed.
 
+## Battery clock check
+
+The IA368II battery follows simulation time only if `ros2 param set /myrobot use_sim_time true` took effect. A single set can time out (run `rh2`: battery on wall time, `BATTERY_LOW_DOCK` at about 24 sim s, before the robot explored). `battery_clock_set.sh` now retries every second (cap 60 s) until `param get` reports `Boolean value is: True`, and otherwise ends `battery_clock.log` with a `FAIL:` line. `demo-full.sh up` waits up to 90 s for the True line and fails otherwise; `start` refuses to run without it; `mission_verdict.py` prints a WARNING when the last line is not True. Check by hand: `tail -1 $L/battery_clock.log` must read `Boolean value is: True`.
+
 ## Rehearsal of 2026-12-04 (run `full-1204-0049`, display ON, pre-#140 tree)
 
 | Stage | Autonomous? | Result |

@@ -139,8 +139,9 @@ full = first('ia368ii_mode', lambda r: r['value'] == 'CHARGED' and docked is not
 add('7 CHARGING -> CHARGED', 'yes' if (chg and auto_ok) else 'no', 'PASS' if (chg and full) else ('NOT REACHED' if not chg else 'FAIL'),
     f'charging flag {at(chg)}; CHARGED {at(full)}', '-')
 
-bat = text('battery_clock.log').strip().splitlines()
-note = [f'teleop messages on the mux over the run: {teleop}', f'battery clock: {bat[-1] if bat else "n/a"}']
+import battery_clock_check as bcc  # noqa: E402
+bat_text = text('battery_clock.log')
+note = [f'teleop messages on the mux over the run: {teleop}', f'battery clock: {bcc.describe(bat_text)}']
 out = ['| stage | autonomous? | result | evidence | defect |', '|---|---|---|---|---|'] + \
       ['| ' + ' | '.join(str(c) for c in row) + ' |' for row in result] + [''] + [f'- {n}' for n in note]
 print('\n'.join(out))
