@@ -252,7 +252,9 @@ def supervisor_parameters():
              'pocket_exit_timeout_s': ParameterValue(SupervisorTimeouts('pocket_exit_timeout_s'), value_type=float),
              'undock_retry_delay_s': ParameterValue(SupervisorTimeouts('undock_retry_delay_s'), value_type=float),
              'dock_redock_cooldown_s': ParameterValue(SupervisorTimeouts('dock_redock_cooldown_s'),
-                                                      value_type=float)}]            # 012-R84
+                                                      value_type=float),     # 012-R84
+             'explore_client_recreate_s': ParameterValue(SupervisorTimeouts('explore_client_recreate_s'),
+                                                         value_type=float)}]
 
 
 def _core_node_names():

@@ -98,6 +98,8 @@ def test_012_R24_slowdown_scales_the_supervisor_dock_bounds():
     assert 'undock_retry_delay_s' in module.supervisor_parameters()[0]
     assert perform(ctx, module.SupervisorTimeouts('dock_redock_cooldown_s')) == '480.0'              # 012-R84
     assert 'dock_redock_cooldown_s' in module.supervisor_parameters()[0]
+    assert perform(ctx, module.SupervisorTimeouts('explore_client_recreate_s')) == '80.0'            # 005-R34
+    assert 'explore_client_recreate_s' in module.supervisor_parameters()[0]
     module, ctx = context()
     assert perform(ctx, module.SupervisorTimeouts('undock_timeout_s')) == '60.0'
     assert perform(ctx, module.SupervisorTimeouts('dock_redock_cooldown_s')) == '60.0'

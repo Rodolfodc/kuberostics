@@ -24,6 +24,7 @@ from std_srvs.srv import Trigger
 from vacuum_interfaces.action import CoverRoom, Escape, Explore
 from vacuum_interfaces.msg import Notification, StuckEvent, Submode
 
+from vacuum_supervisor.explore_client_keeper import GAVE_UP, READY, ExploreClientKeeper
 from vacuum_supervisor.feedback_watchdog import CancelWindow, FeedbackWatchdog
 from vacuum_supervisor.slowdown import ESCAPE_TIMEOUT_S
 from vacuum_supervisor.dock_goals import DOCK_EFFECTS, DockGoals
@@ -75,6 +76,10 @@ class SupervisorNode(LifecycleNode):
         # 003-R14: EXPLORING rows; off by default (spec 001 holds unchanged until amendment A1).
         self.declare_parameter('explore_on_start', False)
         self.declare_parameter('explore_action', '/myRobot/explore')
+        # 005-R34 spirit: a pending Explore goal whose server stays "not ready" recreates the client every
+        # explore_client_recreate_s (scaled by sim_slowdown), then gives up after explore_client_max_recreates.
+        self.declare_parameter('explore_client_recreate_s', 10.0)
+        self.declare_parameter('explore_client_max_recreates', 6)
         # 005-R34: the supervisor watches the feedback of cover_room (1 Hz from the server). A killed server does
         # not cancel its Nav2 goal and controller_server keeps publishing, so after feedback_stale_s without
         # feedback (or a server that is not ready) all /navigate_to_pose goals are cancelled within nav_cancel_s.
@@ -164,7 +169,10 @@ class SupervisorNode(LifecycleNode):
         self._sub_stuck = self.create_subscription(StuckEvent, '/myRobot/stuck', self._on_stuck, 10)
         self._cover_client = ActionClient(self, CoverRoom, self.get_parameter('cover_room_action').value)
         self._escape_client = ActionClient(self, Escape, self.get_parameter('escape_action').value)
-        self._explore_client = ActionClient(self, Explore, self.get_parameter('explore_action').value)
+        self._explore_keeper = ExploreClientKeeper(
+            self._make_explore_client(), self._make_explore_client,
+            float(self.get_parameter('explore_client_recreate_s').value),
+            int(self.get_parameter('explore_client_max_recreates').value), self.get_logger())
         self._dock_goals.configure()
         self._sub_explored = self.create_subscription(Bool, EXPLORED_TOPIC, self._on_explored, QOS_LATCHED)
         self._srv_reset = self.create_service(Trigger, '/myRobot/supervisor/reset', self._on_reset)
@@ -290,6 +298,7 @@ class SupervisorNode(LifecycleNode):
     def _cancel_actions(self) -> None:
         self._pending_cover = False
         self._pending_explore = False
+        self._explore_keeper.reset()       # the wait for the explore server ends with the goal
         self._pending_escape_deadline = None
         self._cover_seq += 1               # any callback of the goals cancelled below is stale
         self._explore_seq += 1
@@ -353,11 +362,23 @@ class SupervisorNode(LifecycleNode):
         self._apply(self._machine.on_cover_result(success=ok))      # 005-R30 (no-op while the rows are off)
 
     # ---------------------------------------------------------------- explore (003-R14)
+    def _make_explore_client(self):
+        return ActionClient(self, Explore, self.get_parameter('explore_action').value)
+
+    @property
+    def _explore_client(self):
+        return self._explore_keeper.client
+
     def _try_send_explore(self) -> None:
         if not self._pending_explore:
             return
-        if not self._explore_client.server_is_ready():
-            self.get_logger().warning('explore server not ready, will retry')
+        verdict = self._explore_keeper.poll(time.monotonic())
+        if verdict == GAVE_UP:
+            self._pending_explore = False
+            self._explore_seq += 1
+            self._apply(self._machine.on_explore_result(success=False))   # continues with the partial map
+            return
+        if verdict != READY:
             return
         self._pending_explore = False
         self._explore_seq += 1
