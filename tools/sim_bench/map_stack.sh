@@ -64,4 +64,7 @@ if [ -n "${NAV_COLLISION_TIME:-}" ]; then
     ros2 param set /controller_server FollowPath.max_allowed_time_to_collision_up_to_carrot "$(python3 -c "print(float('${NAV_COLLISION_TIME}'))")"
     ros2 param get /controller_server FollowPath.max_allowed_time_to_collision_up_to_carrot ) > $L/nav_collision_time.log 2>&1 &
 fi
+# EXPLORE_PROBE=1 (default): read-only diagnostic of the /myRobot/explore action graph (QoS and discovery of status/feedback), one block about
+# 15 s (wall) after each block ends in $L/explore_action_probe.log (explore_action_probe.py; never publishes, never sends goals). EXPLORE_PROBE=0 disables it.
+source /repo/tools/sim_bench/explore_probe.sh; start_explore_probe "$L"; trap stop_explore_probe EXIT
 wait
