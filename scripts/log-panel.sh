@@ -85,6 +85,7 @@ win() {  # win NAME: first call creates the session, later calls add a window; p
     TM set-option -t "$SESSION" remain-on-exit on; BUILDING=1
   else TM new-window -t "$SESSION:" -n "$WIN" "sleep 3600"; fi
   TM set-window-option -t "$SESSION:$WIN" pane-border-status top
+  TM set-window-option -t "$SESSION:$WIN" remain-on-exit on  # per window: new windows do not inherit the session setting
   PANES=0
 }
 pane() {  # pane TITLE CMD: the first pane reuses the window's placeholder (respawn), others split

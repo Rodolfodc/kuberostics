@@ -46,7 +46,13 @@ if command -v tmux >/dev/null 2>&1; then
     n="$(tmux list-windows -t "$S-$i" 2>/dev/null | wc -l)"; [ "$n" = 3 ] || fail "loop $i: $n windows"
     tmux kill-session -t "$S-$i"
   done
-  echo "PASS: real tmux, evil name and 20 builds with 3 windows each"
+  # Full build: cluster window (k3s.sh may fail at once) and ROS window (no such container) must survive.
+  for i in $(seq 1 20); do
+    ROS_CONTAINER=lp-no-such-container "$HERE/log-panel.sh" --no-attach -r "$T/mr/logs_new" -s "$S-$i" >/dev/null || fail "full build $i failed"
+    n="$(tmux list-windows -t "$S-$i" 2>/dev/null | wc -l)"; [ "$n" = 5 ] || fail "full loop $i: $n windows"
+    tmux kill-session -t "$S-$i"
+  done
+  echo "PASS: real tmux, evil name and 20 builds with 3 windows each, 20 full builds with 5 windows each"
 else
   echo "SKIP: tmux not installed, real-tmux tests"
 fi
