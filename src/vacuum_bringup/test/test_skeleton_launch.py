@@ -207,6 +207,12 @@ def test_vacuum_wheel_bridge(entities):
     assert is_conditional(node)
 
 
+def test_001_R11_teleop_is_off_by_default_so_the_demo_is_autonomous(entities):
+    from launch.actions import DeclareLaunchArgument
+    (argument,) = [e for e in entities if isinstance(e, DeclareLaunchArgument) and e.name == 'with_teleop']
+    assert text(argument.default_value) == 'false'
+
+
 def test_teleop(entities):
     """001-R11: teleop goes to the mux teleop input, unstamped (D-13)."""
     node = by_executable(entities, 'teleop_twist_keyboard')

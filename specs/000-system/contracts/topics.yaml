@@ -668,7 +668,7 @@ parameters:
     with_ia368ii: {type: bool, default: true, requirement: 001-R01}
     with_wheel_bridge: {type: bool, default: true, requirement: 001-R13, note: "with wheel_bridge:=stock the bridge also needs with_ia368ii:=true (it comes from the IA368II checkout) and is skipped otherwise; with wheel_bridge:=vacuum it starts whatever with_ia368ii is"}
     wheel_bridge: {type: string, default: stock, values: [stock, vacuum], requirement: 001-R13, note: "which bridge with_wheel_bridge starts: the 2025S2 my_robot_cmd_vel_node (stock) or vacuum_sim_bridge (vacuum, D-27); same node name, only one runs"}
-    with_teleop: {type: bool, default: true}
+    with_teleop: {type: bool, default: false, note: "opt-in: the demo is autonomous, teleop only with with_teleop:=true"}
     nav: {type: bool, default: false, requirement: 005-R35, note: "include nav.launch.py; needs /map from outside (the skeleton starts no map_server) and map -> my_robot_odom (map_tf:=true); core-before-nav order only with with_sequencer:=true, otherwise the nav manager of nav_launch autostarts on its own, unordered with lifecycle_manager_core"}
     map_tf: {type: bool, default: false, requirement: 003-R05, note: "include map_tf.launch.py: the TF map -> my_robot_odom only, no /map"}
     map_source: {type: string, default: static, values: [static, slam], requirement: 003-R05, note: "forwarded to map_tf_launch when map_tf is true"}
