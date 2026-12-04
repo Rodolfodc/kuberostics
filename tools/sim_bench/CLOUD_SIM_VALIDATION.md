@@ -27,6 +27,24 @@ script names itself and the approval call).
 | 7b | Loaded only in CHARGED, sha256 in the log | yes | PASS | `policy weights loaded: sha256 9bf269a99563, run '20261203-210404_cloud_es_s1_96905d' (weights changed)`, mode CHARGED at that moment; 3 load lines in all: right after the download with no restart (`logs_cloud1`), and at the boot in CHARGED of each restarted stack (`logs_cloud1b`, `logs_cloud1c`) | none |
 | 8 | Next real stuck served by the policy | yes (operator start and box event) | PASS for the chain, VACUOUS for the motion | 2 policy-served escapes seen (`logs_cloud1b`): `policy phase start: budget 55.0 s`, `policy phase done: front clear (0.65 m) after 0 steps`, supervisor `strategy 'rl'`, `escape finished (status 4, success True) in 0.01 s`; the policy neither resolved nor fell back: it ended at once, no motion commanded; no success-rate claim | D-C, D-F below |
 
+## One unattended pass on main (`RUN=cloud3`, 2026-12-03 23:48 to 2026-12-04 00:27, nothing typed after `cloud-demo-sim.sh auto`)
+
+Base: origin/main after #133 (the seven product PRs, including #130 policy requires motion and #132 cloud launch scope), plus the bench scripts only. `cloud_sync` now comes from the skeleton (`cloud:=true`), no stand-alone workaround. The stack is still restarted on the dock before leg 2 (D-B), `RESUME=0` is still a bench setting.
+
+| # | Stage | Autonomous? | Result | Evidence (`logs_cloud3`, `logs_cloud3b`) |
+|---|---|---|---|---|
+| 1 | Real stuck (low box), teleop 0 | yes | PASS | StuckEvent at 246 s wall, publisher `stuck_detector` |
+| 2 | Scripted escape | yes | PASS | `front clear (0.83 m) after attempt 1` in 23.7 s |
+| 3 to 5b | spool, dock, CHARGED, PUBACK, ingestion | yes | PASS | event `8058367f` in MinIO and DynamoDB |
+| 6 | trap, training, twin Jobs | yes | ran, pass=False (0.72 against 0.993) | sha256 `26aa226d...` = sidecar |
+| 6b | approval | logged human step, API | override with reason "bench: ..." | `human_step` row |
+| 7 | download, load only in CHARGED | yes | PASS | `policy weights loaded: sha256 26aa226d38a3`, mode CHARGED |
+| 8 | policy-served escape | yes | PASS WITH MOTION | `policy phase done: front clear (0.75 m) after 25 steps`, 2.56 s; 23 escape-mux messages, all moving (reverse 0.15 m/s with 0.5 rad/s); the robot moved about 0.05 m and turned about 0.08 rad before coverage resumed; no fallback needed |
+| 9 | leg-2 event uploaded | yes | PASS | event `b709051f` stored at the second CHARGED (00:26) |
+| 9b | no box left | yes | PASS | 0 left |
+
+The earlier run `cloud2` (before #130) showed the same chain with `after 0 steps`; this run is the one with motion. Still a bench fact, not a performance claim: one escape, tiny displacement, the laser front was already free.
+
 ## One unattended pass (`RUN=cloud2`, 2026-12-03 18:56 to 19:30, 34 min wall, nothing typed after `cloud-demo-sim.sh auto`)
 
 Branches merged locally in this tree: PR #124 (pocket exit, E4), #126 (dock on SLAM map), #127 (resume after battery dock), #128 (explore from the skeleton). `src/vacuum_*` otherwise untouched.
