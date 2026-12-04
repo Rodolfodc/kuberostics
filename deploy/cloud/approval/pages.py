@@ -5,6 +5,7 @@ where the first (so the default, Enter-key) button of the form is Cancel.
 """
 import html
 import json
+import math
 
 from approval_core import MAX_REASON_CHARS, Candidate, finite
 
@@ -25,6 +26,7 @@ code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9rem}
 pre{background:var(--zebra);border:1px solid var(--line);border-radius:6px;padding:.75rem;overflow-x:auto;margin:.5rem 0}
 .digest{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;color:var(--muted);overflow-wrap:anywhere;word-break:break-all}
 table{border-collapse:collapse;width:100%;margin:.5rem 0}
+th{width:38%;font-weight:600}
 th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:top}
 tbody tr:nth-child(even){background:var(--zebra)}
 .status{display:inline-block;border:1px solid;border-radius:6px;padding:.25rem .6rem;font-weight:600}
@@ -38,8 +40,9 @@ button.reject{background:var(--bad);border-color:var(--bad);color:#fff}
 button:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 textarea{display:block;width:100%;min-height:7rem;margin-top:.25rem;padding:.5rem;font:inherit;color:var(--fg);
 background:var(--card);border:2px solid var(--line);border-radius:6px}
-label{font-weight:600}
-@media (max-width:30rem){main{padding:1rem .5rem}button{width:100%;margin-right:0}th,td{padding:.3rem .4rem}}
+label,summary{font-weight:600;cursor:pointer}
+@media (max-width:30rem){main{padding:1rem .5rem}button{width:100%;margin-right:0}th{width:38%;font-weight:600}
+th,td{padding:.3rem .4rem}}
 """
 
 _PAGE = """<!doctype html>
@@ -59,8 +62,42 @@ def _hidden(**fields) -> str:
     return "".join(f'<input type="hidden" name="{k}" value="{html.escape(v)}">' for k, v in fields.items())
 
 
+def _num(value, percent=False) -> str:
+    """A finite number as text, anything else (missing, NaN, a string) as n/a; the result is escaped."""
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return html.escape(f"{value * 100:.1f}%" if ok and percent else f"{value:g}" if ok else "n/a")
+
+
+def _summary(doc: dict) -> str:
+    """The key numbers of eval.json (written by rl/scripts/twin_job.py) as a table; a missing field shows as n/a."""
+    doc = doc if isinstance(doc, dict) else {}
+    strategies = doc.get("strategies") if isinstance(doc.get("strategies"), dict) else {}
+    pol, base = (s if isinstance(s, dict) else {} for s in (strategies.get("policy"), strategies.get("script_primary")))
+    held = doc.get("heldout_traps") if isinstance(doc.get("heldout_traps"), dict) else {}
+    ids = held.get("ids")
+    traps = len(ids) if isinstance(ids, list) else None
+    parity = doc.get("parity", {}).get("ok") if isinstance(doc.get("parity"), dict) else None
+    verdict = doc.get("pass")
+    badge = ("approved", "pass") if verdict is True else ("rejected", "fail") if verdict is False else ("pending", "unknown")
+    reasons = doc.get("reasons")
+    reasons = "; ".join(str(r) for r in reasons) if isinstance(reasons, list) and reasons else "none"
+    rows = [("Verdict", f'<span class="status {badge[0]}">{badge[1]}</span>'),
+            ("Success rate: policy", _num(pol.get("success_rate"), True)),
+            ("Success rate: scripted baseline (script_primary)", _num(base.get("success_rate"), True)),
+            ("free_after rate: policy / scripted baseline", f'{_num(pol.get("free_after_rate"), True)} / {_num(base.get("free_after_rate"), True)}'),
+            ("Held-out traps", _num(traps)),
+            ("Episodes per trap", _num(doc.get("episodes_per_trap"))),
+            ("Parity (008-R13)", "ok" if parity is True else "failed" if parity is False else "not checked"),
+            ("Criterion", "008-R23: policy success and free_after not below the scripted baseline on held-out traps, and parity"),
+            ("Reasons against", html.escape(reasons)),
+            ("sha256 of the weights", f'<span class="digest">{html.escape(str(doc.get("sha256", "")))}</span>')]
+    body = "".join(f"<tr><th scope=\"row\">{label}</th><td>{value}</td></tr>" for label, value in rows)
+    return f"<table><tbody>{body}</tbody></table>"
+
+
 def _eval_block(cand: Candidate) -> str:
-    return f"<pre>{html.escape(json.dumps(finite(cand.eval_doc), indent=1, sort_keys=True))}</pre>"
+    raw = html.escape(json.dumps(finite(cand.eval_doc), indent=1, sort_keys=True))
+    return f"{_summary(cand.eval_doc)}<details><summary>Raw eval.json</summary><pre>{raw}</pre></details>"
 
 
 def _action(cand: Candidate, token: str) -> str:

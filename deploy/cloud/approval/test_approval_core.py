@@ -598,3 +598,17 @@ def test_r16_pages_are_styled_inline_without_external_assets(world):
     for body in pages_html:
         assert "<style>" in body and "prefers-color-scheme:dark" in body
         assert not re.search(r"https?://|//cdn|<script|<link|@import|url\(", body)
+
+
+def test_r16_listing_shows_the_evaluation_table_and_keeps_the_raw_json_collapsed(world):
+    store, table = world
+    doc = {"pass": False, "sha256": "ab" * 32, "reasons": ["<b>x</b>"], "episodes_per_trap": 3, "parity": {"ok": True},
+           "heldout_traps": {"ids": ["t1", "t2"]},
+           "strategies": {"policy": {"success_rate": 0.5, "free_after_rate": 0.25},
+                          "script_primary": {"success_rate": 0.75, "free_after_rate": float("nan")}}}
+    add(store, "bad", passed=False, eval_bytes=json.dumps(doc).encode())
+    dash = dashboard(store, table)
+    body = dash.handle("GET", "/override?run_id=bad", AUTH).body
+    assert "<table>" in body and "50.0%" in body and "75.0%" in body and "25.0%" in body and "n/a" in body
+    assert "008-R23" in body and "status rejected" in body and "<details><summary>Raw eval.json</summary><pre>" in body
+    assert "<b>x</b>" not in body and "&lt;b&gt;x&lt;/b&gt;" in body
