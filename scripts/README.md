@@ -24,6 +24,7 @@ There are no subfolders.
 | `build-detector-local.sh`, `render-detector-local.sh` | build the detector image locally; render its manifest for the local k3d cluster |
 | `render-job.sh` | render the training or twin Job template (009b R14, R15) |
 | `transport-bench.sh`, `transport_bench_stats.py` | robot-to-cluster transport benchmark (Q-06) and its statistics |
+| `log-panel.sh`, `test_log_panel.sh` | read-only tmux panel (robot, bridges, cloud, cluster, ROS windows) to follow a run; `log-panel.sh [-r DIR] [-s NAME] [--no-cluster] [--no-ros] [--dry-run] [--no-attach] [--kill]`; test uses `--dry-run` and real tmux (skipped without tmux) |
 
 Governing specs: 001 (setup, tests), 009a and 009b (cloud scripts). Typical use (usage lines from the headers):
 
