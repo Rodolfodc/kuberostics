@@ -19,6 +19,7 @@ below name files by prefix. Nothing here was run for this README.
 | `dock_scene_*.py`, `dock_scene_live_check.sh` | add the charging dock to the scene copy, probe the beacon, map and reach checks, shots | host and container |
 | `dock_run_up.sh`, `dock_run_stack.sh`, `dock_run_restart.sh`, `dock_run_matrix.sh`, `dock_run_goal.py`, `dock_run_sim.py`, `dock_run_replay_check.py`, `dock_cycle_run.py`, `dock_live_ctl.py`, `dock_live_monitor.py` | the spec 012 docking validation (D-45 acceptance run, supervisor cycle) | container `simdock-jazzy` plus host |
 | `solid_walls.py`, `test_solid_walls.py`, `wall_stop_check.py`, `escape_wall_check.py` | make `/house/walls` respondable at run time; wall contact and escape checks | host, container |
+| `demo-full.sh`, [`DEMO_FULL.md`](DEMO_FULL.md) | one launcher to run and watch the whole system by hand (simulator window on, Jazzy stack, local cloud); rehearsal result in the doc | host, container, k3d |
 | `shots_camera.py`, `shots_nav.py`, `shots_topdown.py` | save camera, costmap and top-down pictures | host or container |
 
 ## Written results
@@ -47,3 +48,11 @@ below name files by prefix. Nothing here was run for this README.
 | Reloading a model or a second simulation start in one session | hangs the Remote API | start a fresh simulator per build or per run (`dock_run_restart.sh` avoids stopping the simulation) |
 | Shell scripts for containers | run inside `bridgelive-jazzy`, `fullrobot-jazzy` or `simdock-jazzy`, not on the host | read the header for the container name and `docker cp` step |
 | Docking results before 2026-12-01 night | permeable walls, no wall claim stands | use `solid_walls.py` and the current section of `DOCKING_SIM_VALIDATION.md` |
+
+## Whole-house mapping run (`demo-map.sh`)
+
+`demo-map.sh auto` runs the autonomous mapping of the House scene end to end (simulator, scene, container, stack, `start`, watch,
+`map_saver`, report). Local only. Results, what is autonomous and what is not, and the defects found:
+`MAPPING_SIM_VALIDATION.md`. Helpers: `map_stack.sh` (stack inside the container), `map_skeleton.launch.py` (skeleton plus the
+supervisor parameters it does not expose), `house_truth_map.py` (approximate floor plan at the laser plane), `map_report.py` (map PNG,
+metrics, verdict), `test_map_report.py` (pure tests: `python3 -m pytest tools/sim_bench/test_map_report.py`).
