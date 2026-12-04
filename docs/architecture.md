@@ -522,6 +522,7 @@ sequenceDiagram
   alt failure (error code 903 to 906, 907 on Lyrical)
     DS-->>SUP: result success = false, error_code
     SUP->>DS: new goal (up to dock_max_attempts), then DOCK_FAILED
+    Note over SUP: cool-down dock_redock_cooldown_s, then a new episode (R84); after dock_max_episodes: lock_stop + DOCK_GAVE_UP (R85)
   else StuckEvent while DOCKING
     SUP->>DS: cancel (silence within 0.5 s)
     SUP->>SUP: escape (001-R07), then DOCKING again, counted as an attempt
