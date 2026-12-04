@@ -232,3 +232,12 @@ def test_012_R84_r85_the_supervisor_redock_parameters_are_in_the_contract(contra
     assert params['dock_max_episodes']['type'] == 'int' and params['dock_max_episodes']['default'] == 3
     assert params['dock_redock_cooldown_s']['requirement'] == '012-R84'
     assert params['dock_max_episodes']['requirement'] == '012-R85'
+
+
+def test_005_R45_the_supervisor_explore_client_recovery_parameters_are_in_the_contract(contract):
+    """005-R45: recreate interval and give-up count of the explore client."""
+    params = contract['parameters']['supervisor']
+    assert params['explore_client_recreate_s']['type'] == 'double'
+    assert params['explore_client_recreate_s']['default'] == 10.0
+    assert params['explore_client_max_recreates']['type'] == 'int'
+    assert params['explore_client_max_recreates']['default'] == 6
