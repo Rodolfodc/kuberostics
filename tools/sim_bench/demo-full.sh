@@ -22,7 +22,6 @@
 #      BATTERY_CLOCK_SCALE (3, bench: the IA368II battery follows simulation time and drains/charges 3x slower), BATTERY_DOCK_THRESHOLD (0.5),
 #      NAV_COLLISION_TIME (0.4, bench: RegulatedPurePursuit collision look-ahead, stock 1.0), SIM_DISPLAY (on), CLOUD_SECRETS, WEIGHTS
 #      (real = the cloud_sync weights URL points at approved/ from the start, default; withheld = a key that does not exist).
-# Bench settings are not product behaviour; what is autonomous and what is not: see the local DEMO_FULL.md (kept out of the repository for now).
 set -euo pipefail
 B="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; R="$(cd "$B/../.." && pwd)"; OUT="$R/.sim/mission-run"
 export PYTHONDONTWRITEBYTECODE=1
