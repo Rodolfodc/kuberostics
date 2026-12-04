@@ -54,7 +54,7 @@ if [ -n "${POCKET_EXIT_TIMEOUT_S:-}" ]; then
   ( until ros2 param get /supervisor pocket_exit_timeout_s >/dev/null 2>&1; do sleep 1; done
     ros2 param set /supervisor pocket_exit_timeout_s "$POCKET_EXIT_TIMEOUT_S" ) > $L/pocket_exit_param.log 2>&1 &
 fi
-# EXPLORE_PROBE=1 (default): read-only diagnostic of the /myRobot/explore action graph (QoS and discovery of status/feedback), one block per
-# 5 s wall in $L/explore_action_probe.log (explore_action_probe.py; never publishes, never sends goals). EXPLORE_PROBE=0 disables it.
+# EXPLORE_PROBE=1 (default): read-only diagnostic of the /myRobot/explore action graph (QoS and discovery of status/feedback), one block about
+# 15 s (wall) after each block ends in $L/explore_action_probe.log (explore_action_probe.py; never publishes, never sends goals). EXPLORE_PROBE=0 disables it.
 source /repo/tools/sim_bench/explore_probe.sh; start_explore_probe "$L"; trap stop_explore_probe EXIT
 wait

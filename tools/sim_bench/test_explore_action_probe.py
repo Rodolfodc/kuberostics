@@ -1,6 +1,7 @@
 """Pure tests of the QoS verdict of explore_action_probe.py; no ROS or simulator needed (pytest tools/sim_bench/test_explore_action_probe.py)."""
-from explore_action_probe import combine, diff_verdicts, parse_topic_info, qos_compatible, verdict, verdict_line
+from explore_action_probe import absent_streak, combine, want_echo, want_light_skip, diff_verdicts, parse_topic_info, qos_compatible, verdict, verdict_line
 
+# INFO is a hand-written sample in the shape of `ros2 topic info -v` (not captured from a live graph).
 INFO = """Type: action_msgs/msg/GoalStatusArray
 
 Publisher count: 1
@@ -88,3 +89,28 @@ def test_diff_verdicts():
     assert diff_verdicts(None, {'a': 1}) == []
     assert diff_verdicts({'a': 1, 'b': 2}, {'a': 1, 'b': 2}) == []
     assert diff_verdicts({'a': 1, 'b': 2}, {'a': 1, 'b': 3}) == ['b: 2 -> 3']
+
+
+def test_exact_node_name_not_substring():
+    eps = [ep('PUBLISHER', 'my_exploration_server_2', 'RELIABLE', 'TRANSIENT_LOCAL')]
+    assert verdict(eps, eps)['server_pub'] == 'N'
+
+
+def test_light_skip_only_when_all_good_and_not_fourth_block():
+    good = {'server_pub': 'Y', 'supervisor_sub': 'Y', 'qos_compatible': 'Y'}
+    assert want_light_skip(good, 1) and not want_light_skip(good, 4) and not want_light_skip(None, 1)
+    assert not want_light_skip(dict(good, supervisor_sub='N'), 1)
+
+
+def test_echo_in_block_zero_and_on_change_with_server_publishing():
+    good = {'server_pub': 'Y', 'supervisor_sub': 'Y', 'qos_compatible': 'Y'}
+    assert want_echo(None, good, 0)
+    assert not want_echo(good, good, 3)
+    assert want_echo(good, dict(good, supervisor_sub='N'), 3)
+    assert not want_echo(good, dict(good, server_pub='N'), 3)
+
+
+def test_absent_streak():
+    assert absent_streak(2, False, False, False) == 2
+    assert absent_streak(2, True, False, False) == 3
+    assert absent_streak(2, True, True, False) == 0
