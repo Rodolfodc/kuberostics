@@ -22,6 +22,8 @@ bt_navigator:
     # milliseconds: how long a BT node waits for a server to acknowledge a goal. The stock 20 ms is shorter than a busy
     # planner_server (SLAM map updates resizing the costmap) needs: "Timed out while waiting for action server to
     # acknowledge goal request for compute_path_to_pose" failed the first staging navigation of a dock.
+    # It applies to every BT action node. A dead server is still caught by wait_for_service_timeout (1000 ms) and the
+    # goal by the 180 s Timeout decorator (005-R34); a busy planner can delay a cancel by up to about 1 s.
     default_server_timeout: 1000
     wait_for_service_timeout: 1000
     navigators: ["navigate_to_pose"]
