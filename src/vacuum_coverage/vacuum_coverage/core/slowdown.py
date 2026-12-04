@@ -18,7 +18,8 @@ WALL_CLOCK_PARAMS = ('coverage_timeout_s', 'waypoint_timeout_s', 'resume_window_
 
 # escape_server: every budget and freshness limit is measured on the wall clock (005-R12). The sum
 # primary + fallback stays below default_timeout_s because all scale together; the fallback worst case (a motion at
-# fixed speeds) fits better, not worse, for a factor >= 1. The freshness limits of the node are constants, not scaled.
+# fixed speeds) fits better, not worse, for a factor >= 1. The sensor freshness limits (odom_max_age_s, odom_grace_s,
+# scan_max_age_s) and the pocket exit budget are wall clock too, so they scale like the budgets.
 ESCAPE_WALL_CLOCK_PARAMS = ('primary_budget_s', 'fallback_budget_s', 'default_timeout_s', 'pocket_exit_budget_s',
                             'odom_max_age_s', 'odom_grace_s', 'scan_max_age_s')
 
