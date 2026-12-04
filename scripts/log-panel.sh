@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Read-only tmux monitoring panel: one window per theme, one pane per log, to follow a simulator or cloud run.
-# Usage: scripts/log-panel.sh [-r <run log dir>] [-s <session name>] [--no-cluster] [--no-ros] [--dry-run] [--kill]
+# Usage: scripts/log-panel.sh [-r <run log dir>] [-s <session name>] [--no-cluster] [--no-ros] [--dry-run] [--no-attach] [--kill]
 #   -r DIR        run log directory; default: newest logs_* under $MISSION_RUN_DIR (default <repo>/../mission-run)
 #   -s NAME       tmux session name (default vacuum-panel); an existing session is attached, not recreated
 #   --no-cluster  skip the cluster window      --no-ros  skip the ROS window
 #   --dry-run     print the tmux commands, run nothing
+#   --no-attach   build the session but do not attach (tests)
 #   --kill        kill ONLY the tmux session named by -s, then exit
 # Env: MISSION_RUN_DIR, ROS_CONTAINER (default: auto-detect, else mainsim-jazzy), ROS_DOMAIN_ID (97),
 #      SPOOL_DIR (<run>/spool), POLICY_DIR (<run>/policy).
@@ -13,7 +14,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SESSION=vacuum-panel; RUN=""; CLUSTER=1; ROS=1; DRY=0; KILL=0
+SESSION=vacuum-panel; RUN=""; CLUSTER=1; ROS=1; DRY=0; KILL=0; ATTACH=1
 while [ $# -gt 0 ]; do
   case "$1" in
     -r) RUN="${2:?-r needs a directory}"; shift 2;;
@@ -21,14 +22,15 @@ while [ $# -gt 0 ]; do
     --no-cluster) CLUSTER=0; shift;;
     --no-ros) ROS=0; shift;;
     --dry-run) DRY=1; shift;;
+    --no-attach) ATTACH=0; shift;;
     --kill) KILL=1; shift;;
-    -h|--help) sed -n 2,12p "$0"; exit 0;;
+    -h|--help) sed -n 2,13p "$0"; exit 0;;
     *) echo "unknown option: $1" >&2; exit 2;;
   esac
 done
 
 if [ "$DRY" = 0 ] && ! command -v tmux >/dev/null 2>&1; then
-  echo "tmux is not installed. Install it yourself: sudo apt install tmux" >&2; exit 127
+  echo "tmux is required and is not installed by this script (Docker-first rule: nothing is installed on the host here)." >&2; exit 127
 fi
 
 TM() {  # run or print one tmux command
@@ -56,21 +58,33 @@ DOMAIN="${ROS_DOMAIN_ID:-97}"
 
 if [ "$DRY" = 0 ] && tmux has-session -t "$SESSION" 2>/dev/null; then
   echo "session $SESSION exists: attaching (detach Ctrl-b d, scroll Ctrl-b [)"
-  exec tmux attach -t "$SESSION"
+  [ "$ATTACH" = 0 ] || exec tmux attach -t "$SESSION"
+  exit 0
 fi
 
 # tail -F waits for a missing file, so a pane starts showing once the file appears.
-tl() { printf 'tail -n 40 -F %q 2>&1' "$RUN/$1"; }
-WATCH() { printf 'watch -n2 %q' "$1"; }
+# Every path goes through printf %q; watch gets its command as ONE quoted argument.
+q() { printf '%q' "$1"; }
+tl() { printf 'tail -n 40 -F %s 2>&1' "$(q "$RUN/$1")"; }
+WATCH() { printf 'watch -n2 %s' "$(q "$1")"; }
 FILTER='mode=|submode|StuckEvent|Escape|dock|undock|pocket_exit|policy'
 
+BUILDING=0
+cleanup() {  # a half-built session is removed (only our own name) and the failure is explicit
+  rc=$?
+  if [ "$BUILDING" = 1 ] && [ "$DRY" = 0 ] && [ "$rc" != 0 ]; then
+    tmux kill-session -t "$SESSION" 2>/dev/null || true
+    echo "log-panel: building session $SESSION failed (exit $rc); the half-built session was removed" >&2
+  fi
+}
+trap cleanup EXIT
 first=1; WIN=""
 win() {  # win NAME: first call creates the session, later calls add a window; panes: pane TITLE CMD
   WIN="$1"
-  if [ "$first" = 1 ]; then TM new-session -d -s "$SESSION" -n "$WIN" -x 220 -y 60 "sleep 0"; first=2
-  else TM new-window -t "$SESSION:" -n "$WIN" "sleep 0"; fi
+  if [ "$first" = 1 ]; then TM new-session -d -s "$SESSION" -n "$WIN" -x 220 -y 60 "sleep 3600"; first=2
+    TM set-option -t "$SESSION" remain-on-exit on; BUILDING=1
+  else TM new-window -t "$SESSION:" -n "$WIN" "sleep 3600"; fi
   TM set-window-option -t "$SESSION:$WIN" pane-border-status top
-  TM set-window-option -t "$SESSION:$WIN" remain-on-exit on
   PANES=0
 }
 pane() {  # pane TITLE CMD: the first pane reuses the window's placeholder (respawn), others split
@@ -85,7 +99,7 @@ pane() {  # pane TITLE CMD: the first pane reuses the window's placeholder (resp
 win robot
 pane "skeleton.log" "$(tl skeleton.log)"
 pane "transitions (filtered)" "$(tl skeleton.log) | grep --line-buffered -E '$FILTER'"
-pane "timeline.csv (last 8)" "$(WATCH "tail -n 8 '$RUN/timeline.csv'")"
+pane "timeline.csv (last 8)" "$(WATCH "$(printf 'tail -n 8 %q' "$RUN/timeline.csv")")"
 
 win bridges
 pane "bridge_scan.log" "$(tl bridge_scan.log)"
@@ -96,15 +110,15 @@ pane "scene_events.log" "$(tl scene_events.log)"
 win cloud
 pane "cloud_events.csv" "$(tl cloud_events.csv)"
 pane "cloud_sync.log" "$(tl cloud_sync.log)"
-pane "spool count" "$(WATCH "echo spool: \$(ls -1 '$SPOOL' 2>/dev/null | wc -l) files in $SPOOL")"
-pane "policy dir" "$(WATCH "ls -lt '$POLICY' 2>&1 | head -n 15")"
+pane "spool count" "$(WATCH "printf 'spool files: %s\\n' \"\$(ls -1 $(q "$SPOOL") 2>/dev/null | wc -l)\"")"
+pane "policy dir" "$(WATCH "ls -lt $(q "$POLICY") 2>&1 | head -n 15")"
 
 if [ "$CLUSTER" = 1 ]; then
   win cluster
-  pane "ingestion logs" "'$K3S' -n vacuum-cloud logs -f deploy/ingestion 2>&1"
-  pane "approval logs" "'$K3S' -n vacuum-cloud logs -f deploy/approval 2>&1"
-  pane "pods" "$(WATCH "'$K3S' -n vacuum-cloud get pods 2>&1")"
-  pane "jobs" "$(WATCH "'$K3S' -n vacuum-cloud get jobs 2>&1")"
+  pane "ingestion logs" "$(q "$K3S") -n vacuum-cloud logs -f deploy/ingestion 2>&1"
+  pane "approval logs" "$(q "$K3S") -n vacuum-cloud logs -f deploy/approval 2>&1"
+  pane "pods" "$(WATCH "$(q "$K3S") -n vacuum-cloud get pods 2>&1")"
+  pane "jobs" "$(WATCH "$(q "$K3S") -n vacuum-cloud get jobs 2>&1")"
 fi
 
 if [ "$ROS" = 1 ]; then
@@ -123,4 +137,5 @@ fi
 
 TM select-window -t "$SESSION:robot"
 echo "detach: Ctrl-b d | scroll: Ctrl-b [ (arrows/PgUp, q to leave) | next window: Ctrl-b n | kill: $0 -s $SESSION --kill"
-if [ "$DRY" = 0 ]; then exec tmux attach -t "$SESSION"; fi
+BUILDING=0
+if [ "$DRY" = 0 ] && [ "$ATTACH" = 1 ]; then exec tmux attach -t "$SESSION"; fi

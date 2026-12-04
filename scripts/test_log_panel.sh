@@ -26,3 +26,27 @@ echo "$out2" | grep -q 'k3s.sh' && fail "cluster present with --no-cluster"
 [ "$(find "$T" | sort | md5sum)" = "$before" ] || fail "run dir modified"
 bash -n "$HERE/log-panel.sh"
 echo "PASS: log-panel dry-run"
+
+# Awkward run-dir name (apostrophe, semicolon, space): dry-run quoting, and a marker file proves nothing was executed.
+EVIL="$T/it's; touch $T/PWNED #x"
+mkdir -p "$EVIL"; touch "$EVIL/skeleton.log"
+out3="$("$HERE/log-panel.sh" --dry-run -r "$EVIL" --no-cluster --no-ros)"
+echo "$out3" | grep -q "PWNED" || fail "evil name missing from dry-run output"
+
+if command -v tmux >/dev/null 2>&1; then
+  S="lp-test-$$"
+  trap 'tmux kill-session -t "$S" 2>/dev/null || true; for i in $(seq 1 20); do tmux kill-session -t "$S-$i" 2>/dev/null || true; done; rm -rf "$T"' EXIT
+  "$HERE/log-panel.sh" --no-attach -r "$EVIL" -s "$S" --no-cluster --no-ros >/dev/null
+  sleep 1
+  [ "$(tmux list-windows -t "$S" | wc -l)" = 3 ] || fail "evil-name session windows"
+  [ ! -e "$T/PWNED" ] || fail "run-dir name was executed"
+  tmux kill-session -t "$S"
+  for i in $(seq 1 20); do
+    "$HERE/log-panel.sh" --no-attach -r "$T/mr/logs_new" -s "$S-$i" --no-cluster --no-ros >/dev/null || fail "build $i failed"
+    n="$(tmux list-windows -t "$S-$i" 2>/dev/null | wc -l)"; [ "$n" = 3 ] || fail "loop $i: $n windows"
+    tmux kill-session -t "$S-$i"
+  done
+  echo "PASS: real tmux, evil name and 20 builds with 3 windows each"
+else
+  echo "SKIP: tmux not installed, real-tmux tests"
+fi
