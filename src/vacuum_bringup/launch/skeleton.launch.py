@@ -1,7 +1,7 @@
 """skeleton.launch.py (spec 001): brings up the whole skeleton with one command (001-R01).
 
     ros2 launch vacuum_bringup skeleton.launch.py [with_ia368ii:=false] [with_wheel_bridge:=false]
-                                                  [with_teleop:=false] [with_sequencer:=true]
+                                                  [with_teleop:=true] [with_sequencer:=true]
                                                   [nav:=true] [real_coverage:=true] [real_nodes:=true] [sim_slowdown:=11]
                                                   [wheel_bridge:=vacuum] [robot:=p3dx] [map_tf:=true] [map_source:=static]
                                                   [cloud:=true] [cloud_params_file:=<yaml>] [policy_path:=<file>]
@@ -31,7 +31,7 @@ Blocks, each built by its own function:
                                                 absolute path (009b-R07), the same string given to the real escape_server
                                                 (real_nodes), which also gets strategy (scripted default, 008-R14)
   - rviz.launch.py                            (rviz, default false): RViz2 view, display only; needs DISPLAY and rviz2
-  - teleop_twist_keyboard                     (with_teleop; needs a terminal on stdin)
+  - teleop_twist_keyboard                     (with_teleop, default false; needs a terminal on stdin)
   - lifecycle_sequencer + nav manager (with_sequencer, default false): the managers that have nodes start in
     order core -> nav (005-R35; optional is not launched while it has no nodes, see sequencer_nodes()); lifecycle_manager_core then runs with autostart false
 
@@ -96,8 +96,8 @@ def launch_arguments():
         DeclareLaunchArgument('wheel_bridge', default_value='stock', choices=['stock', 'vacuum'],
                               description='Which wheel bridge with_wheel_bridge starts: the 2025S2 one (stock) or '
                                           'vacuum_sim_bridge (vacuum, D-27); only one runs, they share the node name'),
-        DeclareLaunchArgument('with_teleop', default_value='true',
-                              description='Start teleop_twist_keyboard (needs a terminal)'),
+        DeclareLaunchArgument('with_teleop', default_value='false',
+                              description='Start teleop_twist_keyboard (needs a terminal); off by default: the robot is autonomous'),
         DeclareLaunchArgument('nav', default_value='false',
                               description='Include nav.launch.py (Nav2 under lifecycle_manager_nav, 005-R35); needs '
                                           '/map and the map -> odom TF from outside'),
