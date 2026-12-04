@@ -53,7 +53,16 @@ fi
 [ -d "$RUN" ] || { echo "not a directory: $RUN" >&2; exit 1; }
 RUN="$(cd "$RUN" && pwd)"
 SPOOL="${SPOOL_DIR:-$RUN/spool}"; POLICY="${POLICY_DIR:-$RUN/policy}"
-K3S="$REPO/tools/k3s.sh"
+# kubectl wrapper: K3S_SH, else this checkout's; a git worktree has no .k3s/kubeconfig, so fall back to the main checkout's.
+K3S="${K3S_SH:-$REPO/tools/k3s.sh}"
+if [ -z "${K3S_SH:-}" ] && [ ! -f "$REPO/.k3s/kubeconfig" ]; then
+  MAINGIT="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  MAINREPO="${MAINGIT:+$(dirname "$MAINGIT")}"
+  if [ -n "$MAINREPO" ] && [ "$MAINREPO" != "$REPO" ] && [ -x "$MAINREPO/tools/k3s.sh" ] && [ -f "$MAINREPO/.k3s/kubeconfig" ]; then
+    K3S="$MAINREPO/tools/k3s.sh"
+  fi
+fi
+[ "$CLUSTER" = 0 ] || echo "k3s wrapper: $K3S"
 DOMAIN="${ROS_DOMAIN_ID:-97}"
 
 if [ "$DRY" = 0 ] && tmux has-session -t "$SESSION" 2>/dev/null; then
@@ -116,8 +125,8 @@ pane "policy dir" "$(WATCH "ls -lt $(q "$POLICY") 2>&1 | head -n 15")"
 
 if [ "$CLUSTER" = 1 ]; then
   win cluster
-  pane "ingestion logs" "$(q "$K3S") -n vacuum-cloud logs -f deploy/ingestion 2>&1"
-  pane "approval logs" "$(q "$K3S") -n vacuum-cloud logs -f deploy/approval 2>&1"
+  pane "ingestion logs" "$(q "$K3S") -n vacuum-cloud logs -f deploy/ingestion 2>&1 || echo \"exited: cluster not reachable (is the k3d cluster up?)\""
+  pane "approval logs" "$(q "$K3S") -n vacuum-cloud logs -f deploy/approval 2>&1 || echo \"exited: cluster not reachable (is the k3d cluster up?)\""
   pane "pods" "$(WATCH "$(q "$K3S") -n vacuum-cloud get pods 2>&1")"
   pane "jobs" "$(WATCH "$(q "$K3S") -n vacuum-cloud get jobs 2>&1")"
 fi
@@ -131,7 +140,7 @@ if [ "$ROS" = 1 ]; then
   SRC='for f in /opt/ros/*/setup.bash /ws/install/setup.bash /workspace/install/setup.bash /ros_ws/install/setup.bash; do [ -f "$f" ] && . "$f"; done'
   rosx() { printf "docker exec -e ROS_DOMAIN_ID=%q -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST %q bash -c %q" "$DOMAIN" "$CT" "$SRC; $1"; }
   win ros
-  pane "/scan hz" "$(rosx 'ros2 topic hz /scan')"
+  pane "/scan hz" "$(rosx 'ros2 topic hz /scan') || echo \"exited: ROS container or topic not reachable\""
   pane "/myRobot/behaviour/mode" "$(rosx 'while true; do ros2 topic echo --once /myRobot/behaviour/mode; sleep 1; done')"
   pane "/myRobot/behaviour/submode" "$(rosx 'while true; do ros2 topic echo --once /myRobot/behaviour/submode; sleep 1; done')"
 fi
