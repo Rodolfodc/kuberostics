@@ -1,4 +1,4 @@
-"""Recovery of the explore action client of the supervisor (005-R34 spirit). Pure Python, no ROS, injected clock.
+"""Recovery of the explore action client of the supervisor (005-R45). Pure Python, no ROS, injected clock.
 
 Run A of the 2026-12-04 rehearsal: `server_is_ready()` of the explore client stayed false for 17 min although the
 server was alive (client-side discovery blindness under load is the leading hypothesis, not proven). This class

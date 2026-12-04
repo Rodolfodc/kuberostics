@@ -38,21 +38,21 @@ def make(recreate_s=10.0, max_recreates=6):
     return keeper, clients, log
 
 
-def test_005_R34_not_ready_warning_is_throttled_to_one_per_period():
+def test_005_R45_not_ready_warning_is_throttled_to_one_per_period():
     keeper, _, log = make(recreate_s=1000.0)
     for i in range(100):                                  # 20 s at 5 Hz
         keeper.poll(i * 0.2)
     assert 3 <= len(log.of('warning')) <= 5, log.of('warning')
 
 
-def test_005_R34_ready_client_is_ready_and_nothing_is_recreated():
+def test_005_R45_ready_client_is_ready_and_nothing_is_recreated():
     keeper, clients, _ = make()
     clients[0].ready = True
     assert keeper.poll(0.0) == READY
     assert len(clients) == 1
 
 
-def test_005_R34_client_is_recreated_after_the_threshold_with_an_info_log():
+def test_005_R45_client_is_recreated_after_the_threshold_with_an_info_log():
     keeper, clients, log = make(recreate_s=10.0)
     assert keeper.poll(0.0) == WAITING
     assert keeper.poll(9.9) == WAITING
@@ -63,7 +63,7 @@ def test_005_R34_client_is_recreated_after_the_threshold_with_an_info_log():
     assert log.of('info') == ['explore client recreated (server not ready for 10 s)']
 
 
-def test_005_R34_at_most_one_recreation_per_interval():
+def test_005_R45_at_most_one_recreation_per_interval():
     keeper, clients, _ = make(recreate_s=10.0)
     keeper.poll(0.0)
     for t in (10.0, 10.2, 15.0, 19.9):
@@ -73,7 +73,7 @@ def test_005_R34_at_most_one_recreation_per_interval():
     assert len(clients) == 3
 
 
-def test_005_R34_gives_up_after_max_recreates_failed_recreations():
+def test_005_R45_gives_up_after_max_recreates_failed_recreations():
     keeper, clients, log = make(recreate_s=10.0, max_recreates=2)
     keeper.poll(0.0)
     assert keeper.poll(10.0) == WAITING
@@ -84,7 +84,7 @@ def test_005_R34_gives_up_after_max_recreates_failed_recreations():
     assert len(log.of('error')) == 1 and 'giving up' in log.of('error')[0]
 
 
-def test_005_R34_a_client_that_becomes_ready_resets_the_counters():
+def test_005_R45_a_client_that_becomes_ready_resets_the_counters():
     keeper, clients, _ = make(recreate_s=10.0, max_recreates=2)
     keeper.poll(0.0)
     keeper.poll(10.0)
@@ -97,7 +97,7 @@ def test_005_R34_a_client_that_becomes_ready_resets_the_counters():
     assert keeper.poll(130.0) == GAVE_UP
 
 
-def test_005_R34_reset_forgets_the_wait():
+def test_005_R45_reset_forgets_the_wait():
     keeper, clients, _ = make(recreate_s=10.0)
     keeper.poll(0.0)
     keeper.reset()

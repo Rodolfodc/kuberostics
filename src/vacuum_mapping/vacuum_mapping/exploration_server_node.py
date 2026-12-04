@@ -131,6 +131,7 @@ class ExplorationServerNode(LifecycleNode):
         self._server = ActionServer(
             self, Explore, '/myRobot/explore', execute_callback=self._execute,
             goal_callback=self._on_goal, cancel_callback=self._on_cancel, callback_group=self._group)
+        self.get_logger().info('action server created: /myRobot/explore')
         # 003-R13: false at startup. Every configure (also after cleanup) re-creates the publisher and
         # publishes false again (true only with map_loaded), so a stale true is never served.
         self._set_explored(bool(self.get_parameter('map_loaded').value), 'map_loaded parameter')
@@ -209,6 +210,7 @@ class ExplorationServerNode(LifecycleNode):
         return GoalResponse.REJECT
 
     def _on_goal(self, goal) -> GoalResponse:
+        self.get_logger().info(f'goal received on /myRobot/explore timeout_s={goal.timeout_s}')
         if not self._active:
             return self._reject('node not active')
         with self._goal_lock:
@@ -221,7 +223,7 @@ class ExplorationServerNode(LifecycleNode):
             if self._pose() is None:
                 return self._reject(f'no TF {MAP_FRAME} -> {BASE_FRAME}')
             self._busy = True
-        self.get_logger().info(f'goal accepted timeout_s={goal.timeout_s}')
+        self.get_logger().info(f'goal accepted on /myRobot/explore timeout_s={goal.timeout_s}')
         return GoalResponse.ACCEPT
 
     def _on_cancel(self, goal_handle) -> CancelResponse:
@@ -312,7 +314,7 @@ class ExplorationServerNode(LifecycleNode):
             self._notify(Notification.WARN, 'EXPLORATION_INCOMPLETE',
                          f'Exploration incomplete ({step.reason}); the partial map is kept')
             goal_handle.abort()
-        self.get_logger().info(f'goal done success={result.success} reason={step.reason} '
+        self.get_logger().info(f'goal done on /myRobot/explore success={result.success} reason={step.reason} '
                                f'done={step.done} blacklisted={step.blacklisted} duration={result.duration_s:.1f} s')
         return result
 
