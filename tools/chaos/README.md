@@ -16,6 +16,8 @@ Docker against the local k3d cluster; no simulator.
 | `offload_analysis.py` | pure logic | the analysis itself (no ROS imports) | imported by the script and the test |
 | `test_offload_analysis.py` | tests | pure tests | `scripts/test-chaos-tools.sh` (Docker, no ROS) |
 
+Step-by-step instructions, prerequisites, how to read the report and troubleshooting: [MANUAL.md](MANUAL.md).
+
 ## Related
 
 | What | Where |
