@@ -42,7 +42,7 @@ Run all commands from the repository root.
 | 2. Check status | `tools/chaos/local_robot.sh status` | Both containers `Up` |
 | 3. Check isolation | `tools/chaos/check_dds_isolation.sh --distro jazzy` | Every line `PASS`; exit code 0. It proves the only path between robot and cluster is the bridge |
 | 4. Watch the Pod (second terminal) | `tools/k3s.sh -n vacuum-cloud get pods -w` | The detector Pod disappears and comes back |
-| 5. Inject the faults | `tools/chaos/kill_detector.sh --kills 5 --distro jazzy --settle 40 --robot-container chaos-robot` | Asks for confirmation before each deletion (add `--yes` to skip). Takes about 4 minutes for 5 kills |
+| 5. Inject the faults | `tools/chaos/kill_detector.sh --kills 5 --distro jazzy --settle 40 --robot-container chaos-robot` | Asks for confirmation before each deletion (add `--yes` to skip). |
 | 6. Read the report | `tools/chaos/local-logs/<timestamp>/report.md` | Per-kill times to OPEN and CLOSED and the drop counters |
 | 7. Stop | `tools/chaos/local_robot.sh stop` | Removes both containers |
 
@@ -82,7 +82,7 @@ One run of 5 kills is an observation, not a statistical result. The recorded run
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | `robot side is not up` | step 1 not run | `tools/chaos/local_robot.sh start` |
-| Detector never becomes Ready | image missing on the node, or weights not downloaded | `tools/k3s.sh -n vacuum-cloud describe pod -l app=detector`; rebuild or import the image (`tools/k3s.sh import`) |
+| Detector never becomes Ready | image missing on the node, or weights not downloaded | `tools/k3s.sh -n vacuum-cloud describe deploy/detector`; rebuild or import the image (`tools/k3s.sh import`) |
 | Breaker never opens | the bridge does not see the robot nodes | start the robot side first, the bridge after the nodes (the script does this), then rerun |
 | Breaker never closes | cloud model too heavy for the image rate | use `yolo11n` in the cloud Pod |
 | Analysis cannot find the bag | run did not finish | see `tools/chaos/local-logs/<timestamp>/` logs |
