@@ -5,6 +5,24 @@ on ROS 2 Jazzy and ROS 2 Lyrical, integrated with the *Robot LifeCycle manager* 
 without changing its code, with an escape policy learned by reinforcement learning and a
 cloud service emulated on K3s.
 
+## Architecture
+
+![Kuberostics architecture: simulator, bridges, robot stack, cloud boundary and cloud](docs/diagrams/archify/architecture-overview.png)
+
+The diagram is generated with archify (labels are in Portuguese). Interactive version, with hover details: [`docs/diagrams/archify/architecture-overview.html`](docs/diagrams/archify/architecture-overview.html) (download it and open it in a browser); vector version: [`architecture-overview.svg`](docs/diagrams/archify/architecture-overview.svg).
+
+The system has five layers:
+
+| Layer | What it is |
+|---|---|
+| 1. Simulator | CoppeliaSim with the House scene runs on the host and is reached only through its ZeroMQ Remote API (port 23000). It does not run in a container and does not use the ROS plugin of the simulator. |
+| 2. Simulation bridges | Python nodes translate laser, odometry, wheel commands and the charging-base signal between the simulator and ROS 2. |
+| 3. Robot stack (ROS 2) | A hierarchical state machine (`supervisor`) drives coverage, escape, mapping and exploration, Nav2, docking and detection. A single node (`twist_mux`) publishes the final velocity and a stop guard has top priority. |
+| 4. Cloud boundary | Two separate paths. A Zenoh bridge is the only thing that crosses the ROS graph (compressed camera image up, detections down). `cloud_sync` sends stuck events over MQTT and downloads approved policy weights over HTTP, only while the robot is charging on the base. |
+| 5. Cloud (local Kubernetes) | MQTT broker, ingestion, trap generator, training and evaluation Jobs, an approval page and a policy store, on a local k3d cluster created with Terraform. |
+
+How it fits together: the robot cleans without any network. When it gets stuck it escapes with a scripted routine and logs the event. When it docks to charge, it sends the logged events to the cloud, which turns them into training scenarios, trains an escape policy with reinforcement learning (PPO followed by an evolution strategy), evaluates it on held-out scenarios and offers it for a human to approve. The robot downloads approved weights and loads them only while charging; if the policy fails, the scripted escape takes over. The other diagrams (Mermaid, per module and per flow) are in [`docs/architecture.md`](docs/architecture.md).
+
 ## How the repository is developed
 
 Spec-driven development. The reading order is:
