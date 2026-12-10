@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Kuberostics: 3D architecture</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#0b1020;color:#dfe6f5;font-family:system-ui,sans-serif;overflow:hidden}
+#stage{position:absolute;inset:0}
+#ui{position:absolute;top:0;left:0;right:0;padding:10px 14px;z-index:5;pointer-events:none}
+#ui h1{margin:0 0 6px;font-size:18px;font-weight:600}
+#ui>*{pointer-events:auto}
+#filters,#tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+button{background:#18213a;color:#dfe6f5;border:1px solid #33406a;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
+button.on{background:#2b4fd8;border-color:#7aa2ff}
+#hint{font-size:12px;opacity:.7;pointer-events:none}
+.layer{font:700 13px system-ui;letter-spacing:.02em;white-space:nowrap;text-shadow:0 0 4px #000,0 0 8px #000}
+.node{display:flex;flex-direction:column;align-items:center;font:11px system-ui;color:#fff;text-shadow:0 0 3px #000,0 0 6px #000;white-space:nowrap;line-height:1.15;transform:translateY(-6px)}
+.node b{font-size:12px}.node span{font-size:9.5px;opacity:.8}
+.edge{font:10px system-ui;background:#0b1020e0;border:1px solid;border-radius:4px;padding:0 4px;color:#fff;white-space:nowrap}
+</style></head><body>
+<div id="stage"></div>
+<div id="ui"><h1>Kuberostics: system architecture (3D)</h1>
+<div id="filters"></div>
+<div id="tools"><button id="rot">Auto-rotate</button><button id="lbl">All edge labels</button><button id="flw" class="on">Flow animation</button><button id="reset">Reset view</button><button id="side">Side view</button><button id="top">Top view</button></div>
+<div id="hint"></div></div>
+<script>/*BUNDLE*/</script>
+</body></html>

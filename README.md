@@ -9,7 +9,15 @@ cloud service emulated on K3s.
 
 ![Kuberostics architecture: simulator, bridges, robot stack, cloud boundary and cloud](docs/diagrams/archify/architecture-overview.png)
 
-The diagram is generated with archify (labels are in Portuguese). Interactive version, with hover details: [`docs/diagrams/archify/architecture-overview.html`](docs/diagrams/archify/architecture-overview.html) (download it and open it in a browser); vector version: [`architecture-overview.svg`](docs/diagrams/archify/architecture-overview.svg).
+The diagram is generated with archify (labels are in Portuguese). Three ways to look at it (download the HTML files and open them in a browser, since GitHub shows HTML only as source):
+
+| View | File | Notes |
+|---|---|---|
+| Interactive 2D, with hover details | [`architecture-overview.html`](docs/diagrams/archify/architecture-overview.html) | zoom, search and focus |
+| Rotatable 3D | [`architecture-3d.html`](docs/diagrams/archify/architecture-3d.html) | drag to rotate, right-drag to pan, wheel to zoom, click a block to see its flows; rebuilt from [`3d-src/`](docs/diagrams/archify/3d-src/build.sh) |
+| Vector | [`architecture-overview.svg`](docs/diagrams/archify/architecture-overview.svg) | same content as the image above |
+
+More archify pages: [`architecture-built-so-far.html`](docs/diagrams/archify/architecture-built-so-far.html) (what existed on 2026-11-24) and [`project-status-explainer.html`](docs/diagrams/archify/project-status-explainer.html).
 
 The system has five layers:
 
@@ -22,6 +30,16 @@ The system has five layers:
 | 5. Cloud (local Kubernetes) | MQTT broker, ingestion, trap generator, training and evaluation Jobs, an approval page and a policy store, on a local k3d cluster created with Terraform. |
 
 How it fits together: the robot cleans without any network. When it gets stuck it escapes with a scripted routine and logs the event. When it docks to charge, it sends the logged events to the cloud, which turns them into training scenarios, trains an escape policy with reinforcement learning (PPO followed by an evolution strategy), evaluates it on held-out scenarios and offers it for a human to approve. The robot downloads approved weights and loads them only while charging; if the policy fails, the scripted escape takes over. The other diagrams (Mermaid, per module and per flow) are in [`docs/architecture.md`](docs/architecture.md).
+
+## Quick start
+
+| I want to | Run | More |
+|---|---|---|
+| Install everything on a new machine | `scripts/setup_env.sh` | [Installing on another machine](#installing-on-another-machine) |
+| Run the tests | `scripts/test-docker.sh jazzy` | [Installing on another machine](#installing-on-another-machine) |
+| Start the simulator and run the robot | follow the guide | [docs/INSTALL-AND-RUN.md](docs/INSTALL-AND-RUN.md), demo script in [docs/demo/DEMO.md](docs/demo/DEMO.md) |
+| Understand the cloud and RL parts | read the explainers | [cloud](docs/demo/cloud-explained.md), [RL](docs/demo/rl-explained.md) |
+| See the current status | read the status page | [docs/STATUS.md](docs/STATUS.md) |
 
 ## How the repository is developed
 
@@ -39,7 +57,7 @@ Using Spec Kit is optional.
 
 ## Diagrams
 
-`docs/architecture.md` gathers the architecture diagrams and the communication flows in Mermaid, which GitHub renders directly (overview, motion, offload, cloud cycle, docking, folder map). The sources live in `docs/diagrams/*.mmd` and the generated images in `docs/diagrams/render/`; see [docs/diagrams](docs/diagrams/README.md).
+`docs/architecture.md` gathers the architecture diagrams and the communication flows in Mermaid, which GitHub renders directly (overview, motion, offload, cloud cycle, docking, folder map). The sources live in `docs/diagrams/*.mmd` and the generated images in `docs/diagrams/render/`; the archify pages (2D, rotatable 3D) are in `docs/diagrams/archify/`. See [docs/diagrams](docs/diagrams/README.md).
 
 ## Status
 
