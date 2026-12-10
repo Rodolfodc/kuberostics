@@ -65,10 +65,10 @@ All specs in `specs/` are drafts for review; task progress is in each `tasks.md`
 
 | Area | On `main` |
 |---|---|
-| Robot (`src/`) | supervisor, safety, bringup with a stub skeleton, coverage with scripted escape, mapping and room nodes, detection, simulator bridges, docking (spec 012, `vacuum_dock`), cloud sync, contract tests |
-| Learned escape (`rl/`, `escape_server`) | 2D training and evaluation; `escape_server` takes `strategy: policy` (opt-in, default `scripted`, weights loaded only in CHARGED); not checked in CoppeliaSim |
-| Cloud (`deploy/`, `infra/`) | detector offload and cloud-cycle services (ingestion, trap generator, approval dashboard, training and twin Jobs) for a local k3d cluster; no end-to-end cycle recorded |
-| Not yet | SLAM (PR #95 open), LLM agent |
+| Robot (`src/`) | supervisor, safety, bringup with a stub skeleton, coverage with scripted escape, mapping with SLAM (`slam_toolbox`, PR #95 merged) and room nodes, detection, simulator bridges, docking (spec 012, `vacuum_dock`), cloud sync, contract tests |
+| Learned escape (`rl/`, `escape_server`) | 2D training and evaluation; `escape_server` takes `strategy: policy` (opt-in, default `scripted`, weights loaded only in CHARGED); served a real escape with motion in CoppeliaSim (one run, no success-rate claim) |
+| Cloud (`deploy/`, `infra/`) | detector offload and cloud-cycle services (ingestion, trap generator, approval dashboard, training and twin Jobs) for a local k3d cluster; one unattended end-to-end loop in CoppeliaSim is recorded in [`tools/sim_bench/CLOUD_SIM_VALIDATION.md`](tools/sim_bench/CLOUD_SIM_VALIDATION.md) (stuck event, upload, training, human approval, policy download) |
+| Not yet | LLM agent (spec 009c) |
 
 ## Folder map
 
