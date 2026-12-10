@@ -84,7 +84,7 @@ All specs in `specs/` are drafts for review; task progress is in each `tasks.md`
 | `scripts/` | setup, test, CI, render and cloud-check helpers | [scripts](scripts/README.md) |
 | `tools/` | wrappers (`sim.sh`, `k3s.sh`, `tf.sh`), probes, chaos, simulator helpers | [tools](tools/README.md) |
 | `models/` | how the CoppeliaSim robot models are built (not versioned) | [models](models/README.md) |
-| `.github/` | manual CI and cloud validation workflows | [.github](.github/README.md) |
+| `.github/` | manual CI and cloud validation workflows | [.github/workflows](.github/workflows/README.md) |
 
 Also at the root: `compose.yaml` (robot-side Zenoh bridge, profile `offload`), `deps.repos` (pinned IA368II), `requirements.txt` (`.venv`), `CLAUDE.md`, `LICENSE`, `NOTICE`. The same map as a diagram: `docs/diagrams/repo-folders.mmd`.
 
