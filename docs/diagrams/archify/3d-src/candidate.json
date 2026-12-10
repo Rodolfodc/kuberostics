@@ -1,0 +1,653 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Kuberostics: robô em ROS 2, simulador e nuvem Kubernetes",
+  "output": "architecture-vacuum-robot-pt.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "mode": "auto",
+   "entries": {
+    "backend": {
+     "label": "Nó ROS 2"
+    },
+    "security": {
+     "label": "Segurança de movimento"
+    },
+    "messagebus": {
+     "label": "Transporte (bridge, broker)"
+    },
+    "cloud": {
+     "label": "Serviço na nuvem (k3d)"
+    },
+    "database": {
+     "label": "Armazenamento"
+    },
+    "external": {
+     "label": "Simulador ou humano"
+    }
+   }
+  }
+ },
+ "components": [
+  {
+   "id": "sim",
+   "type": "external",
+   "label": "CoppeliaSim (cena House)",
+   "sublabel": "no host; acesso só via ZeroMQ Remote API (:23000)",
+   "pos": [
+    40,
+    40
+   ],
+   "size": [
+    1100,
+    56
+   ]
+  },
+  {
+   "id": "bsens",
+   "type": "backend",
+   "label": "bridge de sensores",
+   "sublabel": "scan, odom, base de carga",
+   "pos": [
+    990,
+    150
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "brod",
+   "type": "backend",
+   "label": "bridge das rodas",
+   "sublabel": "cmd_vel para o simulador",
+   "pos": [
+    40,
+    150
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "mux",
+   "type": "security",
+   "label": "twist_mux",
+   "sublabel": "só ele publica cmd_vel",
+   "pos": [
+    230,
+    150
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "stop",
+   "type": "security",
+   "label": "stop_guard",
+   "sublabel": "stop: prioridade máxima",
+   "pos": [
+    420,
+    150
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "docking",
+   "type": "backend",
+   "label": "docking",
+   "sublabel": "dock / undock sobre Nav2",
+   "pos": [
+    40,
+    270
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "escape",
+   "type": "backend",
+   "label": "escape_server",
+   "sublabel": "scripted (padrão) ou política",
+   "pos": [
+    230,
+    270
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "nav2",
+   "type": "backend",
+   "label": "Nav2",
+   "sublabel": "planejamento e controle",
+   "pos": [
+    610,
+    270
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "map",
+   "type": "backend",
+   "label": "mapping",
+   "sublabel": "slam_toolbox + fronteiras",
+   "pos": [
+    800,
+    270
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "det",
+   "type": "backend",
+   "label": "detector local",
+   "sublabel": "YOLO leve, em standby",
+   "pos": [
+    990,
+    270
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "sup",
+   "type": "backend",
+   "label": "supervisor",
+   "sublabel": "máquina de estados",
+   "pos": [
+    420,
+    390
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "cov",
+   "type": "backend",
+   "label": "coverage_server",
+   "sublabel": "cobertura dos cômodos",
+   "pos": [
+    610,
+    390
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "proj",
+   "type": "backend",
+   "label": "projector",
+   "sublabel": "2D + profundidade + TF",
+   "pos": [
+    800,
+    390
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "sel",
+   "type": "backend",
+   "label": "detection_selector",
+   "sublabel": "circuit breaker + idade",
+   "pos": [
+    990,
+    390
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "sync",
+   "type": "backend",
+   "label": "cloud_sync",
+   "sublabel": "spool + SyncGate (CHARGED)",
+   "pos": [
+    610,
+    510
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "zen",
+   "type": "messagebus",
+   "label": "bridge Zenoh",
+   "sublabel": "DDS só em loopback",
+   "pos": [
+    990,
+    510
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "policy",
+   "type": "database",
+   "label": "armazém de políticas",
+   "sublabel": "MinIO, ETag + sha256",
+   "pos": [
+    610,
+    680
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "mqtt",
+   "type": "messagebus",
+   "label": "broker MQTT",
+   "sublabel": "Mosquitto, QoS 1",
+   "pos": [
+    800,
+    680
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "cdet",
+   "type": "cloud",
+   "label": "detector em nuvem",
+   "sublabel": "YOLO grande, Pod k3d",
+   "pos": [
+    990,
+    680
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "oper",
+   "type": "external",
+   "label": "operador",
+   "sublabel": "humano",
+   "pos": [
+    40,
+    680
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "appr",
+   "type": "cloud",
+   "label": "página de aprovação",
+   "sublabel": "aprovação humana",
+   "pos": [
+    230,
+    680
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "twin",
+   "type": "cloud",
+   "label": "Job de avaliação",
+   "sublabel": "gêmeo 2D, armadilhas retidas",
+   "pos": [
+    230,
+    800
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "train",
+   "type": "cloud",
+   "label": "Job de treino",
+   "sublabel": "candidata de política",
+   "pos": [
+    420,
+    800
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "trap",
+   "type": "cloud",
+   "label": "gerador de armadilhas",
+   "sublabel": "a partir dos eventos",
+   "pos": [
+    610,
+    800
+   ],
+   "size": [
+    150,
+    56
+   ]
+  },
+  {
+   "id": "ing",
+   "type": "database",
+   "label": "ingestão",
+   "sublabel": "MinIO + DynamoDB",
+   "pos": [
+    800,
+    800
+   ],
+   "size": [
+    150,
+    56
+   ]
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Host (simulador)",
+   "wraps": [
+    "sim"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Pilha do robô (ROS 2)",
+   "wraps": [
+    "bsens",
+    "brod",
+    "mux",
+    "stop",
+    "docking",
+    "escape",
+    "nav2",
+    "map",
+    "det",
+    "sup",
+    "cov",
+    "proj",
+    "sel",
+    "sync",
+    "zen"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Nuvem local (Kubernetes k3d)",
+   "wraps": [
+    "policy",
+    "mqtt",
+    "cdet",
+    "appr",
+    "twin",
+    "train",
+    "trap",
+    "ing"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "s-bs",
+   "from": "sim",
+   "to": "bsens",
+   "label": "scan, odom, câmera",
+   "variant": "emphasis"
+  },
+  {
+   "id": "br-s",
+   "from": "brod",
+   "to": "sim",
+   "label": "rodas",
+   "variant": "emphasis"
+  },
+  {
+   "id": "mux-br",
+   "from": "mux",
+   "to": "brod"
+  },
+  {
+   "id": "stop-mux",
+   "from": "stop",
+   "to": "mux",
+   "label": "stop (250)",
+   "variant": "security"
+  },
+  {
+   "id": "sup-stop",
+   "from": "sup",
+   "to": "stop",
+   "label": "lock",
+   "variant": "security"
+  },
+  {
+   "id": "doc-mux",
+   "from": "docking",
+   "to": "mux"
+  },
+  {
+   "id": "esc-mux",
+   "from": "escape",
+   "to": "mux"
+  },
+  {
+   "id": "nav-mux",
+   "from": "nav2",
+   "to": "mux"
+  },
+  {
+   "id": "cov-nav",
+   "from": "cov",
+   "to": "nav2",
+   "label": "metas"
+  },
+  {
+   "id": "sup-cov",
+   "from": "sup",
+   "to": "cov",
+   "label": "ação"
+  },
+  {
+   "id": "sup-esc",
+   "from": "sup",
+   "to": "escape",
+   "label": "ação"
+  },
+  {
+   "id": "sup-doc",
+   "from": "sup",
+   "to": "docking",
+   "label": "ação"
+  },
+  {
+   "id": "bs-map",
+   "from": "bsens",
+   "to": "map"
+  },
+  {
+   "id": "map-nav",
+   "from": "map",
+   "to": "nav2",
+   "label": "mapa"
+  },
+  {
+   "id": "bs-det",
+   "from": "bsens",
+   "to": "det"
+  },
+  {
+   "id": "det-sel",
+   "from": "det",
+   "to": "sel"
+  },
+  {
+   "id": "sel-proj",
+   "from": "sel",
+   "to": "proj"
+  },
+  {
+   "id": "zen-sel",
+   "from": "zen",
+   "to": "sel",
+   "label": "detecções",
+   "variant": "default"
+  },
+  {
+   "id": "bs-zen",
+   "from": "bsens",
+   "to": "zen",
+   "label": "RGB JPEG",
+   "variant": "dashed",
+   "fromSide": "right",
+   "toSide": "right"
+  },
+  {
+   "id": "zen-cdet",
+   "from": "zen",
+   "to": "cdet",
+   "label": "RGB (Zenoh)",
+   "variant": "dashed"
+  },
+  {
+   "id": "cdet-zen",
+   "from": "cdet",
+   "to": "zen",
+   "label": "detecções (Zenoh)",
+   "variant": "dashed"
+  },
+  {
+   "id": "sync-mqtt",
+   "from": "sync",
+   "to": "mqtt",
+   "label": "MQTT, só CHARGED",
+   "variant": "emphasis"
+  },
+  {
+   "id": "mqtt-ing",
+   "from": "mqtt",
+   "to": "ing",
+   "label": "eventos"
+  },
+  {
+   "id": "ing-trap",
+   "from": "ing",
+   "to": "trap"
+  },
+  {
+   "id": "trap-train",
+   "from": "trap",
+   "to": "train",
+   "label": "armadilhas"
+  },
+  {
+   "id": "train-twin",
+   "from": "train",
+   "to": "twin",
+   "label": "candidata"
+  },
+  {
+   "id": "twin-appr",
+   "from": "twin",
+   "to": "appr",
+   "label": "eval.json"
+  },
+  {
+   "id": "oper-appr",
+   "from": "oper",
+   "to": "appr",
+   "label": "aprova",
+   "variant": "security"
+  },
+  {
+   "id": "appr-pol",
+   "from": "appr",
+   "to": "policy",
+   "label": "aprovada",
+   "variant": "security"
+  },
+  {
+   "id": "pol-sync",
+   "from": "policy",
+   "to": "sync",
+   "label": "HTTP, ETag + sha256",
+   "variant": "emphasis"
+  },
+  {
+   "id": "sync-esc",
+   "from": "sync",
+   "to": "escape",
+   "label": "arquivo, só CHARGED",
+   "variant": "emphasis",
+   "fromSide": "left",
+   "toSide": "bottom"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Segurança de movimento",
+   "items": [
+    "Só o twist_mux publica cmd_vel",
+    "stop_guard alimenta a entrada de maior prioridade",
+    "Atuadores publicam só na própria entrada"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Fronteira robô-nuvem",
+   "items": [
+    "Imagem e detecções cruzam por Zenoh",
+    "Eventos e política só em CHARGED",
+    "Sem rede, o robô limpa com o escape scripted"
+   ]
+  },
+  {
+   "dot": "emerald",
+   "title": "Retorno da política",
+   "items": [
+    "Aprovada por humano antes de publicar",
+    "Busca por ETag, confere sha256",
+    "Carregada só em CHARGED"
+   ]
+  }
+ ]
+}

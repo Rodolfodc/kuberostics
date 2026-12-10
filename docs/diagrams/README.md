@@ -29,7 +29,7 @@ them. Render with `scripts/render-diagrams.sh` (Docker, `minlag/mermaid-cli`), w
 | Path | What |
 |---|---|
 | `render/` | generated `.svg` (all) and `.png` (only the `built-so-far*`, `f6-dock-flow` and `lifecycle-managers` ones are tracked); regenerate, never edit |
-| `archify/` | `architecture-overview.{png,svg,html}`: the five-layer system diagram shown in the main README (archify, labels in Portuguese, not produced by the render script); and two standalone HTML explainers from 2026-11-24 (`main` at `c48b385`) |
+| `archify/` | `architecture-overview.{png,svg,html}`: the five-layer system diagram shown in the main README (archify, labels in Portuguese, not produced by the render script); `architecture-3d.html`: the same system as a rotatable 3D page (three.js, rebuilt by `archify/3d-src/build.sh`, which needs `three` 0.180.0 and `esbuild` in a `node_modules`); and two standalone HTML explainers from 2026-11-24 (`main` at `c48b385`) |
 | `mermaid-config.json` | `htmlLabels: false`, so labels are plain SVG text and open in any viewer |
 | `puppeteer-config.json` | points mermaid-cli at the image Chromium, sandbox off (needed in a container) |
 
